@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.165.2",
     "pandas>=3.1.2",
     "pydantic-settings>=2.16.4",
+    "timestral",
     "uvicorn[standard]>=0.55.0",
 ]
 
@@ -29,3 +30,11 @@ dev = [
 
 [tool.mypy]
 plugins = ["pydantic.mypy"]
+
+[tool.uv.sources]
+timestral = { git = "https://github.com/mistralai/timestral.git", tag = "v1.0.0" }
+
+[[tool.mypy.overrides]]
+# Timestral ships no type information.
+module = ["timestral", "timestral.*"]
+ignore_missing_imports = true

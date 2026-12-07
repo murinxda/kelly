@@ -161,7 +161,7 @@ trading.
       FRED and event-list choices in `decisions.md`
 
 ### 3. `timestral-forecast` — forecasts
-- [ ] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
+- [x] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
 - [ ] Feed past and known-future covariates into the forecast
 - [ ] Signals from quantiles: expected return, P(up), range width
 - [ ] Command that prints forecasts and signals for the whole universe
