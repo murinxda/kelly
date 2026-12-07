@@ -126,3 +126,25 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   the story of how Kelly was built, which helps the presentation.
 - **Trade-off:** slower than large AI-generated changes, and some steps need careful splitting
   to stay under 5 files.
+
+## D-012 — mypy as the type checker
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** mypy, with the `pydantic.mypy` plugin, runs in the checks (and later in CI).
+- **Why:** it works with pydantic-settings without workarounds: the plugin knows that settings
+  fields come from the environment, so `Settings()` with no arguments type-checks.
+  It is also the reference checker, the most conventional choice.
+- **Alternatives:** basedpyright (faster, finer type inference, great in the editor, but no
+  plugins: pydantic-settings needs `# pyright: ignore` comments where `Settings()` is built).
+  Using basedpyright in the editor while keeping mypy as the reference in CI stays possible.
+
+## D-013 — pydantic-settings for configuration
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** one `Settings` class reads the API keys and database URL from the environment or
+  `backend/.env`.
+- **Why:** the standard companion of FastAPI. It validates types, fails at startup when a key
+  is missing (rather than in the middle of a trading cycle), and `SecretStr` keeps keys out of
+  logs.
+- **Alternatives:** a plain dataclass reading `os.environ` (no new dependency, but no `.env`
+  loading or validation, and more code to explain).

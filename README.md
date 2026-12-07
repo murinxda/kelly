@@ -1,0 +1,54 @@
+# Kelly
+
+Kelly is an autonomous paper-trading agent. It trades a small long/short book on an
+[Alpaca](https://alpaca.markets) paper account, deciding its positions with a Mistral LLM
+helped by forecasts from [Timestral](https://mistral.ai/news/timestral/), Mistral's time-series
+foundation model.
+
+- [`PLAN.md`](PLAN.md): architecture and build steps.
+- [`decisions.md`](decisions.md): why it is built this way.
+
+## Repository layout
+
+| Folder | Content |
+|---|---|
+| `backend/` | Python (FastAPI): the agent, its API |
+| `frontend/` | Next.js: the read-only dashboard |
+
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you)
+- Node.js 22 and npm
+
+## Backend
+
+```bash
+cd backend
+uv sync
+uv run uvicorn kelly.main:app --reload   # http://localhost:8000/health
+```
+
+Checks:
+
+```bash
+cd backend
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+uv run mypy src tests
+```
+
+## Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev   # http://localhost:3000
+```
+
+Checks:
+
+```bash
+cd frontend
+npm run lint
+npm run build
+```
