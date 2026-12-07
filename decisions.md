@@ -268,3 +268,27 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     in the next morning's first bar.
 - **Not yet:** earnings dates (none for the universe in the assignment week; needed for
   backtests). Planned with the news covariates (step 13).
+
+## D-019 — Timestral forecasts prices, not returns
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** the target given to Timestral is each symbol's hourly close price. Expected
+  move, P(up) and uncertainty are derived from the price quantiles (step 3.3).
+- **Why:**
+  - Timestral normalizes each context with its own statistics and converts back afterwards,
+    so the usual objection to prices (non-stationary, different levels) is largely absorbed.
+  - Timestral returns quantiles **per step**, not joint paths. With prices, the column at the
+    horizon *is* the distribution of the price at the decision horizon. With returns, quantiles
+    cannot be added up (the 90% quantile of a 7-hour return is not the sum of seven 1-hour
+    90% quantiles), and Timestral offers no path sampling.
+  - Return forecasts sit near 0 at every step: the same information reads more naturally as
+    "median near the last price, range widening with the horizon".
+  - Timestral clips forecasts at 0 by default (`clip_nonnegative=True`): harmless for
+    prices, it would silently erase every negative return.
+- **Risks:** trend extrapolation in a strong rally or crash (not seen in the first SPY run,
+  where the median stayed flat); old regimes in a long context (how far back to look is a
+  parameter to tune).
+- **Check planned:** step 12 compares a price target with a returns target on calibration.
+  If returns calibrate better, the target changes and this entry records the evidence.
+- **Alternatives:** returns (standard in finance: stationary, comparable across symbols) or
+  log prices.

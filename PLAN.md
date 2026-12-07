@@ -216,6 +216,7 @@ trading.
 - [ ] Rationale check: every number cited by Kelly appears in its inputs
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
+- [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
 - [ ] Evaluation page in the dashboard
 
 ### 13. `news-covariates` — bonus
