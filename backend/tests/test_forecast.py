@@ -49,9 +49,11 @@ def test_forecast_prices_passes_covariates_in_timestral_shapes() -> None:
 
     kwargs = forecaster.forecast.call_args.kwargs
     assert kwargs["past_covariates"].shape == (1, 2, 3)
-    assert kwargs["known_covariates"].tolist() == [[[0, 0, 0, 1, 1]]]
-    assert kwargs["categorical_known_covariates"].shape == (1, 2, 5)
-    assert kwargs["categorical_known_covariates"][0, 0].tolist() == [13, 14, 15, 9, 10]
+    # All numeric, hour and weekday included: no categorical covariates.
+    assert kwargs["known_covariates"].shape == (1, 3, 5)
+    assert kwargs["known_covariates"][0, 0].tolist() == [13, 14, 15, 9, 10]
+    assert kwargs["known_covariates"][0, 2].tolist() == [0, 0, 0, 1, 1]
+    assert "categorical_known_covariates" not in kwargs
 
 
 def test_forecast_prices_rejects_known_covariates_without_horizon() -> None:

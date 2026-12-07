@@ -249,7 +249,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 - **Date:** 2026-12-07 · **Status:** Proposed
 - **Choice:** for every future hourly bar, Timestral gets:
-  - **session hour** and **weekday** (categories);
+  - **session hour** and **weekday**, passed as numbers (see D-019 for why not categories);
   - **FOMC decision day** and **CPI release day** (0/1), from date lists kept by hand in
     `known_future.py`, with their sources;
   - **early-close day** and **day before a market holiday** (0/1), from Alpaca's market
@@ -285,6 +285,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     "median near the last price, range widening with the horizon".
   - Timestral clips forecasts at 0 by default (`clip_nonnegative=True`): harmless for
     prices, it would silently erase every negative return.
+- **Consequence for covariates:** Timestral turns a categorical covariate into the mean
+  target per category over the context. With prices, every hour gets nearly the same mean
+  price (753.97 to 754.49 on SPY over 180 days, against a price spread of 16), so the
+  intraday pattern is lost. `hour` and `weekday` are therefore passed as plain numbers.
 - **Risks:** trend extrapolation in a strong rally or crash (not seen in the first SPY run,
   where the median stayed flat); old regimes in a long context (how far back to look is a
   parameter to tune).

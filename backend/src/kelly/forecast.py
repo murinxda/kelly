@@ -6,9 +6,6 @@ from timestral import TimestralForecaster
 
 MODEL_ID = "mistralai/Timestral-209M"
 
-# Known-future covariates passed as categories: 15:00 is not "more" than 10:00.
-CATEGORICAL = ["hour", "weekday"]
-
 
 def load_forecaster(model_id: str = MODEL_ID) -> TimestralForecaster:
     """Load Timestral on CPU. The weights are downloaded once to the Hugging Face cache."""
@@ -30,8 +27,12 @@ def forecast_prices(
 
     Optional covariates, one column each:
     - `past`: one row per context bar (e.g. aligned FRED series), known up to now only;
-    - `known`: one row per context bar plus one per future bar (from known_covariates);
-      CATEGORICAL columns are passed as categories, the others as numbers or 0/1 flags.
+    - `known`: one row per context bar plus one per future bar (from known_covariates).
+
+    Every covariate is passed as a number, `hour` and `weekday` included. Timestral would
+    replace a categorical covariate by the mean target per category over the context: with
+    prices as the target, every hour gets nearly the same mean price (753.97 to 754.49 on
+    SPY), so the intraday pattern would be lost. As numbers, they keep their shape.
     """
     covariates = {}
     if past is not None:
@@ -39,8 +40,7 @@ def forecast_prices(
         covariates["past_covariates"] = as_rows(past)
     if known is not None:
         assert len(known) == len(closes) + horizon
-        covariates["known_covariates"] = as_rows(known.drop(columns=CATEGORICAL))
-        covariates["categorical_known_covariates"] = as_rows(known[CATEGORICAL])
+        covariates["known_covariates"] = as_rows(known)
     # Copy: pandas hands out read-only arrays, and Timestral turns its input into a tensor
     # that shares memory with it.
     forecast = forecaster.forecast(
