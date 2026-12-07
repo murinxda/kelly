@@ -154,7 +154,7 @@ trading.
 - [x] Bars from the SIP feed (all exchanges, 15-minute delay), complete bars only
 - [x] Live latest quote per symbol (IEX real-time, for execution)
 - [x] FRED loader for past covariates (VIX, rates)
-- [ ] Known-future covariates: calendar features and scheduled-event flags
+- [x] Known-future covariates: calendar features and scheduled-event flags
 
 ### 3. `timestral-forecast` — forecasts
 - [ ] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
