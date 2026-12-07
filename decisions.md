@@ -300,3 +300,23 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   If returns calibrate better, the target changes and this entry records the evidence.
 - **Alternatives:** returns (standard in finance: stationary, comparable across symbols) or
   log prices.
+
+## D-020 — Journal in SQLModel, snapshots as JSON
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** the journal tables (`cycle`, `decision`, `order`, `fill`) are SQLModel models.
+  Fixed fields (symbol, size, quantity, price) are columns; snapshots whose shape will grow
+  with Kelly (inputs Kelly saw, the LLM's raw output) are JSON columns. The same code runs on
+  SQLite locally and Postgres on the server.
+- **Why:**
+  - A SQLModel table is also a Pydantic model, like the rest of the code: the read API
+    (step 10) can return rows directly, with no second set of schemas to keep in sync.
+  - JSON for snapshots means adding a signal or a news field later needs no migration, while
+    the columns the dashboard filters and sums on stay typed.
+  - `order.client_order_id` is unique in the database too: a retried cycle cannot record, or
+    send, the same order twice (step 7).
+- **Trade-offs:** SQLModel is younger and less complete than SQLAlchemy (it is built on it,
+  so SQLAlchemy stays available where needed). Tables are created at start-up, with no
+  migration tool: fine for a one-week project, Alembic would be the next step.
+- **Alternatives:** SQLAlchemy alone (more standard, but separate Pydantic schemas for the
+  API).

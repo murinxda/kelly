@@ -174,7 +174,7 @@ trading.
       the pipeline uses New York's date
 
 ### 4. `journal` — storage for every cycle
-- [ ] Database setup and tables for cycles, decisions, orders, fills
+- [x] Database setup and tables for cycles, decisions, orders, fills
 - [ ] Write and read a full cycle record
 
 ### 5. `llm-decision` — Kelly decides
