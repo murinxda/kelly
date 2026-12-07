@@ -7,7 +7,7 @@ Snapshots that change shape as Kelly grows (inputs, LLM output) are stored as JS
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator
+from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, event
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, Session, SQLModel, create_engine
 
@@ -31,9 +31,13 @@ class UTCDateTime(TypeDecorator[datetime]):
     def process_result_value(
         self, value: datetime | None, dialect: Dialect
     ) -> datetime | None:
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.replace(tzinfo=UTC)
+        if value is None:
+            return None
+        # SQLite gives back the UTC value without its time zone; Postgres gives it in the
+        # connection's time zone (Paris, if the server is set so). Both come back in UTC.
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 class Cycle(SQLModel, table=True):
@@ -96,13 +100,24 @@ class Fill(SQLModel, table=True):
 def make_engine(database_url: str) -> Engine:
     """Connect to the database and create any missing table."""
     engine = create_engine(database_url)
+    if engine.dialect.name == "sqlite":
+        event.listen(engine, "connect", enable_foreign_keys)
     SQLModel.metadata.create_all(engine)
     return engine
 
 
+def enable_foreign_keys(dbapi_connection: Any, _: Any) -> None:
+    """SQLite ignores foreign keys unless asked: check them, like Postgres does."""
+    dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+
 def save_cycle(engine: Engine, cycle: Cycle) -> int:
-    """Save a cycle with its decisions, orders and fills, in one transaction; return its id."""
-    with Session(engine) as session:
+    """Save a cycle with its decisions, orders and fills, in one transaction; return its id.
+
+    The cycle stays usable afterwards (`cycle.orders`, ...): objects are not expired at
+    commit, otherwise reading them once the session is closed would fail.
+    """
+    with Session(engine, expire_on_commit=False) as session:
         session.add(cycle)
         session.commit()
         assert cycle.id is not None

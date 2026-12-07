@@ -10,6 +10,7 @@ from kelly.journal import (
     Decision,
     Fill,
     Order,
+    UTCDateTime,
     load_cycle,
     make_engine,
     save_cycle,
@@ -29,7 +30,6 @@ def test_creates_tables() -> None:
 
 def spy_order() -> Order:
     return Order(
-        cycle_id=1,
         client_order_id="kelly-1-SPY",
         symbol="SPY",
         side="buy",
@@ -42,9 +42,26 @@ def spy_order() -> Order:
 def test_client_order_id_is_unique() -> None:
     engine = make_engine("sqlite://")
 
+    cycle = Cycle(
+        started_at=datetime(2026, 12, 7, 15, 20, tzinfo=UTC),
+        status="running",
+        orders=[spy_order(), spy_order()],
+    )
+
     with Session(engine) as session:
-        session.add(spy_order())
-        session.add(spy_order())
+        session.add(cycle)
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_foreign_keys_are_checked() -> None:
+    # SQLite ignores them by default; Postgres would refuse an order of a missing cycle.
+    engine = make_engine("sqlite://")
+    order = spy_order()
+    order.cycle_id = 42
+
+    with Session(engine) as session:
+        session.add(order)
         with pytest.raises(IntegrityError):
             session.commit()
 
@@ -94,6 +111,27 @@ def test_saves_and_loads_a_full_cycle() -> None:
     assert order.client_order_id == "kelly-1-SPY"
     assert order.qty - sum(f.qty for f in order.fills) == 1.0  # unfilled quantity
     assert order.fills[0].filled_at.tzinfo == UTC
+
+
+def test_saved_cycle_stays_usable() -> None:
+    engine = make_engine("sqlite://")
+    cycle = full_cycle()
+
+    save_cycle(engine, cycle)
+
+    assert cycle.decisions[0].symbol == "SPY"
+    assert cycle.orders[0].fills[0].qty == 2.0
+
+
+def test_dates_read_back_in_utc_from_postgres() -> None:
+    # Postgres returns a date in the connection's time zone, e.g. Paris.
+    paris = timezone(timedelta(hours=1))
+    stored = datetime(2026, 12, 7, 16, 20, tzinfo=paris)
+
+    value = UTCDateTime().process_result_value(stored, make_engine("sqlite://").dialect)
+
+    assert value == stored
+    assert value is not None and value.tzinfo == UTC
 
 
 def test_unknown_cycle_fails() -> None:
