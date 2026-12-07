@@ -5,9 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# A new push cancels the run still going for the same branch: saves CI minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
+    env:
+      # Tests use fake forecasters: a test trying to download model weights fails at once.
+      HF_HUB_OFFLINE: "1"
     defaults:
       run:
         working-directory: backend

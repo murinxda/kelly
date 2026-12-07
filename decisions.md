@@ -182,7 +182,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - Alpaca's free plan gives real-time data from IEX only (one exchange, about 2–3% of US
     volume), but **historical SIP data for free**, except the latest 15 minutes. Kelly decides
     on completed hourly bars, which are historical data: SIP gives exact prices and full
-    volumes (a variate Timestral uses) at no cost. IEX volumes would be a small, noisy sample.
+    volumes at no cost. IEX volumes would be a small, noisy sample. (Timestral forecasts the
+    close only, D-019: volume is kept for later use, not fed to the model yet.)
   - A 15–20 minute delay is small against Kelly's horizon (hours). Intra-hour swings are the
     noise it does not try to trade.
   - But prices move within the hour, and acting on a stale price can mean buying high and
@@ -237,9 +238,12 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - VIX measures market fear and the yields the rate regime: context a price series alone
     does not carry, and both move all the symbols of the universe together.
   - The CSV download needs no API key: one less secret to manage, nothing to sign up for.
-- **Rule for aligning with hourly bars:** a value dated D is known only after D's close, and
-  FRED often publishes it a day or two later. It is never used on day D itself; the latest
-  published value is carried forward (step 3).
+- **Rule for aligning with hourly bars:** a value is used only once FRED has posted it, with
+  the same lag in the history as live (otherwise backtests would see figures not yet out).
+  VIX dated D is posted the next morning: used from D+1. Treasury yields come later (on a
+  Monday afternoon, Friday's are still missing): used from D+2 business days. The latest
+  usable value is carried forward. Business days ignore market holidays, so right after one
+  a value can be used a day early: a small residual look-ahead, accepted.
 - **Holidays:** a day when the bond market is closed but stocks trade (Columbus Day,
   Veterans Day) has no rate value: carried forward like any missing value.
 - **Alternatives:** the FRED API with a key (same data, one more secret); Alpaca has no macro
@@ -249,7 +253,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 - **Date:** 2026-12-07 · **Status:** Proposed
 - **Choice:** for every future hourly bar, Timestral gets:
-  - **session hour** and **weekday** (categories);
+  - **session hour** and **weekday**, passed as numbers (see D-019 for why not categories);
   - **FOMC decision day** and **CPI release day** (0/1), from date lists kept by hand in
     `known_future.py`, with their sources;
   - **early-close day** and **day before a market holiday** (0/1), from Alpaca's market
@@ -268,3 +272,31 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     in the next morning's first bar.
 - **Not yet:** earnings dates (none for the universe in the assignment week; needed for
   backtests). Planned with the news covariates (step 13).
+
+## D-019 — Timestral forecasts prices, not returns
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** the target given to Timestral is each symbol's hourly close price. Expected
+  move, P(up) and uncertainty are derived from the price quantiles (step 3.3).
+- **Why:**
+  - Timestral normalizes each context with its own statistics and converts back afterwards,
+    so the usual objection to prices (non-stationary, different levels) is largely absorbed.
+  - Timestral returns quantiles **per step**, not joint paths. With prices, the column at the
+    horizon *is* the distribution of the price at the decision horizon. With returns, quantiles
+    cannot be added up (the 90% quantile of a 7-hour return is not the sum of seven 1-hour
+    90% quantiles), and Timestral offers no path sampling.
+  - Return forecasts sit near 0 at every step: the same information reads more naturally as
+    "median near the last price, range widening with the horizon".
+  - Timestral clips forecasts at 0 by default (`clip_nonnegative=True`): harmless for
+    prices, it would silently erase every negative return.
+- **Consequence for covariates:** Timestral turns a categorical covariate into the mean
+  target per category over the context. With prices, every hour gets nearly the same mean
+  price (753.97 to 754.49 on SPY over 180 days, against a price spread of 16), so the
+  intraday pattern is lost. `hour` and `weekday` are therefore passed as plain numbers.
+- **Risks:** trend extrapolation in a strong rally or crash (not seen in the first SPY run,
+  where the median stayed flat); old regimes in a long context (how far back to look is a
+  parameter to tune).
+- **Check planned:** step 12 compares a price target with a returns target on calibration.
+  If returns calibrate better, the target changes and this entry records the evidence.
+- **Alternatives:** returns (standard in finance: stationary, comparable across symbols) or
+  log prices.

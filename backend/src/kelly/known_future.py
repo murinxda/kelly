@@ -91,7 +91,7 @@ def next_weekday(day: date) -> date:
 def known_covariates(
     bar_starts: pd.DatetimeIndex, early_closes: set[date], before_holidays: set[date]
 ) -> pd.DataFrame:
-    """One row per bar: session hour and weekday (categories), and 0/1 flags for FOMC and
+    """One row per bar: session hour and weekday (numbers), and 0/1 flags for FOMC and
     CPI days, early-close days and days before a market holiday (from holiday_flags)."""
     local = bar_starts.tz_convert("America/New_York")
     days = [timestamp.date() for timestamp in local]

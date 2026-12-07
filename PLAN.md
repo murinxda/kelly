@@ -41,15 +41,17 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 - Prices and volume: Alpaca market data, SIP feed (all US exchanges, free with a 15-minute
   delay). Live price at execution: IEX real-time quote (free).
-- Past covariates: VIX and rates from FRED, SPY as the market factor.
+- Past covariates: VIX and Treasury yields from FRED (D-017). SPY as a market factor is not
+  used yet.
 - Known-future covariates: calendar features (day of week, hour) and scheduled-event flags
   (FOMC, CPI, earnings dates).
 
 ### Timestral
 
 - Timestral-209M, run locally on CPU (`timestral` package, weights from Hugging Face).
-- Per symbol, a multivariate forecast (returns and volume) with the covariates above.
-- Signals derived from the 21 quantiles: expected return, P(up), and the width of the
+- Per symbol, a forecast of the hourly close price (D-019) with the covariates above. Volume
+  is fetched with the bars but not used yet.
+- Signals derived from the 21 quantiles: median return, P(up), and the width of the
   forecast range (uncertainty).
 
 ### LLM decision
@@ -161,10 +163,15 @@ trading.
       FRED and event-list choices in `decisions.md`
 
 ### 3. `timestral-forecast` — forecasts
-- [ ] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
-- [ ] Feed past and known-future covariates into the forecast
-- [ ] Signals from quantiles: expected return, P(up), range width
-- [ ] Command that prints forecasts and signals for the whole universe
+- [x] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
+- [x] Feed past and known-future covariates into the forecast
+- [x] Signals from quantiles: median return, P(up), range width
+- [x] Command that prints forecasts and signals for the whole universe
+- [x] Hour and weekday passed as numbers, not categories (D-019: with prices as the target,
+      Timestral's category encoding erases the intraday pattern)
+- [x] Treasury yields lagged two trading days: FRED publishes them a day later than VIX
+- [x] Docs match the code (PLAN data and Timestral sections, D-015, RAM in the README);
+      the pipeline uses New York's date
 
 ### 4. `journal` — storage for every cycle
 - [ ] Database setup and tables for cycles, decisions, orders, fills
@@ -216,6 +223,7 @@ trading.
 - [ ] Rationale check: every number cited by Kelly appears in its inputs
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
+- [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
 - [ ] Evaluation page in the dashboard
 
 ### 13. `news-covariates` — bonus
