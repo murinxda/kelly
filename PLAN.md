@@ -185,7 +185,7 @@ trading.
       foreign keys checked on SQLite as on Postgres
 - [x] Prices as `Numeric` (4 decimals, exact), quantities in whole shares; the `order` table
       becomes `trade_order` (`order` is an SQL keyword)
-- [ ] D-016 and D-021 reconciled: GTC stops are the one order resting between cycles; Alpaca
+- [x] D-016 and D-021 reconciled: GTC stops are the one order resting between cycles; Alpaca
       constraints for step 7
 
 ### 5. `llm-decision` — Kelly decides
@@ -203,7 +203,8 @@ trading.
 
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole shares (shorts and stop orders need them),
-      easy-to-borrow check
+      easy-to-borrow check; cancel or resize a position's stop before changing it (Alpaca
+      holds back the shares an open order covers, D-021)
 - [ ] Live price check: skip a symbol whose price moved too far since the decision
 - [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal

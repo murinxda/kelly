@@ -217,6 +217,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - IOC leaves **no open order between cycles**: no forgotten order filling hours later at a
     price nobody decided on. Partial fills (Alpaca paper gives random ones about 10% of the
     time) are handled the same way.
+    **One deliberate exception (D-021):** each position's protective stop rests at Alpaca as a
+    GTC order. It is placed and moved by code at a level the agent chose, and it can only
+    reduce risk: closing a position, never opening one.
   - Reconciling from actual positions makes a non-fill harmless: it is not a stuck state.
 - **Alternatives:** market orders (always fill and simpler; slippage tiny on liquid ETFs in
   regular hours, but no price cap in a fast market or near the open and close). Limit orders
@@ -353,8 +356,20 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     not depend on the agent running (D-005).
   - Whether the agent actually does better than a rule is measured, not assumed: step 12
     compares it with a Timestral-only rule.
-- **Constraints:** Alpaca stop orders need whole shares, so positions are sized in whole
-  shares. A stop must be moved or cancelled whenever the position changes, or it could close
-  (or flip) a position that no longer exists.
+- **Constraints:**
+  - Alpaca refuses fractional quantities for GTC stops (and IOC orders, and short sales):
+    positions are sized in whole shares.
+  - A stop must be moved or cancelled whenever the position changes, or it could close (or
+    flip) a position that no longer exists.
+  - **Alpaca holds back the shares an open order covers.** With a sell stop on the whole
+    position, a sell IOC to reduce it is rejected ("insufficient qty available"). Execution
+    (step 7) must cancel or resize the stop *before* changing the position, then place it
+    again for the new quantity.
+  - To check on paper in step 7: whether Alpaca refuses an order on the opposite side of an
+    open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
+    shorter, but a forgotten stop would vanish).
+  - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
+    the next open, beyond the stop. The per-position cap and the kill switch bound that
+    loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
   only job is the entry); stops checked only at each cycle (no protection between cycles).
