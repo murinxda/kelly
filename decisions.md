@@ -182,7 +182,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - Alpaca's free plan gives real-time data from IEX only (one exchange, about 2–3% of US
     volume), but **historical SIP data for free**, except the latest 15 minutes. Kelly decides
     on completed hourly bars, which are historical data: SIP gives exact prices and full
-    volumes (a variate Timestral uses) at no cost. IEX volumes would be a small, noisy sample.
+    volumes at no cost. IEX volumes would be a small, noisy sample. (Timestral forecasts the
+    close only, D-019: volume is kept for later use, not fed to the model yet.)
   - A 15–20 minute delay is small against Kelly's horizon (hours). Intra-hour swings are the
     noise it does not try to trade.
   - But prices move within the hour, and acting on a stale price can mean buying high and

@@ -1,6 +1,7 @@
 """Forecast and signals for the whole universe: calendar, bars, FRED, Timestral."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
@@ -72,6 +73,8 @@ if __name__ == "__main__":
         make_client(settings),
         make_data_client(settings),
         load_forecaster(),
-        date.today(),
+        # The market's date, not the machine's: from Paris after 18:00 it is already
+        # tomorrow locally, but still today in New York.
+        datetime.now(ZoneInfo("America/New_York")).date(),
     )
     print(table.to_string(float_format="{:.4f}".format))
