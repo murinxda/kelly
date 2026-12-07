@@ -149,7 +149,7 @@ trading.
 - [x] Alpaca client: read the account and open positions
 - [x] Universe definition and hourly bars loader
 - [x] Bars from the SIP feed (all exchanges, 15-minute delay), complete bars only
-- [ ] Live latest quote per symbol (IEX real-time, for execution)
+- [x] Live latest quote per symbol (IEX real-time, for execution)
 - [ ] FRED loader for past covariates (VIX, rates)
 - [ ] Known-future covariates: calendar features and scheduled-event flags
 

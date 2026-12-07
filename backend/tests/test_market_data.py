@@ -5,9 +5,10 @@ import pandas as pd
 from alpaca.data.enums import Adjustment, DataFeed
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.models import BarSet
+from alpaca.data.models import Quote as AlpacaQuote
 from alpaca.data.timeframe import TimeFrame
 
-from kelly.market_data import SIP_DELAY, get_hourly_bars
+from kelly.market_data import SIP_DELAY, Quote, get_hourly_bars, get_latest_quotes
 
 # 2026-12-07 is in winter: New York time = UTC - 5 hours.
 START = datetime(2026, 12, 7, tzinfo=UTC)
@@ -59,3 +60,18 @@ def test_default_end_respects_sip_delay() -> None:
     request = client.get_stock_bars.call_args.args[0]
     # Alpaca's request stores `end` in UTC without a timezone.
     assert request.end.replace(tzinfo=UTC) <= datetime.now(UTC) - SIP_DELAY
+
+
+def test_get_latest_quotes_from_iex() -> None:
+    client = MagicMock(spec=StockHistoricalDataClient)
+    client.get_stock_latest_quote.return_value = {
+        "SPY": MagicMock(
+            spec=AlpacaQuote, bid_price=600.1, ask_price=600.2, timestamp=START
+        )
+    }
+
+    quotes = get_latest_quotes(client, ("SPY",))
+
+    assert quotes == {"SPY": Quote(symbol="SPY", bid=600.1, ask=600.2, timestamp=START)}
+    request = client.get_stock_latest_quote.call_args.args[0]
+    assert request.feed == DataFeed.IEX

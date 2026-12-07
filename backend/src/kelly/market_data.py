@@ -6,8 +6,10 @@ import pandas as pd
 from alpaca.data.enums import Adjustment, DataFeed
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.models import BarSet
-from alpaca.data.requests import StockBarsRequest
+from alpaca.data.models import Quote as AlpacaQuote
+from alpaca.data.requests import StockBarsRequest, StockLatestQuoteRequest
 from alpaca.data.timeframe import TimeFrame
+from pydantic import BaseModel
 
 from kelly.settings import Settings
 
@@ -57,3 +59,34 @@ def get_hourly_bars(
     hours = timestamps.tz_convert("America/New_York").hour
     complete = timestamps + pd.Timedelta(hours=1) <= pd.Timestamp(end)
     return df[hours.isin(SESSION_HOURS) & complete]
+
+
+class Quote(BaseModel):
+    symbol: str
+    bid: float
+    ask: float
+    timestamp: datetime
+
+
+def get_latest_quotes(
+    client: StockHistoricalDataClient, symbols: tuple[str, ...]
+) -> dict[str, Quote]:
+    """Live best bid and ask per symbol, from the IEX feed (real time on the free plan).
+
+    Used at execution, not to decide. IEX is a single exchange: a bid or ask can be 0 when
+    IEX has no order on that side, so callers must check the quote before using it.
+    """
+    request = StockLatestQuoteRequest(
+        symbol_or_symbols=list(symbols), feed=DataFeed.IEX
+    )
+    quotes = client.get_stock_latest_quote(request)
+    return {
+        symbol: Quote(
+            symbol=symbol,
+            bid=quote.bid_price,
+            ask=quote.ask_price,
+            timestamp=quote.timestamp,
+        )
+        for symbol, quote in quotes.items()
+        if isinstance(quote, AlpacaQuote)
+    }
