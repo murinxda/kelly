@@ -14,6 +14,8 @@ from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, e
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, Session, SQLModel, create_engine
 
+from kelly.decision import TargetPosition
+
 
 class UTCDateTime(TypeDecorator[datetime]):
     """Dates stored in UTC and read back with their time zone. SQLite drops the time zone,
@@ -59,16 +61,12 @@ class Cycle(SQLModel, table=True):
     orders: list["TradeOrder"] = Relationship()
 
 
-class Decision(SQLModel, table=True):
-    """The LLM's proposal for one symbol, and what the risk engine kept of it."""
+class Decision(TargetPosition, table=True):
+    """The LLM's proposal for one symbol (its fields come from TargetPosition), and what
+    the risk engine kept of it."""
 
     id: int | None = Field(default=None, primary_key=True)
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
-    symbol: str
-    direction: str  # long, short or flat
-    size: float  # proposed, fraction of equity
-    confidence: float
-    rationale: str
     approved_size: float | None = None  # after the risk engine
     risk_note: str | None = None  # why the risk engine changed it, if it did
 

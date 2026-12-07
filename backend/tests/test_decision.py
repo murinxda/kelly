@@ -1,0 +1,90 @@
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from kelly.decision import TargetPosition, Targets
+from kelly.journal import Decision
+from kelly.market_data import UNIVERSE
+
+
+def long_spy(**changes: Any) -> dict[str, Any]:
+    target = {
+        "symbol": "SPY",
+        "direction": "long",
+        "size": 0.08,
+        "confidence": 0.6,
+        "rationale": "P(up) 0.58, median +0.3%, range 1.2%",
+        "thesis": "Steady uptrend into CPI, forecast leans up.",
+        "invalidation": 672.5,
+        "target": 688.0,
+        "horizon_hours": 7,
+    }
+    return target | changes
+
+
+def flat(symbol: str) -> dict[str, Any]:
+    return {
+        "symbol": symbol,
+        "direction": "flat",
+        "size": 0,
+        "confidence": 0.5,
+        "rationale": "P(up) 0.51: no edge",
+    }
+
+
+def test_long_short_and_flat_are_valid() -> None:
+    TargetPosition(**long_spy())
+    TargetPosition(**long_spy(direction="short", invalidation=688.0, target=672.5))
+    TargetPosition(**flat("XLE"))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"symbol": "TSLA"},  # not in the universe
+        {"size": 0},  # a long of nothing
+        {"size": 1.5},  # more than the whole equity
+        {"invalidation": None},  # no stop
+        {"horizon_hours": None},
+        {"invalidation": 690.0},  # long with its stop above its target
+        {"direction": "short"},  # short with its stop below its target
+        {"direction": "flat", "size": 0},  # flat but still carries a thesis and levels
+    ],
+)
+def test_inconsistent_target_is_refused(changes: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        TargetPosition(**long_spy(**changes))
+
+
+def test_book_needs_one_target_per_symbol() -> None:
+    others = [flat(symbol) for symbol in UNIVERSE if symbol != "SPY"]
+
+    Targets(targets=[long_spy(), *others])
+    with pytest.raises(ValidationError):
+        Targets(targets=others)  # SPY missing
+    with pytest.raises(ValidationError):
+        Targets(targets=[long_spy(), long_spy(), *others])  # SPY twice
+
+
+def test_prices_are_exact_decimals() -> None:
+    # As the LLM's JSON answer is read: a number gives the exact Decimal, no float error.
+    target = TargetPosition.model_validate_json(
+        '{"symbol": "SPY", "direction": "long", "size": 0.08, "confidence": 0.6,'
+        ' "rationale": "P(up) 0.58", "thesis": "Uptrend.", "invalidation": 672.1,'
+        ' "target": "688.0", "horizon_hours": 7}'
+    )
+
+    assert target.invalidation == Decimal("672.1")
+    assert target.target == Decimal("688.0")
+
+
+def test_journal_decision_is_a_target_position() -> None:
+    target = TargetPosition(**long_spy())
+
+    decision = Decision.model_validate(target.model_dump())
+
+    assert decision.thesis == target.thesis
+    assert decision.invalidation == Decimal("672.5")
+    assert decision.approved_size is None  # filled by the risk engine (step 6)

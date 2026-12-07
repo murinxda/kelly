@@ -91,6 +91,10 @@ def full_cycle() -> Cycle:
                 size=0.08,
                 confidence=0.6,
                 rationale="P(up) 0.58, range 1.2%",
+                thesis="Uptrend into CPI.",
+                invalidation=Decimal("672.5"),
+                target=Decimal("688.0"),
+                horizon_hours=7,
                 approved_size=0.08,
             )
         ],
@@ -109,7 +113,10 @@ def test_saves_and_loads_a_full_cycle() -> None:
     assert cycle.started_at.tzinfo == UTC
     assert cycle.inputs == {"SPY": {"last_close": 680.1, "p_up": 0.58}}
     assert cycle.llm_output == {"SPY": {"direction": "long", "size": 0.08}}
-    assert [d.rationale for d in cycle.decisions] == ["P(up) 0.58, range 1.2%"]
+    [decision] = cycle.decisions
+    assert decision.rationale == "P(up) 0.58, range 1.2%"
+    assert decision.invalidation == Decimal("672.5")
+    assert decision.horizon_hours == 7
     [order] = cycle.orders
     assert order.client_order_id == "kelly-1-SPY"
     assert order.qty - sum(f.qty for f in order.fills) == 1  # unfilled quantity

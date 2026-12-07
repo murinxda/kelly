@@ -191,7 +191,7 @@ trading.
       constraints for step 7
 
 ### 5. `llm-decision` — Kelly decides
-- [ ] Decision schema: per symbol direction, size, confidence, rationale, thesis,
+- [x] Decision schema: per symbol direction, size, confidence, rationale, thesis,
       invalidation level, target, horizon (and the matching journal fields)
 - [ ] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
 - [ ] Tools (forecasts, portfolio with each position's thesis, recent decisions) and the
