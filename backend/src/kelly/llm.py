@@ -40,6 +40,9 @@ TEMPERATURE = 0.3
 MAX_ROUNDS = 5
 # The most cycles the recent-decisions tool returns: enough context, bounded cost.
 MAX_RECENT_CYCLES = 5
+# How far p_up must be from 0.5 for a long or a short (D-023). In between, the forecast is
+# close to a coin flip: the first real calls traded p_up 0.47 to 0.53.
+MIN_EDGE = 0.05
 
 SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
@@ -53,7 +56,8 @@ for the price {HORIZON} session hours ahead:
 
 Decide a target position for every symbol: long, short or flat, with a size as a fraction
 of equity. Closing a position is a flat target.
-- Go long or short only when the forecast gives an edge; otherwise stay flat. Size by
+- Go long only if p_up is at least {0.5 + MIN_EDGE:.2f}, short only if p_up is at most
+  {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip: stay flat. Size by
   conviction and by uncertainty: smaller when the range is wide.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.

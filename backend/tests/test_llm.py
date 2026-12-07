@@ -20,7 +20,15 @@ from pydantic import ValidationError
 
 from kelly.broker import Position
 from kelly.journal import Cycle, Decision, make_engine, save_cycle
-from kelly.llm import MAX_ROUNDS, MODEL, ToolContext, build_prompt, decide, run_tool
+from kelly.llm import (
+    MAX_ROUNDS,
+    MODEL,
+    SYSTEM_PROMPT,
+    ToolContext,
+    build_prompt,
+    decide,
+    run_tool,
+)
 from kelly.market_data import UNIVERSE
 
 
@@ -219,3 +227,9 @@ def test_prompt_shows_positions_and_signals() -> None:
     assert "XLE: short 50 shares, -0.0450 of equity" in prompt
     assert "680.1000" in prompt and "0.5800" in prompt
     assert "Equity: 100000.00" in prompt
+
+
+def test_prompt_states_the_edge_threshold() -> None:
+    prompt = " ".join(SYSTEM_PROMPT.split())  # the prompt wraps its lines
+    assert "long only if p_up is at least 0.55" in prompt
+    assert "short only if p_up is at most 0.45" in prompt

@@ -417,3 +417,26 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** an order tool for the agent, with limits in the prompt (rejected: the
   limits would depend on the LLM, D-005); a final answer with no feedback (the original plan:
   the agent never learns that a proposal was cut).
+
+## D-023 — No long or short on a near-coin-flip forecast
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Context:** in the first real calls, Kelly opened positions on p_up between 0.47 and 0.53
+  (e.g. a short on XLE at p_up 0.4716, confidence 0.48). The prompt said "only when the
+  forecast gives an edge" with no number, and the model read any tilt as an edge.
+- **Choice:** the prompt sets a threshold: long only if p_up ≥ 0.55, short only if p_up ≤ 0.45
+  (`MIN_EDGE = 0.05` in `llm.py`). In between, flat.
+- **Why:**
+  - A 7-hour forecast at p_up 0.52 is noise for practical purposes, while each trade pays
+    the spread and moves the stops. Trading it adds turnover, not information.
+  - A named number is explainable and testable; "when there is an edge" is not.
+  - Checked on the same signals: Kelly went from 7 positions to 1 (the short on NVDA, p_up
+    0.4332), and only looked at the forecasts of the symbols near the threshold.
+- **Risks:**
+  - Kelly may trade very little in a quiet week, the "did nothing" outcome D-003 wanted to
+    avoid. The threshold is a parameter: step 12 checks whether p_up is calibrated (does
+    0.55 come true about 55% of the time?) and tunes it from that, not from the trade count.
+  - It is a rule in the prompt, not in code: the model could still break it. If the journal
+    shows that, the risk engine can enforce it (D-005).
+- **Alternatives:** no threshold (the first calls: many trades on noise); a threshold on
+  median_return instead (redundant with p_up, and in price units that differ per symbol).

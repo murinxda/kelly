@@ -200,7 +200,7 @@ trading.
 - [x] Tools (a symbol's full forecast, each position's thesis, recent decisions) and the
       function-calling loop, with a maximum number of rounds; signals, positions and equity
       stay in the prompt
-- [ ] Edge threshold in the prompt: no long or short on a near-coin-flip forecast (the first
+- [x] Edge threshold in the prompt: no long or short on a near-coin-flip forecast (the first
       real call traded p_up 0.53)
 
 ### 6. `risk-engine` — the code decides
