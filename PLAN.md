@@ -163,7 +163,7 @@ trading.
 ### 3. `timestral-forecast` — forecasts
 - [x] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
 - [x] Feed past and known-future covariates into the forecast
-- [ ] Signals from quantiles: expected return, P(up), range width
+- [x] Signals from quantiles: median return, P(up), range width
 - [ ] Command that prints forecasts and signals for the whole universe
 
 ### 4. `journal` — storage for every cycle
