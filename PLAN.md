@@ -83,11 +83,14 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
   threshold).
 - Orders computed from the gap between current and target positions, with an idempotent
   `client_order_id` so a retried cycle never doubles an order.
+- IOC limit orders capped by the live IEX quote: buy at ask + buffer, sell at bid − buffer.
+  They fill at the best market price (NBBO); what cannot fill at once is cancelled, never
+  chased, and the next cycle reconciles from the actual positions (`decisions.md`, D-016).
 
 ### Journal
 
 Every cycle is saved in full: input snapshot, forecasts, prompt, LLM output, risk-engine
-changes, orders, fills, borrow fees. Any decision can be audited and replayed.
+changes, orders, fills and unfilled quantities. Any decision can be audited and replayed.
 
 ### News covariates (bonus)
 
@@ -176,7 +179,7 @@ trading.
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole-share shorts, easy-to-borrow check
 - [ ] Live price check: skip a symbol whose price moved too far since the decision
-- [ ] Limit orders priced off the live quote
+- [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
 
 ### 8. `autonomous-loop` — running on its own

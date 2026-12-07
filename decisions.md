@@ -42,7 +42,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     sized by conviction.
   - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
 - **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap,
-  stops and the kill switch) and a small overnight borrow fee (recorded in the journal).
+  stops and the kill switch) and, in live trading, a borrow fee and the dividends of the
+  shorted stock (Alpaca paper trading simulates neither).
 - **Constraints this brings:** shorts only on easy-to-borrow symbols, in whole shares (Alpaca
   does not short fractional shares).
 - **Alternatives:** long-only with cash (rejected for the reasons above); leveraged long/short
@@ -175,7 +176,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     consolidated tape of all US exchanges. Prices are adjusted for splits and dividends, only
     the regular session is kept, and only complete bars.
   - **Executing** will use the **IEX real-time** quote: a staleness check (skip a symbol whose
-    price moved too far since the decision) and limit orders priced off that quote.
+    price moved too far since the decision) and IOC limit orders capped by that quote (D-016).
   - Cycles run at about **:20 past the hour**.
 - **Why:**
   - Alpaca's free plan gives real-time data from IEX only (one exchange, about 2–3% of US
@@ -193,3 +194,36 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   ($99/month, real-time SIP: not needed for an hourly horizon).
 - **Also:** pandas for bars (declared explicitly, it came with alpaca-py), and pandas-stubs
   (dev only) so mypy checks the data code.
+
+## D-016 — Execution: IOC limit orders capped by the live quote
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:**
+  - Orders are **limit orders, time in force IOC** (immediate-or-cancel).
+  - **Buy:** limit = IEX ask + a small buffer. **Sell:** limit = IEX bid − a small buffer.
+  - What cannot fill at once is cancelled. **No retry within the cycle**: the next cycle
+    computes "target − actual positions" again, with fresh data.
+  - Every unfilled or partly filled order is journaled; the **fill rate** is shown on the
+    dashboard.
+- **Why:**
+  - Alpaca matches orders against the **NBBO** (best price across all exchanges). The IEX
+    quote is wider than the NBBO, so a limit at IEX ask + buffer is immediately marketable and
+    **fills at the real best ask**: the limit is only a price cap. A limit at the IEX midpoint
+    could sit below the real ask and never fill.
+  - It fails to fill only if the price jumps past the cap between reading the quote and the
+    order arriving: exactly when not trading is the right call. Kelly never pays more than a
+    known price above the one it decided on.
+  - IOC leaves **no open order between cycles**: no forgotten order filling hours later at a
+    price nobody decided on. Partial fills (Alpaca paper gives random ones about 10% of the
+    time) are handled the same way.
+  - Reconciling from actual positions makes a non-fill harmless: it is not a stuck state.
+- **Alternatives:** market orders (always fill and simpler; slippage tiny on liquid ETFs in
+  regular hours, but no price cap in a fast market or near the open and close). Limit orders
+  that stay open (day orders): rejected, they can fill long after the decision.
+- **Order size and book depth:** not modelled. Kelly's largest order (15% of $100k, about 20
+  SPY or 115 NVDA shares) fits within the best price level of these symbols; Alpaca paper does
+  not check size against displayed liquidity, and Alpaca offers no stock order book data. With
+  real size, cap orders at a fraction of displayed size or average volume, or split them
+  (TWAP/VWAP).
+- **What paper trading does not simulate** (Alpaca docs): market impact, slippage due to
+  latency, queue position, price improvement, regulatory fees, dividends, borrow fees.
