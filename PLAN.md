@@ -176,6 +176,8 @@ trading.
 
 ### 8. `autonomous-loop` — running on its own
 - [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
+- [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
+      journaled; time limit on the whole cycle
 - [ ] Dry-run mode (everything except sending orders)
 - [ ] Scheduler worker: about 3 cycles per trading day
 

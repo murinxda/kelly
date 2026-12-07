@@ -148,3 +148,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   logs.
 - **Alternatives:** a plain dataclass reading `os.environ` (no new dependency, but no `.env`
   loading or validation, and more code to explain).
+
+## D-014 — Fail loud on external errors, handle them at cycle level
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** functions that call Alpaca (and later Mistral, FRED, GDELT) do not catch errors.
+  The cycle orchestrator does: any failure before execution ends the cycle **without sending
+  orders**, the error goes to the journal, and the next scheduled cycle tries again. A time
+  limit on the whole cycle covers calls that hang.
+- **Why:**
+  - Catching an error and returning a default is dangerous. If reading positions returned an
+    empty list on failure, Kelly would believe its book is flat and could reopen every
+    position, doubling its exposure. A failed read must stop the cycle, not lie.
+  - Missing one cycle out of about 3 a day costs nothing; trading on wrong data can cost a lot.
+  - One place handles failures, instead of try/except scattered in every module.
+- **What the Alpaca SDK already does:** retries 429 and 504 three times, 3 seconds apart.
+  It does not retry 500/502/503 or network errors, and sets **no timeout** on its HTTP
+  requests (a hung call would block forever), hence the cycle time limit.
+- **Later (step 14, hardening):** retries for transient server and network errors, alerts.
