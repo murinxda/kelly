@@ -1,0 +1,224 @@
+# Kelly — project plan
+
+> **Kelly** is both the project and the agent's name (see `decisions.md`, D-010).
+> Started: Monday 2026-12-07. Submission due one week later.
+
+## The assignment, in short
+
+Build an autonomous paper-trading agent that trades a small portfolio on an Alpaca paper account
+for the assignment week. An LLM decides the positions, helped by forecasts from **Timestral**
+(Mistral's time-series foundation model). Bonus: use news analysis to build future covariates
+for Timestral.
+
+What is graded (from the brief): **not PnL**. They grade:
+
+1. how Timestral is integrated alongside an LLM,
+2. how the autonomous agent is designed and deployed,
+3. **how we know its decisions are sound.**
+
+What we submit: the GitHub repository (with enough to understand and run it) and a read-only
+view of the paper-trading activity (our dashboard). Then a 20-minute presentation and Q&A.
+
+Constraint that drives the order of the steps: the agent must **trade live as early as
+possible**, because every day without trading is lost track record.
+
+## Architecture
+
+Each trading cycle is a fixed pipeline. The LLM acts only at the decision step.
+
+```
+Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision ─► Risk engine ─► Alpaca ─► Journal
+```
+
+### Universe and cadence
+
+- About 8–10 liquid US ETFs and large caps (e.g. SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT,
+  NVDA). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
+- Hourly bars. The agent decides about 3 times per trading day (after the open, midday, before
+  the close), so about 15–20 real decisions in the week.
+
+### Data
+
+- Prices and volume: Alpaca market data (free IEX feed).
+- Past covariates: VIX and rates from FRED, SPY as the market factor.
+- Known-future covariates: calendar features (day of week, hour) and scheduled-event flags
+  (FOMC, CPI, earnings dates).
+
+### Timestral
+
+- Timestral-209M, run locally on CPU (`timestral` package, weights from Hugging Face).
+- Per symbol, a multivariate forecast (returns and volume) with the covariates above.
+- Signals derived from the 21 quantiles: expected return, P(up), and the width of the
+  forecast range (uncertainty).
+
+### LLM decision
+
+- Mistral Large 4, through the official `mistralai` SDK: chat completions, function calling and
+  structured outputs, in our own thin loop.
+- Tools it can call: forecasts, news, current portfolio, recent decisions.
+- Output per symbol: **direction** (long / short / flat), **size** (% of equity),
+  **confidence**, and a **rationale that cites the input numbers**.
+
+### Risk engine (plain code, no LLM)
+
+The LLM proposes, the code decides. Every change it makes is logged.
+
+Long/short book, cash-collateralised (margin used only to allow shorts, never for leverage):
+
+| Rule | Limit |
+|---|---|
+| Position per symbol | between −15% and +15% of equity |
+| Gross exposure (sum of absolute positions) | ≤ 100% of equity |
+| Net exposure (longs − shorts) | between −50% and +50% of equity |
+| Shorts | easy-to-borrow symbols only, whole shares only |
+| Stop per position | set on every new position |
+| Kill switch | flatten and pause if the daily drawdown passes a threshold |
+| Market hours | no orders outside regular hours |
+| Turnover | cap per cycle |
+
+### Execution
+
+- Alpaca paper account (margin, $100k, shorting enabled; above the $25k pattern-day-trader
+  threshold).
+- Orders computed from the gap between current and target positions, with an idempotent
+  `client_order_id` so a retried cycle never doubles an order.
+
+### Journal
+
+Every cycle is saved in full: input snapshot, forecasts, prompt, LLM output, risk-engine
+changes, orders, fills, borrow fees. Any decision can be audited and replayed.
+
+### News covariates (bonus)
+
+- Sources: Alpaca news API and GDELT.
+- Mistral Small 4 extracts per-symbol sentiment and events (structured output).
+- Sentiment becomes a **past** covariate. Scheduled events found in the news (earnings,
+  guidance dates) become **known-future** covariates.
+
+## How we show decisions are sound
+
+- **Forecast quality**: rolling backtest of Timestral against naive baselines (random walk,
+  seasonal naive): CRPS, MASE, and quantile coverage (does the 80% range contain ~80% of
+  outcomes?). Tracked live during the week too.
+- **Ablations**: replay past weeks with four strategies: full agent, Timestral-only rule
+  (no LLM), LLM-only (no Timestral), equal-weight buy-and-hold. Tickers are hidden in replays
+  so the LLM cannot use what it remembers about real prices.
+- **Faithful rationales**: automatic check that every number the LLM cites appears in its
+  inputs; self-consistency (sample several times, measure agreement).
+- **Operations**: proposals rejected or trimmed by the risk engine, failures, retries.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Backend | Python 3.12, uv, FastAPI, Pydantic v2, SQLModel |
+| Agent loop | `mistralai` SDK, own thin loop |
+| Models | Timestral-209M (local), Mistral Large 4 (decisions), Mistral Small 4 (news) |
+| Market | `alpaca-py`, FRED, GDELT |
+| Scheduling | APScheduler, in a separate worker process |
+| Storage | Postgres (SQLite for local dev) |
+| Frontend | Next.js (App Router), TypeScript, Tailwind, shadcn/ui, Recharts |
+| Ops | Docker Compose on a small VM, frontend on Vercel, GitHub Actions CI, ruff, mypy, pytest |
+
+### Dashboard (also the read-only view for the submission)
+
+- Equity against SPY, gross and net exposure over time.
+- Open positions (long and short).
+- Timeline of decisions, with a drill-down per cycle: forecast fan charts, news, rationale,
+  risk-engine changes, orders.
+- Calibration page (forecast coverage, live and backtest).
+
+## Steps
+
+Each big step is a branch (and a pull request); each small step is a commit of at most 5 files,
+changing as few lines as possible. Tick a small step when its commit is done.
+
+Steps 1–9 get Kelly trading live: do them first, as fast as possible. The rest builds on live
+trading.
+
+### 1. `skeleton` — repository setup
+- [x] Initial skeleton: FastAPI app with a `/health` route, Next.js app, `.gitignore`, README
+      (allowed exception to the 5-file rule)
+- [ ] Settings module (Alpaca, Mistral, database) read from the environment, with a test, and
+      `.env.example`
+- [ ] CI: GitHub Actions running ruff, mypy and pytest for the backend, lint for the frontend
+
+### 2. `market-data` — data in
+- [ ] Alpaca client: read the account and open positions
+- [ ] Universe definition and hourly bars loader
+- [ ] FRED loader for past covariates (VIX, rates)
+- [ ] Known-future covariates: calendar features and scheduled-event flags
+
+### 3. `timestral-forecast` — forecasts
+- [ ] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
+- [ ] Feed past and known-future covariates into the forecast
+- [ ] Signals from quantiles: expected return, P(up), range width
+- [ ] Command that prints forecasts and signals for the whole universe
+
+### 4. `journal` — storage for every cycle
+- [ ] Database setup and tables for cycles, decisions, orders, fills
+- [ ] Write and read a full cycle record
+
+### 5. `llm-decision` — Kelly decides
+- [ ] Decision schema: per symbol direction, size, confidence, rationale
+- [ ] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
+- [ ] Tools (forecasts, portfolio, recent decisions) and the function-calling loop
+
+### 6. `risk-engine` — the code decides
+- [ ] Limits per position, gross exposure and net exposure
+- [ ] Market hours, turnover cap, kill switch
+- [ ] Stops on new positions
+
+### 7. `execution` — orders out
+- [ ] From target positions to orders: whole-share shorts, easy-to-borrow check
+- [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
+
+### 8. `autonomous-loop` — running on its own
+- [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
+- [ ] Dry-run mode (everything except sending orders)
+- [ ] Scheduler worker: about 3 cycles per trading day
+
+### 9. `deploy` — go live
+- [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)
+- [ ] Deploy to the VM, document it in the README. **Kelly starts trading live.**
+
+### 10. `read-api` — data for the dashboard
+- [ ] Endpoints: equity, exposure, open positions
+- [ ] Endpoints: list of cycles, one cycle in detail
+
+### 11. `dashboard` — the read-only view
+- [ ] API client and page layout
+- [ ] Equity against SPY, gross and net exposure chart
+- [ ] Open positions table
+- [ ] Decision timeline
+- [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
+- [ ] Deploy on Vercel
+
+### 12. `evaluation` — are the decisions sound?
+- [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage
+- [ ] Live calibration: compare past forecasts with what happened
+- [ ] Rationale check: every number cited by Kelly appears in its inputs
+- [ ] Self-consistency: sample several decisions, measure agreement
+- [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
+- [ ] Evaluation page in the dashboard
+
+### 13. `news-covariates` — bonus
+- [ ] Fetch news (Alpaca news API, GDELT)
+- [ ] Mistral Small 4 extracts sentiment and events per symbol (structured output)
+- [ ] Sentiment as a past covariate, scheduled events as known-future covariates
+- [ ] News shown in the cycle detail
+
+### 14. `hardening` — ready to hand over
+- [ ] Retries and error alerts for the worker
+- [ ] README: how to run, test and deploy; link to the dashboard
+- [ ] Evaluation report (results of step 12, written for the reviewers)
+
+Presentation prep happens outside the repository.
+
+## To do outside the code (you)
+
+- [ ] Create the Mistral AI Studio account and send the organisation ID to Mistral (for the $20
+      credits).
+- [ ] Open an Alpaca paper account and create API keys.
+- [ ] Hugging Face account and token, if the Timestral weights are gated.
+- [x] Pick the project name: **Kelly**.

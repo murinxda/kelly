@@ -1,0 +1,128 @@
+# Decisions
+
+Why the project is built the way it is. One entry per decision, newest at the bottom.
+
+Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confirmed).
+
+---
+
+## D-001 — Backend in FastAPI (Python), frontend in Next.js
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** Python 3.12 with FastAPI for the backend and the agent; Next.js (TypeScript) for
+  the dashboard.
+- **Why:** it is what Mistral teams commonly use, and we are comfortable with both. Python is
+  required anyway: Timestral, `mistralai`, `alpaca-py` and the data libraries are Python.
+- **Alternatives:** a single Python app with a Streamlit dashboard (faster to build, but looks
+  less like something shipped to a client).
+
+## D-002 — Mistral models for everything LLM-related
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** Mistral Large 4 for trading decisions, Mistral Small 4 for news extraction,
+  Timestral for forecasts.
+- **Why:** it is a Mistral assignment. Large 4 is the most capable model for multi-step
+  reasoning with tools; Small 4 is cheap enough to run over many news articles. The $20 of
+  credit covers the week comfortably.
+
+## D-003 — Long/short book instead of long-only
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** the agent can open longs and shorts on each symbol, on an Alpaca margin paper
+  account, cash-collateralised (margin is used only to allow shorts, never for leverage).
+  Limits: each position between −15% and +15% of equity, gross exposure ≤ 100%, net exposure
+  between −50% and +50%.
+- **Why:**
+  - The assignment lasts one week. With long-only, if the market falls, the best the agent
+    can do is sit in cash: a week of "did nothing" shows nothing.
+  - It uses the whole Timestral forecast. A confident "down" forecast becomes a short instead
+    of being thrown away.
+  - It is simple to explain: for each symbol, Timestral says where the price is likely to go
+    and how sure it is; the LLM checks that against news and context, then goes long or short,
+    sized by conviction.
+  - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
+- **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap,
+  stops and the kill switch) and a small overnight borrow fee (recorded in the journal).
+- **Constraints this brings:** shorts only on easy-to-borrow symbols, in whole shares (Alpaca
+  does not short fractional shares).
+- **Alternatives:** long-only with cash (rejected for the reasons above); leveraged long/short
+  (rejected: adds risk without showing anything more about the agent).
+
+## D-004 — No crypto in the universe
+
+- **Date:** 2026-12-07 · **Status:** Decided (follows from D-003)
+- **Choice:** only liquid US ETFs and large caps.
+- **Why:** Alpaca cannot short crypto, so it does not fit the long/short book. We first
+  considered BTC/ETH to show trading activity on weekends.
+
+## D-005 — The LLM proposes, plain code decides (risk engine)
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** every LLM proposal goes through a deterministic risk engine (position limits,
+  exposure, market hours, stops, kill switch) before any order is sent. Every change it makes
+  is logged.
+- **Why:** an LLM can make mistakes; limits that protect money must not depend on it. This is
+  what a client would expect, and it gives a measurable signal (how often proposals are
+  trimmed or rejected).
+
+## D-006 — Fixed pipeline with one decision step, not a free-roaming agent
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** each cycle runs data → Timestral → news → LLM decision → risk → execution →
+  journal. The LLM has tools to inspect the inputs, but the order of steps is fixed in code.
+- **Why:** predictable, testable, and every cycle can be replayed from the journal. That is
+  what lets us show that decisions are sound.
+
+## D-007 — Our own thin agent loop on the `mistralai` SDK
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** chat completions with function calling and structured outputs, in our own loop.
+- **Why:** full control over prompts, tool calls and logging; easy to replay a cycle exactly.
+- **Alternatives:** Mistral's Agents / Conversations API (less code, but state lives on the
+  server and replay is harder).
+
+## D-008 — Hourly bars, about 3 decisions per trading day
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Why:** daily bars would give only 5 decisions in the week, too few to show anything.
+  Hourly gives 15–20 decisions while staying far from high-frequency noise.
+
+## D-009 — Timestral-209M run locally on CPU
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Why:** the brief says it runs free on CPU; 209M is the most accurate size and fast enough
+  (around 100 ms per forecast). Can drop to 123M (almost the same accuracy) if memory on the
+  server is tight.
+
+## D-010 — Project name
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** **Kelly**, used both for the project and as the agent's persona (the dashboard
+  and journal read like *"Kelly went long XLE at 8%: …"*).
+- **Why:** named after John Kelly, author of the *Kelly criterion*, the classic formula for
+  sizing a bet by how confident you are. That is what the agent does: it sizes each long or
+  short by conviction and by the uncertainty of Timestral's forecast. It is also a friendly,
+  ordinary first name, which suits an agent persona and makes rationales easy to read.
+- **Alternatives considered:**
+  - Winds and sailing: Sirocco, Bora, Libeccio, Vane, Tack, Telltale, Sextant, Phare.
+  - Time and foresight: Kairos, Almanac, Fathom, Augur, Tempo, Quantile.
+  - Mistral-style: Tradestral (could be mistaken for a real Mistral product).
+  - People: Bachelier / Louis (founder of quantitative finance), Laplace, Mandelbrot, Thorp
+    (long/short pioneer), Thales (also a large French defence company), Émilie du Châtelet.
+- **Note for the presentation:** the name invites the question "do you use the Kelly
+  criterion?". Answer honestly: sizing is inspired by it (bigger when the forecast is
+  confident and the range narrow), but capped by the risk engine, since full Kelly is known to
+  be far too aggressive with noisy probability estimates.
+
+## D-011 — Work in small branches and small commits
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** the plan is split into big steps and small steps instead of days. One big step =
+  one branch = one pull request; one small step = one commit. A commit modifies at most 5 files
+  (exceptions such as the initial skeleton are announced first) and changes as few lines as
+  possible.
+- **Why:** the user must own the code and be able to explain every change on demo day. Small,
+  focused commits are easy to review, to explain, and to revert. The git history also tells
+  the story of how Kelly was built, which helps the presentation.
+- **Trade-off:** slower than large AI-generated changes, and some steps need careful splitting
+  to stay under 5 files.
