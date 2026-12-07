@@ -320,3 +320,33 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   migration tool: fine for a one-week project, Alembic would be the next step.
 - **Alternatives:** SQLAlchemy alone (more standard, but separate Pydantic schemas for the
   API).
+
+## D-021 — Target positions with a thesis, stops resting at the broker
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Context:** a trader usually opens a trade with a take-profit and a stop and then follows a
+  fixed plan. If the plan is fixed in advance, the agent adds little. What should the agent
+  manage, and what must code protect?
+- **Choice:**
+  - Kelly decides **target positions**, not trades: each cycle, a target per symbol. Closing
+    is a flat target, reducing a smaller one; orders are the gap with current positions. This
+    is how a portfolio manager rebalances, and it fits the journal (one record per cycle).
+  - Each position carries a **thesis**, an **invalidation level**, a **target** and a
+    **horizon**, written by the agent when it opens the position. Each cycle, the agent sees
+    its open positions with their original thesis and decides: hold, adjust or close.
+  - The invalidation level becomes a **stop order resting at Alpaca (GTC)**, placed by the
+    risk engine. The take-profit stays a decision of the agent, not an order.
+- **Why:**
+  - What the agent adds over a fixed rule is re-judging each position with new information
+    (forecast changed, news against the thesis, FOMC tomorrow) and explaining it. Without
+    memory of why a position was opened, it cannot do that.
+  - With about 3 cycles a day, nothing watches a position for hours between cycles. A stop
+    held by the broker protects it even if Kelly is down; protections that limit losses must
+    not depend on the agent running (D-005).
+  - Whether the agent actually does better than a rule is measured, not assumed: step 12
+    compares it with a Timestral-only rule.
+- **Constraints:** Alpaca stop orders need whole shares, so positions are sized in whole
+  shares. A stop must be moved or cancelled whenever the position changes, or it could close
+  (or flip) a position that no longer exists.
+- **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
+  only job is the entry); stops checked only at each cycle (no protection between cycles).
