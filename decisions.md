@@ -42,7 +42,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     sized by conviction.
   - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
 - **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap,
-  stops and the kill switch) and a small overnight borrow fee (recorded in the journal).
+  stops and the kill switch) and, in live trading, a borrow fee and the dividends of the
+  shorted stock (Alpaca paper trading simulates neither).
 - **Constraints this brings:** shorts only on easy-to-borrow symbols, in whole shares (Alpaca
   does not short fractional shares).
 - **Alternatives:** long-only with cash (rejected for the reasons above); leveraged long/short
@@ -148,3 +149,122 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   logs.
 - **Alternatives:** a plain dataclass reading `os.environ` (no new dependency, but no `.env`
   loading or validation, and more code to explain).
+
+## D-014 — Fail loud on external errors, handle them at cycle level
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** functions that call Alpaca (and later Mistral, FRED, GDELT) do not catch errors.
+  The cycle orchestrator does: any failure before execution ends the cycle **without sending
+  orders**, the error goes to the journal, and the next scheduled cycle tries again. A time
+  limit on the whole cycle covers calls that hang.
+- **Why:**
+  - Catching an error and returning a default is dangerous. If reading positions returned an
+    empty list on failure, Kelly would believe its book is flat and could reopen every
+    position, doubling its exposure. A failed read must stop the cycle, not lie.
+  - Missing one cycle out of about 3 a day costs nothing; trading on wrong data can cost a lot.
+  - One place handles failures, instead of try/except scattered in every module.
+- **What the Alpaca SDK already does:** retries 429 and 504 three times, 3 seconds apart.
+  It does not retry 500/502/503 or network errors, and sets **no timeout** on its HTTP
+  requests (a hung call would block forever), hence the cycle time limit.
+- **Later (step 14, hardening):** retries for transient server and network errors, alerts.
+
+## D-015 — Market data: SIP bars to decide, live IEX quote to execute
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:**
+  - **Deciding** (Timestral and the LLM) uses hourly bars from the **SIP** feed: the
+    consolidated tape of all US exchanges. Prices are adjusted for splits and dividends, only
+    the regular session is kept, and only complete bars.
+  - **Executing** will use the **IEX real-time** quote: a staleness check (skip a symbol whose
+    price moved too far since the decision) and IOC limit orders capped by that quote (D-016).
+  - Cycles run at about **:20 past the hour**.
+- **Why:**
+  - Alpaca's free plan gives real-time data from IEX only (one exchange, about 2–3% of US
+    volume), but **historical SIP data for free**, except the latest 15 minutes. Kelly decides
+    on completed hourly bars, which are historical data: SIP gives exact prices and full
+    volumes (a variate Timestral uses) at no cost. IEX volumes would be a small, noisy sample.
+  - A 15–20 minute delay is small against Kelly's horizon (hours). Intra-hour swings are the
+    noise it does not try to trade.
+  - But prices move within the hour, and acting on a stale price can mean buying high and
+    selling low. Hence the live check at execution: on liquid symbols, IEX's live quote is
+    close to the whole market's. Limit orders cap the price paid.
+  - A bar still open at the end of the request window would look like a quiet hour (few
+    minutes of volume), so it is dropped.
+- **Alternatives:** IEX bars only (free, real time, but partial volumes); Algo Trader Plus
+  ($99/month, real-time SIP: not needed for an hourly horizon).
+- **Also:** pandas for bars (declared explicitly, it came with alpaca-py), and pandas-stubs
+  (dev only) so mypy checks the data code.
+
+## D-016 — Execution: IOC limit orders capped by the live quote
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:**
+  - Orders are **limit orders, time in force IOC** (immediate-or-cancel).
+  - **Buy:** limit = IEX ask + a small buffer. **Sell:** limit = IEX bid − a small buffer.
+  - What cannot fill at once is cancelled. **No retry within the cycle**: the next cycle
+    computes "target − actual positions" again, with fresh data.
+  - Every unfilled or partly filled order is journaled; the **fill rate** is shown on the
+    dashboard.
+- **Why:**
+  - Alpaca matches orders against the **NBBO** (best price across all exchanges). The IEX
+    quote is wider than the NBBO, so a limit at IEX ask + buffer is immediately marketable and
+    **fills at the real best ask**: the limit is only a price cap. A limit at the IEX midpoint
+    could sit below the real ask and never fill.
+  - It fails to fill only if the price jumps past the cap between reading the quote and the
+    order arriving: exactly when not trading is the right call. Kelly never pays more than a
+    known price above the one it decided on.
+  - IOC leaves **no open order between cycles**: no forgotten order filling hours later at a
+    price nobody decided on. Partial fills (Alpaca paper gives random ones about 10% of the
+    time) are handled the same way.
+  - Reconciling from actual positions makes a non-fill harmless: it is not a stuck state.
+- **Alternatives:** market orders (always fill and simpler; slippage tiny on liquid ETFs in
+  regular hours, but no price cap in a fast market or near the open and close). Limit orders
+  that stay open (day orders): rejected, they can fill long after the decision.
+- **Order size and book depth:** not modelled. Kelly's largest order (15% of $100k, about 20
+  SPY or 115 NVDA shares) fits within the best price level of these symbols; Alpaca paper does
+  not check size against displayed liquidity, and Alpaca offers no stock order book data. With
+  real size, cap orders at a fraction of displayed size or average volume, or split them
+  (TWAP/VWAP).
+- **What paper trading does not simulate** (Alpaca docs): market impact, slippage due to
+  latency, queue position, price improvement, regulatory fees, dividends, borrow fees.
+
+## D-017 — FRED public CSV for macro past covariates
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** VIX close (`VIXCLS`) and 2- and 10-year Treasury yields (`DGS2`, `DGS10`), read
+  from FRED's public CSV download, as daily **past** covariates for Timestral.
+- **Why:**
+  - VIX measures market fear and the yields the rate regime: context a price series alone
+    does not carry, and both move all the symbols of the universe together.
+  - The CSV download needs no API key: one less secret to manage, nothing to sign up for.
+- **Rule for aligning with hourly bars:** a value dated D is known only after D's close, and
+  FRED often publishes it a day or two later. It is never used on day D itself; the latest
+  published value is carried forward (step 3).
+- **Holidays:** a day when the bond market is closed but stocks trade (Columbus Day,
+  Veterans Day) has no rate value: carried forward like any missing value.
+- **Alternatives:** the FRED API with a key (same data, one more secret); Alpaca has no macro
+  data.
+
+## D-018 — Known-future covariates: calendar, hand-kept event dates
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** for every future hourly bar, Timestral gets:
+  - **session hour** and **weekday** (categories);
+  - **FOMC decision day** and **CPI release day** (0/1), from date lists kept by hand in
+    `known_future.py`, with their sources;
+  - **early-close day** and **day before a market holiday** (0/1), from Alpaca's market
+    calendar.
+- **Why:**
+  - These are the only things known for sure about the future: the clock, and events
+    scheduled months ahead. Rate decisions and inflation figures move the whole market;
+    half days and days before a long weekend are quieter, with lower volume.
+  - Event dates change a few times a year and are published long in advance: fetching them
+    during a cycle would add a failure point for no gain. The lists end in December 2026 and
+    must be extended before 2027.
+  - Holiday flags come from the calendar Kelly already reads: no list to maintain.
+  - The calendar also decides which bars exist (`session_bar_starts`): bars are kept only at
+    its session hours, so pre-market, after-hours, the overnight session (23/5 trading, live
+    since 2026-12-06) and early-close afternoons are left out. Overnight moves still show up
+    in the next morning's first bar.
+- **Not yet:** earnings dates (none for the universe in the assignment week; needed for
+  backtests). Planned with the news covariates (step 13).

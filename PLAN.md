@@ -39,7 +39,8 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 ### Data
 
-- Prices and volume: Alpaca market data (free IEX feed).
+- Prices and volume: Alpaca market data, SIP feed (all US exchanges, free with a 15-minute
+  delay). Live price at execution: IEX real-time quote (free).
 - Past covariates: VIX and rates from FRED, SPY as the market factor.
 - Known-future covariates: calendar features (day of week, hour) and scheduled-event flags
   (FOMC, CPI, earnings dates).
@@ -82,11 +83,14 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
   threshold).
 - Orders computed from the gap between current and target positions, with an idempotent
   `client_order_id` so a retried cycle never doubles an order.
+- IOC limit orders capped by the live IEX quote: buy at ask + buffer, sell at bid − buffer.
+  They fill at the best market price (NBBO); what cannot fill at once is cancelled, never
+  chased, and the next cycle reconciles from the actual positions (`decisions.md`, D-016).
 
 ### Journal
 
 Every cycle is saved in full: input snapshot, forecasts, prompt, LLM output, risk-engine
-changes, orders, fills, borrow fees. Any decision can be audited and replayed.
+changes, orders, fills and unfilled quantities. Any decision can be audited and replayed.
 
 ### News covariates (bonus)
 
@@ -145,10 +149,16 @@ trading.
       frontend
 
 ### 2. `market-data` — data in
-- [ ] Alpaca client: read the account and open positions
-- [ ] Universe definition and hourly bars loader
-- [ ] FRED loader for past covariates (VIX, rates)
-- [ ] Known-future covariates: calendar features and scheduled-event flags
+- [x] Alpaca client: read the account and open positions
+- [x] Universe definition and hourly bars loader
+- [x] Bars from the SIP feed (all exchanges, 15-minute delay), complete bars only
+- [x] Live latest quote per symbol (IEX real-time, for execution)
+- [x] FRED loader for past covariates (VIX, rates)
+- [x] Known-future covariates: calendar features and scheduled-event flags
+- [x] Bars kept only at the market calendar's session hours (early closes drop after-hours
+      bars); account and positions fail loud on missing or unexpected data
+- [x] Known-future flags for early-close days and days before a market holiday; record the
+      FRED and event-list choices in `decisions.md`
 
 ### 3. `timestral-forecast` — forecasts
 - [ ] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
@@ -172,12 +182,17 @@ trading.
 
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole-share shorts, easy-to-borrow check
+- [ ] Live price check: skip a symbol whose price moved too far since the decision
+- [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
 
 ### 8. `autonomous-loop` — running on its own
 - [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
+- [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
+      journaled; time limit on the whole cycle
 - [ ] Dry-run mode (everything except sending orders)
-- [ ] Scheduler worker: about 3 cycles per trading day
+- [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars
+      are 15 minutes delayed)
 
 ### 9. `deploy` — go live
 - [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)

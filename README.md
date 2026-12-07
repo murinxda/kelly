@@ -25,7 +25,15 @@ foundation model.
 ```bash
 cd backend
 uv sync
+cp .env.example .env   # then fill in your Alpaca paper and Mistral keys
 uv run uvicorn kelly.main:app --reload   # http://localhost:8000/health
+```
+
+Check the Alpaca paper account connection (prints the account and open positions):
+
+```bash
+cd backend
+uv run python -m kelly.broker
 ```
 
 Checks:
