@@ -30,3 +30,25 @@ def test_get_fred_series(monkeypatch: pytest.MonkeyPatch) -> None:
     assert series.loc["2026-11-25", "DGS10"] == 4.85
     assert pd.isna(series.loc["2026-11-26", "DGS10"])  # holiday: empty cell
     assert all("cosd=2026-11-25" in url for url in urls)
+
+
+def test_align_to_bars_never_uses_same_day_value() -> None:
+    series = pd.DataFrame(
+        {"VIXCLS": [20.0, 21.0, None, 23.0]},
+        index=pd.to_datetime(["2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08"]),
+    )
+    # 14:00 UTC = 9:00 New York, first bar of the day.
+    bar_starts = pd.DatetimeIndex(
+        [
+            "2026-12-04 14:00",  # Friday: Thursday's value
+            "2026-12-07 14:00",  # Monday: Friday's value, over the weekend
+            "2026-12-08 14:00",  # Tuesday: Monday is missing, Friday's value carried
+            "2026-12-09 14:00",  # Wednesday: Tuesday's value
+        ],
+        tz="UTC",
+    )
+
+    aligned = fred.align_to_bars(series, bar_starts)
+
+    assert aligned["VIXCLS"].tolist() == [20.0, 21.0, 21.0, 23.0]
+    assert aligned.index.equals(bar_starts)
