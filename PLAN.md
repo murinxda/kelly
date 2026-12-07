@@ -146,7 +146,7 @@ trading.
 
 ### 2. `market-data` — data in
 - [x] Alpaca client: read the account and open positions
-- [ ] Universe definition and hourly bars loader
+- [x] Universe definition and hourly bars loader
 - [ ] FRED loader for past covariates (VIX, rates)
 - [ ] Known-future covariates: calendar features and scheduled-event flags
 
