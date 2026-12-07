@@ -304,7 +304,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 ## D-020 — Journal in SQLModel, snapshots as JSON
 
 - **Date:** 2026-12-07 · **Status:** Decided
-- **Choice:** the journal tables (`cycle`, `decision`, `order`, `fill`) are SQLModel models.
+- **Choice:** the journal tables (`cycle`, `decision`, `trade_order`, `fill`) are SQLModel
+  models. The order table is `trade_order`: `order` is an SQL keyword, and any hand-written
+  query would have to quote it.
   Fixed fields (symbol, size, quantity, price) are columns; snapshots whose shape will grow
   with Kelly (inputs Kelly saw, the LLM's raw output) are JSON columns. The same code runs on
   SQLite locally and Postgres on the server.
@@ -313,8 +315,14 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     (step 10) can return rows directly, with no second set of schemas to keep in sync.
   - JSON for snapshots means adding a signal or a news field later needs no migration, while
     the columns the dashboard filters and sums on stay typed.
-  - `order.client_order_id` is unique in the database too: a retried cycle cannot record, or
+  - `trade_order.client_order_id` is unique in the database too: a retried cycle cannot record, or
     send, the same order twice (step 7).
+- **Money and quantities:** prices are exact decimals, `Numeric(12, 4)` (Python `Decimal`),
+  not floats: a float cannot hold 0.1 exactly, and sums of prices drift. Four places, not
+  whole cents, because fill prices can be sub-penny (price improvement, midpoint fills).
+  Quantities are integers: Kelly trades whole shares (D-021). SQLite has no decimal type and
+  stores a float, rounded back to 4 places on reading: exact for 12 digits. Postgres stores
+  a true `NUMERIC`.
 - **Trade-offs:** SQLModel is younger and less complete than SQLAlchemy (it is built on it,
   so SQLAlchemy stays available where needed). Tables are created at start-up, with no
   migration tool: fine for a one-week project, Alembic would be the next step.

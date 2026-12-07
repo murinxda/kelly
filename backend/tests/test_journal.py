@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import inspect
@@ -9,7 +10,7 @@ from kelly.journal import (
     Cycle,
     Decision,
     Fill,
-    Order,
+    TradeOrder,
     UTCDateTime,
     load_cycle,
     make_engine,
@@ -23,18 +24,18 @@ def test_creates_tables() -> None:
     assert set(inspect(engine).get_table_names()) == {
         "cycle",
         "decision",
-        "order",
+        "trade_order",
         "fill",
     }
 
 
-def spy_order() -> Order:
-    return Order(
+def spy_order() -> TradeOrder:
+    return TradeOrder(
         client_order_id="kelly-1-SPY",
         symbol="SPY",
         side="buy",
-        qty=3.0,
-        limit_price=680.5,
+        qty=3,
+        limit_price=Decimal("680.5"),
         status="new",
     )
 
@@ -71,7 +72,9 @@ def full_cycle() -> Cycle:
     order = spy_order()
     order.fills = [
         Fill(
-            filled_at=datetime(2026, 12, 7, 15, 30, 1, tzinfo=UTC), qty=2.0, price=680.4
+            filled_at=datetime(2026, 12, 7, 15, 30, 1, tzinfo=UTC),
+            qty=2,
+            price=Decimal("680.4033"),
         )
     ]
     return Cycle(
@@ -109,7 +112,10 @@ def test_saves_and_loads_a_full_cycle() -> None:
     assert [d.rationale for d in cycle.decisions] == ["P(up) 0.58, range 1.2%"]
     [order] = cycle.orders
     assert order.client_order_id == "kelly-1-SPY"
-    assert order.qty - sum(f.qty for f in order.fills) == 1.0  # unfilled quantity
+    assert order.qty - sum(f.qty for f in order.fills) == 1  # unfilled quantity
+    # Prices come back exact, sub-penny included.
+    assert order.limit_price == Decimal("680.5")
+    assert order.fills[0].price == Decimal("680.4033")
     assert order.fills[0].filled_at.tzinfo == UTC
 
 
@@ -120,7 +126,7 @@ def test_saved_cycle_stays_usable() -> None:
     save_cycle(engine, cycle)
 
     assert cycle.decisions[0].symbol == "SPY"
-    assert cycle.orders[0].fills[0].qty == 2.0
+    assert cycle.orders[0].fills[0].qty == 2
 
 
 def test_dates_read_back_in_utc_from_postgres() -> None:

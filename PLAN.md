@@ -183,7 +183,7 @@ trading.
 - [x] Write and read a full cycle record
 - [x] Fixes from review: dates read back in UTC on Postgres too, a saved cycle stays usable,
       foreign keys checked on SQLite as on Postgres
-- [ ] Prices as `Numeric` (4 decimals, exact), quantities in whole shares; the `order` table
+- [x] Prices as `Numeric` (4 decimals, exact), quantities in whole shares; the `order` table
       becomes `trade_order` (`order` is an SQL keyword)
 - [ ] D-016 and D-021 reconciled: GTC stops are the one order resting between cycles; Alpaca
       constraints for step 7

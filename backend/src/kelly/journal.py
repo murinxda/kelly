@@ -2,9 +2,12 @@
 
 One cycle has many decisions (one per symbol) and many orders; one order has fills.
 Snapshots that change shape as Kelly grows (inputs, LLM output) are stored as JSON.
+Prices are exact decimals with 4 places (fills can be sub-penny); quantities are whole
+shares (D-021).
 """
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, event
@@ -53,7 +56,7 @@ class Cycle(SQLModel, table=True):
     prompt: str | None = None
     llm_output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     decisions: list["Decision"] = Relationship()
-    orders: list["Order"] = Relationship()
+    orders: list["TradeOrder"] = Relationship()
 
 
 class Decision(SQLModel, table=True):
@@ -70,17 +73,19 @@ class Decision(SQLModel, table=True):
     risk_note: str | None = None  # why the risk engine changed it, if it did
 
 
-class Order(SQLModel, table=True):
+class TradeOrder(SQLModel, table=True):
     """One order sent to Alpaca. `client_order_id` is unique: a retried cycle cannot send
-    the same order twice."""
+    the same order twice. Not called `order`: that is an SQL keyword."""
+
+    __tablename__ = "trade_order"
 
     id: int | None = Field(default=None, primary_key=True)
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     client_order_id: str = Field(unique=True)
     symbol: str
     side: str  # buy or sell
-    qty: float
-    limit_price: float
+    qty: int  # whole shares
+    limit_price: Decimal = Field(max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
     fills: list["Fill"] = Relationship()
@@ -91,10 +96,12 @@ class Fill(SQLModel, table=True):
     is the order's qty minus its fills."""
 
     id: int | None = Field(default=None, primary_key=True)
-    order_id: int | None = Field(default=None, foreign_key="order.id", index=True)
+    trade_order_id: int | None = Field(
+        default=None, foreign_key="trade_order.id", index=True
+    )
     filled_at: datetime = Field(sa_type=UTCDateTime)
-    qty: float
-    price: float
+    qty: int  # whole shares
+    price: Decimal = Field(max_digits=12, decimal_places=4)
 
 
 def make_engine(database_url: str) -> Engine:
@@ -133,7 +140,7 @@ def load_cycle(engine: Engine, cycle_id: int) -> Cycle:
             # Load the children now: they cannot be loaded once the session is closed.
             options=[
                 selectinload(Cycle.decisions),  # type: ignore[arg-type]
-                selectinload(Cycle.orders).selectinload(Order.fills),  # type: ignore[arg-type]
+                selectinload(Cycle.orders).selectinload(TradeOrder.fills),  # type: ignore[arg-type]
             ],
         )
     if cycle is None:
