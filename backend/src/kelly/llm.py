@@ -25,7 +25,7 @@ from mistralai.extra import response_format_from_pydantic_model
 from sqlalchemy import Engine
 
 from kelly.broker import Position
-from kelly.decision import Targets
+from kelly.decision import TargetPosition, Targets
 from kelly.journal import latest_theses, recent_cycles
 from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
@@ -54,11 +54,12 @@ for the price {HORIZON} session hours ahead:
 - range_width: width of the 80% forecast range, relative to the last close. Wider means
   less certain.
 
-Decide a target position for every symbol: long, short or flat, with a size as a fraction
-of equity. Closing a position is a flat target.
+Decide a target position for every symbol shown: long, short or flat, with a size as a
+fraction of equity. Closing a position is a flat target.
 - Go long only if p_up is at least {0.5 + MIN_EDGE:.2f}, short only if p_up is at most
-  {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip: stay flat. Size by
-  conviction and by uncertainty: smaller when the range is wide.
+  {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip: stay flat. You are
+  shown only the symbols outside that band, plus those you hold; the others are set flat
+  for you. Size by conviction and by uncertainty: smaller when the range is wide.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
 - In the rationale, cite the numbers you used, exactly as given.
@@ -219,7 +220,9 @@ def answer_text(content: Any) -> str:
     return text
 
 
-def decide(client: Mistral, prompt: str, context: ToolContext) -> Targets:
+def decide(
+    client: Mistral, prompt: str, context: ToolContext, symbols: list[str]
+) -> Targets:
     """Let Mistral Large 4 call tools, then read its final answer into Targets.
 
     Raises if the answer is missing or invalid, or if it is still calling tools after
@@ -242,7 +245,10 @@ def decide(client: Mistral, prompt: str, context: ToolContext) -> Targets:
         if message is None:
             raise ValueError(f"Mistral returned no message: {response}")
         if not message.tool_calls:
-            return Targets.model_validate_json(answer_text(message.content))
+            # The answer must cover exactly the symbols shown in the prompt.
+            return Targets.model_validate_json(
+                answer_text(message.content), context={"symbols": symbols}
+            )
         # Keep Mistral's tool calls in the conversation, then answer each one.
         messages.append(
             AssistantMessage(content=message.content, tool_calls=message.tool_calls)
@@ -255,6 +261,58 @@ def decide(client: Mistral, prompt: str, context: ToolContext) -> Targets:
                 )
             )
     raise RuntimeError(f"Mistral still calling tools after {MAX_ROUNDS} rounds")
+
+
+def shown_symbols(signals: pd.DataFrame, positions: list[Position]) -> list[str]:
+    """The symbols worth the LLM's attention: a forecast with an edge (D-023), or a
+    position to keep or close. The rule is enforced here, not left to the prompt."""
+    held = {p.symbol for p in positions}
+    return [
+        str(symbol)
+        for symbol, p_up in signals["p_up"].items()
+        if p_up >= 0.5 + MIN_EDGE or p_up <= 0.5 - MIN_EDGE or symbol in held
+    ]
+
+
+def no_edge(symbol: str, p_up: float) -> TargetPosition:
+    """The flat target the code sets for a symbol not shown to the LLM."""
+    return TargetPosition(
+        symbol=symbol,
+        direction="flat",
+        size=0,
+        confidence=0,
+        rationale=f"Set by code: p_up {p_up:.4f} is between {0.5 - MIN_EDGE:.2f} and"
+        f" {0.5 + MIN_EDGE:.2f}, no edge, and no position held (D-023).",
+    )
+
+
+def decide_book(
+    client: Mistral,
+    signals: pd.DataFrame,
+    positions: list[Position],
+    equity: float,
+    now: datetime,
+    context: ToolContext,
+) -> tuple[str | None, Targets]:
+    """The whole book: the LLM decides the symbols shown, the code sets the rest flat.
+
+    Returns the prompt (for the journal) and the targets. With nothing to show, the LLM is
+    not called and the prompt is None.
+    """
+    shown = shown_symbols(signals, positions)
+    flats = [
+        no_edge(str(symbol), p_up)
+        for symbol, p_up in signals["p_up"].items()
+        if symbol not in shown
+    ]
+    if not shown:
+        return None, Targets(targets=flats)
+    prompt = build_prompt(signals.loc[shown], positions, equity, now)
+    answer = decide(client, prompt, context, shown)
+    # Validated against the whole universe: one target per symbol, none missing. In the
+    # universe's order, so the journal reads the same way every cycle.
+    book = sorted(answer.targets + flats, key=lambda t: UNIVERSE.index(t.symbol))
+    return prompt, Targets(targets=book)
 
 
 if __name__ == "__main__":
@@ -274,10 +332,13 @@ if __name__ == "__main__":
         trading, make_data_client(settings), load_forecaster(), now.date()
     )
     positions = get_positions(trading)
-    prompt = build_prompt(signals, positions, get_account(trading).equity, now)
-    print(prompt)
-    context = ToolContext(forecasts, positions, make_engine(settings.database_url))
-    targets = decide(
-        Mistral(api_key=settings.mistral_api_key.get_secret_value()), prompt, context
+    prompt, targets = decide_book(
+        Mistral(api_key=settings.mistral_api_key.get_secret_value()),
+        signals,
+        positions,
+        get_account(trading).equity,
+        now,
+        ToolContext(forecasts, positions, make_engine(settings.database_url)),
     )
+    print(prompt or "No symbol to show: the LLM was not called.")
     print(targets.model_dump_json(indent=2))

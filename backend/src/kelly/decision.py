@@ -9,7 +9,7 @@ engine (D-005).
 from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ValidationInfo, model_validator
 from sqlalchemy import String
 from sqlmodel import Field, SQLModel
 
@@ -85,15 +85,20 @@ class TargetPosition(SQLModel):
 
 
 class Targets(BaseModel):
-    """Kelly's whole book for one cycle: exactly one target per symbol of the universe."""
+    """Kelly's whole book for one cycle: exactly one target per symbol of the universe.
+
+    Reading the LLM's answer, the expected symbols can be narrowed to those it was shown,
+    with `context={"symbols": [...]}` (the code decides the others).
+    """
 
     targets: list[TargetPosition]
 
     @model_validator(mode="after")
-    def check_one_per_symbol(self) -> Self:
+    def check_one_per_symbol(self, info: ValidationInfo) -> Self:
+        expected = (info.context or {}).get("symbols", UNIVERSE)
         symbols = [target.symbol for target in self.targets]
-        if sorted(symbols) != sorted(UNIVERSE):
+        if sorted(symbols) != sorted(expected):
             raise ValueError(
-                f"expected one target for each of {UNIVERSE}, got {symbols}"
+                f"expected one target for each of {expected}, got {symbols}"
             )
         return self

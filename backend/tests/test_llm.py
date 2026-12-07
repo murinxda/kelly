@@ -27,7 +27,9 @@ from kelly.llm import (
     ToolContext,
     build_prompt,
     decide,
+    decide_book,
     run_tool,
+    shown_symbols,
 )
 from kelly.market_data import UNIVERSE
 
@@ -114,7 +116,7 @@ def context(positions: list[Position] | None = None) -> ToolContext:
 def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
     client, calls = fake_client(monkeypatch, answer(book(LONG_SPY)))
 
-    targets = decide(client, "the prompt", context())
+    targets = decide(client, "the prompt", context(), list(UNIVERSE))
 
     [spy] = [t for t in targets.targets if t.symbol == "SPY"]
     assert spy.direction == "long"
@@ -139,7 +141,7 @@ def test_tool_result_goes_back_to_mistral(monkeypatch: pytest.MonkeyPatch) -> No
         answer(book(LONG_SPY)),
     )
 
-    decide(client, "the prompt", context())
+    decide(client, "the prompt", context(), list(UNIVERSE))
 
     first, second = calls
     assert len(first["messages"]) == 2
@@ -158,7 +160,7 @@ def test_reasoning_chunks_are_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     client, _ = fake_client(monkeypatch, reply)
 
-    targets = decide(client, "the prompt", context())
+    targets = decide(client, "the prompt", context(), list(UNIVERSE))
 
     assert targets.targets[0].symbol == "SPY"
 
@@ -167,7 +169,7 @@ def test_too_many_tool_rounds_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     client, _ = fake_client(monkeypatch, *[tool_call("get_positions", {})] * MAX_ROUNDS)
 
     with pytest.raises(RuntimeError):
-        decide(client, "the prompt", context())
+        decide(client, "the prompt", context(), list(UNIVERSE))
 
 
 def test_invalid_book_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,7 +179,7 @@ def test_invalid_book_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     with pytest.raises(ValidationError):
-        decide(client, "the prompt", context())
+        decide(client, "the prompt", context(), list(UNIVERSE))
 
 
 def test_positions_flag_gaps_with_the_journal() -> None:
@@ -233,3 +235,63 @@ def test_prompt_states_the_edge_threshold() -> None:
     prompt = " ".join(SYSTEM_PROMPT.split())  # the prompt wraps its lines
     assert "long only if p_up is at least 0.55" in prompt
     assert "short only if p_up is at most 0.45" in prompt
+
+
+def signals(**p_ups: float) -> pd.DataFrame:
+    """Signals for the whole universe: p_up 0.5 unless given."""
+    return pd.DataFrame(
+        {
+            "last_close": [100.0] * len(UNIVERSE),
+            "median_return": [0.0] * len(UNIVERSE),
+            "p_up": [p_ups.get(symbol, 0.5) for symbol in UNIVERSE],
+            "range_width": [0.03] * len(UNIVERSE),
+        },
+        index=pd.Index(UNIVERSE, name="symbol"),
+    )
+
+
+def test_shown_symbols_have_an_edge_or_a_position() -> None:
+    held = [Position(symbol="XLV", qty=10, side="long", market_value=1850.0)]
+    table = signals(SPY=0.55, QQQ=0.45, XLK=0.5499, XLF=0.4501, NVDA=0.30)
+
+    assert shown_symbols(table, held) == ["SPY", "QQQ", "XLV", "NVDA"]
+
+
+def test_book_shows_the_llm_only_symbols_with_an_edge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = fake_client(monkeypatch, answer({"targets": [LONG_SPY]}))
+    now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
+
+    prompt, targets = decide_book(
+        client, signals(SPY=0.58), [], 100_000.0, now, context()
+    )
+
+    assert prompt is not None and "SPY" in prompt and "QQQ" not in prompt
+    assert [t.symbol for t in targets.targets] == list(UNIVERSE)
+    by_symbol = {t.symbol: t for t in targets.targets}
+    assert by_symbol["SPY"].direction == "long"
+    assert by_symbol["QQQ"].direction == "flat"
+    assert by_symbol["QQQ"].rationale.startswith("Set by code: p_up 0.5000")
+
+
+def test_book_without_edge_does_not_call_the_llm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, calls = fake_client(monkeypatch)  # no reply scripted: a call would fail
+    now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
+
+    prompt, targets = decide_book(client, signals(), [], 100_000.0, now, context())
+
+    assert prompt is None and calls == []
+    assert {t.direction for t in targets.targets} == {"flat"}
+
+
+def test_answer_must_cover_only_the_symbols_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The LLM answers for the whole universe while it was shown only SPY.
+    client, _ = fake_client(monkeypatch, answer(book(LONG_SPY)))
+
+    with pytest.raises(ValidationError):
+        decide(client, "the prompt", context(), ["SPY"])

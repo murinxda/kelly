@@ -202,6 +202,8 @@ trading.
       stay in the prompt
 - [x] Edge threshold in the prompt: no long or short on a near-coin-flip forecast (the first
       real call traded p_up 0.53)
+- [x] Threshold enforced in code: the LLM is shown only the symbols with an edge and those
+      held; the code sets the others flat (D-023)
 
 ### 6. `risk-engine` — the code decides
 - [ ] Limits per position, gross exposure and net exposure
@@ -210,6 +212,8 @@ trading.
       (bounded by the risk limits), moved or cancelled when the position changes
 - [ ] Stop distance check: refuse an invalidation level tighter than a share of the
       forecast range (the first real call put stops at 0.3% against a 6% range)
+- [ ] Direction check: a new long needs p_up ≥ 0.55, a new short p_up ≤ 0.45 (filtering the
+      prompt cannot stop a short on p_up 0.58, D-023)
 - [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise
       at most twice; every proposal and verdict journaled (D-022)
 
