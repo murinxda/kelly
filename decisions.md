@@ -166,3 +166,30 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   It does not retry 500/502/503 or network errors, and sets **no timeout** on its HTTP
   requests (a hung call would block forever), hence the cycle time limit.
 - **Later (step 14, hardening):** retries for transient server and network errors, alerts.
+
+## D-015 — Market data: SIP bars to decide, live IEX quote to execute
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:**
+  - **Deciding** (Timestral and the LLM) uses hourly bars from the **SIP** feed: the
+    consolidated tape of all US exchanges. Prices are adjusted for splits and dividends, only
+    the regular session is kept, and only complete bars.
+  - **Executing** will use the **IEX real-time** quote: a staleness check (skip a symbol whose
+    price moved too far since the decision) and limit orders priced off that quote.
+  - Cycles run at about **:20 past the hour**.
+- **Why:**
+  - Alpaca's free plan gives real-time data from IEX only (one exchange, about 2–3% of US
+    volume), but **historical SIP data for free**, except the latest 15 minutes. Kelly decides
+    on completed hourly bars, which are historical data: SIP gives exact prices and full
+    volumes (a variate Timestral uses) at no cost. IEX volumes would be a small, noisy sample.
+  - A 15–20 minute delay is small against Kelly's horizon (hours). Intra-hour swings are the
+    noise it does not try to trade.
+  - But prices move within the hour, and acting on a stale price can mean buying high and
+    selling low. Hence the live check at execution: on liquid symbols, IEX's live quote is
+    close to the whole market's. Limit orders cap the price paid.
+  - A bar still open at the end of the request window would look like a quiet hour (few
+    minutes of volume), so it is dropped.
+- **Alternatives:** IEX bars only (free, real time, but partial volumes); Algo Trader Plus
+  ($99/month, real-time SIP: not needed for an hourly horizon).
+- **Also:** pandas for bars (declared explicitly, it came with alpaca-py), and pandas-stubs
+  (dev only) so mypy checks the data code.

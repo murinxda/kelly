@@ -39,7 +39,8 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 ### Data
 
-- Prices and volume: Alpaca market data (free IEX feed).
+- Prices and volume: Alpaca market data, SIP feed (all US exchanges, free with a 15-minute
+  delay). Live price at execution: IEX real-time quote (free).
 - Past covariates: VIX and rates from FRED, SPY as the market factor.
 - Known-future covariates: calendar features (day of week, hour) and scheduled-event flags
   (FOMC, CPI, earnings dates).
@@ -147,6 +148,8 @@ trading.
 ### 2. `market-data` — data in
 - [x] Alpaca client: read the account and open positions
 - [x] Universe definition and hourly bars loader
+- [x] Bars from the SIP feed (all exchanges, 15-minute delay), complete bars only
+- [ ] Live latest quote per symbol (IEX real-time, for execution)
 - [ ] FRED loader for past covariates (VIX, rates)
 - [ ] Known-future covariates: calendar features and scheduled-event flags
 
@@ -172,6 +175,8 @@ trading.
 
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole-share shorts, easy-to-borrow check
+- [ ] Live price check: skip a symbol whose price moved too far since the decision
+- [ ] Limit orders priced off the live quote
 - [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
 
 ### 8. `autonomous-loop` — running on its own
@@ -179,7 +184,8 @@ trading.
 - [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
 - [ ] Dry-run mode (everything except sending orders)
-- [ ] Scheduler worker: about 3 cycles per trading day
+- [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars
+      are 15 minutes delayed)
 
 ### 9. `deploy` — go live
 - [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)

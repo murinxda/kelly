@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pandas as pd
@@ -7,32 +7,55 @@ from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.models import BarSet
 from alpaca.data.timeframe import TimeFrame
 
-from kelly.market_data import get_hourly_bars
+from kelly.market_data import SIP_DELAY, get_hourly_bars
+
+# 2026-12-07 is in winter: New York time = UTC - 5 hours.
+START = datetime(2026, 12, 7, tzinfo=UTC)
 
 
-def test_get_hourly_bars_keeps_regular_session() -> None:
-    # 2026-12-07 is in winter: New York time = UTC - 5 hours.
-    timestamps = pd.to_datetime(
-        [
-            "2026-12-07 13:00",  # 8:00 New York, pre-market: dropped
-            "2026-12-07 14:00",  # 9:00 New York: kept
-            "2026-12-07 20:00",  # 15:00 New York: kept
-            "2026-12-07 21:00",  # 16:00 New York, after hours: dropped
-        ],
-        utc=True,
-    )
+def make_client(utc_hours: list[str], closes: list[float]) -> MagicMock:
+    timestamps = pd.to_datetime([f"2026-12-07 {hour}" for hour in utc_hours], utc=True)
     index = pd.MultiIndex.from_product(
         [["SPY"], timestamps], names=["symbol", "timestamp"]
     )
-    bars_df = pd.DataFrame({"close": [1.0, 2.0, 3.0, 4.0]}, index=index)
     client = MagicMock(spec=StockHistoricalDataClient)
-    client.get_stock_bars.return_value = MagicMock(spec=BarSet, df=bars_df)
+    client.get_stock_bars.return_value = MagicMock(
+        spec=BarSet, df=pd.DataFrame({"close": closes}, index=index)
+    )
+    return client
 
-    bars = get_hourly_bars(client, ("SPY",), start=datetime(2026, 12, 7, tzinfo=UTC))
+
+def test_keeps_regular_session() -> None:
+    client = make_client(
+        # 8:00 New York (pre-market), 9:00, 15:00, 16:00 (after hours)
+        ["13:00", "14:00", "20:00", "21:00"],
+        [1.0, 2.0, 3.0, 4.0],
+    )
+
+    bars = get_hourly_bars(client, ("SPY",), START, end=START + timedelta(hours=23))
 
     assert bars["close"].tolist() == [2.0, 3.0]
     request = client.get_stock_bars.call_args.args[0]
     assert request.symbol_or_symbols == ["SPY"]
     assert request.timeframe.value == TimeFrame.Hour.value
     assert request.adjustment == Adjustment.ALL
-    assert request.feed == DataFeed.IEX
+    assert request.feed == DataFeed.SIP
+
+
+def test_drops_bar_still_open_at_end() -> None:
+    # 14:00 New York bar (19:00 UTC) runs until 20:00 UTC, after `end`: incomplete.
+    client = make_client(["18:00", "19:00"], [1.0, 2.0])
+
+    bars = get_hourly_bars(client, ("SPY",), START, end=START + timedelta(hours=19.5))
+
+    assert bars["close"].tolist() == [1.0]
+
+
+def test_default_end_respects_sip_delay() -> None:
+    client = make_client(["14:00"], [1.0])
+
+    get_hourly_bars(client, ("SPY",), START)
+
+    request = client.get_stock_bars.call_args.args[0]
+    # Alpaca's request stores `end` in UTC without a timezone.
+    assert request.end.replace(tzinfo=UTC) <= datetime.now(UTC) - SIP_DELAY
