@@ -175,7 +175,7 @@ trading.
 
 ### 4. `journal` — storage for every cycle
 - [x] Database setup and tables for cycles, decisions, orders, fills
-- [ ] Write and read a full cycle record
+- [x] Write and read a full cycle record
 
 ### 5. `llm-decision` — Kelly decides
 - [ ] Decision schema: per symbol direction, size, confidence, rationale

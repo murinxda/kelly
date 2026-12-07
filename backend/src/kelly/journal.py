@@ -4,32 +4,59 @@ One cycle has many decisions (one per symbol) and many orders; one order has fil
 Snapshots that change shape as Kelly grows (inputs, LLM output) are stored as JSON.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, Engine
-from sqlmodel import Field, SQLModel, create_engine
+from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator
+from sqlalchemy.orm import selectinload
+from sqlmodel import Field, Relationship, Session, SQLModel, create_engine
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Dates stored in UTC and read back with their time zone. SQLite drops the time zone,
+    Postgres keeps it: this gives the same answer on both."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: datetime | None, dialect: Dialect
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError(f"naive datetime {value}: the journal needs a time zone")
+        return value.astimezone(UTC)
+
+    def process_result_value(
+        self, value: datetime | None, dialect: Dialect
+    ) -> datetime | None:
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=UTC)
 
 
 class Cycle(SQLModel, table=True):
     """One run of the pipeline: what Kelly saw, what it asked the LLM, what came back."""
 
     id: int | None = Field(default=None, primary_key=True)
-    started_at: datetime
-    finished_at: datetime | None = None
+    started_at: datetime = Field(sa_type=UTCDateTime)
+    finished_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
     status: str  # running, done or failed
     error: str | None = None
     # Forecasts, signals and portfolio as Kelly saw them.
     inputs: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     prompt: str | None = None
     llm_output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
+    decisions: list["Decision"] = Relationship()
+    orders: list["Order"] = Relationship()
 
 
 class Decision(SQLModel, table=True):
     """The LLM's proposal for one symbol, and what the risk engine kept of it."""
 
     id: int | None = Field(default=None, primary_key=True)
-    cycle_id: int = Field(foreign_key="cycle.id", index=True)
+    cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     symbol: str
     direction: str  # long, short or flat
     size: float  # proposed, fraction of equity
@@ -44,7 +71,7 @@ class Order(SQLModel, table=True):
     the same order twice."""
 
     id: int | None = Field(default=None, primary_key=True)
-    cycle_id: int = Field(foreign_key="cycle.id", index=True)
+    cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     client_order_id: str = Field(unique=True)
     symbol: str
     side: str  # buy or sell
@@ -52,6 +79,7 @@ class Order(SQLModel, table=True):
     limit_price: float
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
+    fills: list["Fill"] = Relationship()
 
 
 class Fill(SQLModel, table=True):
@@ -59,8 +87,8 @@ class Fill(SQLModel, table=True):
     is the order's qty minus its fills."""
 
     id: int | None = Field(default=None, primary_key=True)
-    order_id: int = Field(foreign_key="order.id", index=True)
-    filled_at: datetime
+    order_id: int | None = Field(default=None, foreign_key="order.id", index=True)
+    filled_at: datetime = Field(sa_type=UTCDateTime)
     qty: float
     price: float
 
@@ -70,3 +98,29 @@ def make_engine(database_url: str) -> Engine:
     engine = create_engine(database_url)
     SQLModel.metadata.create_all(engine)
     return engine
+
+
+def save_cycle(engine: Engine, cycle: Cycle) -> int:
+    """Save a cycle with its decisions, orders and fills, in one transaction; return its id."""
+    with Session(engine) as session:
+        session.add(cycle)
+        session.commit()
+        assert cycle.id is not None
+        return cycle.id
+
+
+def load_cycle(engine: Engine, cycle_id: int) -> Cycle:
+    """Read a cycle back with its decisions, orders and fills."""
+    with Session(engine) as session:
+        cycle = session.get(
+            Cycle,
+            cycle_id,
+            # Load the children now: they cannot be loaded once the session is closed.
+            options=[
+                selectinload(Cycle.decisions),  # type: ignore[arg-type]
+                selectinload(Cycle.orders).selectinload(Order.fills),  # type: ignore[arg-type]
+            ],
+        )
+    if cycle is None:
+        raise LookupError(f"no cycle {cycle_id} in the journal")
+    return cycle

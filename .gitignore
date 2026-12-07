@@ -8,5 +8,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# Local journal (SQLite)
+*.db
+
 # OS
 .DS_Store
