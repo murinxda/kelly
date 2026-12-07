@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alpaca-py>=0.45.0",
     "fastapi>=0.165.2",
+    "mistralai>=3.11.0",
     "pandas>=3.1.2",
     "pydantic-settings>=2.16.4",
     "sqlmodel>=0.0.50",

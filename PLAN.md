@@ -193,7 +193,7 @@ trading.
 ### 5. `llm-decision` — Kelly decides
 - [x] Decision schema: per symbol direction, size, confidence, rationale, thesis,
       invalidation level, target, horizon (and the matching journal fields)
-- [ ] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
+- [x] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
 - [ ] Tools (forecasts, portfolio with each position's thesis, recent decisions) and the
       function-calling loop
 
