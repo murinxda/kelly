@@ -16,9 +16,6 @@ from kelly.settings import Settings
 # Liquid US ETFs and large caps, all easy to borrow so they can be shorted.
 UNIVERSE = ("SPY", "QQQ", "XLK", "XLF", "XLE", "XLV", "AAPL", "MSFT", "NVDA")
 
-# Hourly bars starting from 9:00 to 15:00 New York time: the regular session (9:30-16:00).
-SESSION_HOURS = range(9, 16)
-
 # On Alpaca's free plan, SIP history covers all US exchanges but not the latest 15 minutes.
 SIP_DELAY = timedelta(minutes=16)
 
@@ -33,10 +30,14 @@ def make_data_client(settings: Settings) -> StockHistoricalDataClient:
 def get_hourly_bars(
     client: StockHistoricalDataClient,
     symbols: tuple[str, ...],
-    start: datetime,
+    bar_starts: pd.DatetimeIndex,
     end: datetime | None = None,
 ) -> pd.DataFrame:
     """Bars indexed by (symbol, timestamp in UTC), with open, high, low, close, volume.
+
+    Only bars that start at one of `bar_starts` (from known_future.session_bar_starts) are
+    kept: the market calendar decides which hours count, so pre-market, after-hours,
+    overnight (23/5) and early-close afternoons are dropped.
 
     Prices are adjusted for splits and dividends. The SIP feed covers all US exchanges
     (100% of volume); `end` defaults to now minus SIP_DELAY, the latest data the free plan
@@ -47,7 +48,7 @@ def get_hourly_bars(
     request = StockBarsRequest(
         symbol_or_symbols=list(symbols),
         timeframe=TimeFrame.Hour,
-        start=start,
+        start=bar_starts[0],
         end=end,
         adjustment=Adjustment.ALL,
         feed=DataFeed.SIP,
@@ -56,9 +57,8 @@ def get_hourly_bars(
     assert isinstance(bars, BarSet)
     df = bars.df
     timestamps = pd.DatetimeIndex(df.index.get_level_values("timestamp"))
-    hours = timestamps.tz_convert("America/New_York").hour
     complete = timestamps + pd.Timedelta(hours=1) <= pd.Timestamp(end)
-    return df[hours.isin(SESSION_HOURS) & complete]
+    return df[timestamps.isin(bar_starts) & complete]
 
 
 class Quote(BaseModel):
@@ -79,14 +79,13 @@ def get_latest_quotes(
     request = StockLatestQuoteRequest(
         symbol_or_symbols=list(symbols), feed=DataFeed.IEX
     )
-    quotes = client.get_stock_latest_quote(request)
-    return {
-        symbol: Quote(
+    quotes = {}
+    for symbol, quote in client.get_stock_latest_quote(request).items():
+        assert isinstance(quote, AlpacaQuote)
+        quotes[symbol] = Quote(
             symbol=symbol,
             bid=quote.bid_price,
             ask=quote.ask_price,
             timestamp=quote.timestamp,
         )
-        for symbol, quote in quotes.items()
-        if isinstance(quote, AlpacaQuote)
-    }
+    return quotes

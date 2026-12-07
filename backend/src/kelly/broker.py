@@ -34,26 +34,31 @@ def make_client(settings: Settings) -> TradingClient:
 def get_account(client: TradingClient) -> Account:
     account = client.get_account()
     assert isinstance(account, TradeAccount)
+    # Alpaca sends amounts as strings; pydantic converts them and raises if one is missing,
+    # instead of Kelly believing its equity is 0 (D-014).
     return Account(
-        equity=float(account.equity or 0),
-        cash=float(account.cash or 0),
-        buying_power=float(account.buying_power or 0),
+        equity=account.equity,
+        cash=account.cash,
+        buying_power=account.buying_power,
         shorting_enabled=bool(account.shorting_enabled),
     )
 
 
 def get_positions(client: TradingClient) -> list[Position]:
-    positions = client.get_all_positions()
-    return [
-        Position(
-            symbol=position.symbol,
-            qty=float(position.qty),
-            side=position.side.value,
-            market_value=float(position.market_value or 0),
+    positions = []
+    for position in client.get_all_positions():
+        # Never skip an unexpected item: a missing position would look like a flat book
+        # (D-014).
+        assert isinstance(position, AlpacaPosition)
+        positions.append(
+            Position(
+                symbol=position.symbol,
+                qty=position.qty,
+                side=position.side.value,
+                market_value=position.market_value,
+            )
         )
-        for position in positions
-        if isinstance(position, AlpacaPosition)
-    ]
+    return positions
 
 
 if __name__ == "__main__":

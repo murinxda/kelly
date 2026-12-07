@@ -155,6 +155,10 @@ trading.
 - [x] Live latest quote per symbol (IEX real-time, for execution)
 - [x] FRED loader for past covariates (VIX, rates)
 - [x] Known-future covariates: calendar features and scheduled-event flags
+- [x] Bars kept only at the market calendar's session hours (early closes drop after-hours
+      bars); account and positions fail loud on missing or unexpected data
+- [ ] Known-future flags for early-close days and days before a market holiday; record the
+      FRED and event-list choices in `decisions.md`
 
 ### 3. `timestral-forecast` — forecasts
 - [ ] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
