@@ -164,7 +164,7 @@ trading.
 - [x] Forecaster wrapper: load Timestral, forecast one symbol, return the quantiles
 - [x] Feed past and known-future covariates into the forecast
 - [x] Signals from quantiles: median return, P(up), range width
-- [ ] Command that prints forecasts and signals for the whole universe
+- [x] Command that prints forecasts and signals for the whole universe
 
 ### 4. `journal` — storage for every cycle
 - [ ] Database setup and tables for cycles, decisions, orders, fills

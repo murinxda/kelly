@@ -1,0 +1,71 @@
+"""Forecast and signals for the whole universe: calendar, bars, FRED, Timestral."""
+
+from datetime import date, timedelta
+
+import pandas as pd
+from alpaca.data.historical import StockHistoricalDataClient
+from alpaca.trading.client import TradingClient
+from timestral import TimestralForecaster
+
+from kelly.forecast import forecast_prices
+from kelly.fred import FRED_SERIES, align_to_bars, get_fred_series
+from kelly.known_future import holiday_flags, known_covariates, session_bar_starts
+from kelly.market_data import UNIVERSE, get_hourly_bars
+from kelly.signals import compute_signals
+
+HORIZON = 7  # hourly bars ahead: about one session
+HISTORY_DAYS = 180  # context Timestral reads: about 900 hourly bars
+
+
+def forecast_universe(
+    trading: TradingClient,
+    data: StockHistoricalDataClient,
+    forecaster: TimestralForecaster,
+    today: date,
+) -> pd.DataFrame:
+    """One row per symbol: last bar, last close and the signals at the horizon."""
+    start = today - timedelta(days=HISTORY_DAYS)
+    # The calendar runs past today so the next HORIZON session bars are known.
+    calendar_end = today + timedelta(days=10)
+    bar_starts = session_bar_starts(trading, start, calendar_end)
+    early_closes, before_holidays = holiday_flags(trading, start, calendar_end)
+    bars = get_hourly_bars(data, UNIVERSE, bar_starts[bar_starts.date <= today])
+    # FRED from a month earlier, so the first bars already have a value to carry.
+    fred = get_fred_series(FRED_SERIES, start - timedelta(days=30))
+
+    rows = []
+    for symbol in UNIVERSE:
+        symbol_bars = bars.loc[symbol]
+        context = pd.DatetimeIndex(symbol_bars.index)
+        future = bar_starts[bar_starts > context[-1]][:HORIZON]
+        context_and_future = pd.DatetimeIndex(context.append(future))
+        closes = symbol_bars["close"].to_numpy()
+        forecast = forecast_prices(
+            forecaster,
+            closes,
+            HORIZON,
+            past=align_to_bars(fred, context),
+            known=known_covariates(context_and_future, early_closes, before_holidays),
+        )
+        signals = compute_signals(forecast, closes[-1])
+        rows.append(
+            {"symbol": symbol, "last_bar": context[-1], "last_close": closes[-1]}
+            | signals.model_dump()
+        )
+    return pd.DataFrame(rows).set_index("symbol")
+
+
+if __name__ == "__main__":
+    from kelly.broker import make_client
+    from kelly.forecast import load_forecaster
+    from kelly.market_data import make_data_client
+    from kelly.settings import Settings
+
+    settings = Settings()
+    table = forecast_universe(
+        make_client(settings),
+        make_data_client(settings),
+        load_forecaster(),
+        date.today(),
+    )
+    print(table.to_string(float_format="{:.4f}".format))

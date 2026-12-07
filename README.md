@@ -36,6 +36,14 @@ cd backend
 uv run python -m kelly.broker
 ```
 
+Forecast the whole universe with Timestral and print the signals (the first run downloads
+the Timestral-209M weights, about 840 MB, to the Hugging Face cache):
+
+```bash
+cd backend
+uv run python -m kelly.pipeline
+```
+
 Checks:
 
 ```bash
