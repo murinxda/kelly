@@ -227,3 +227,44 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   (TWAP/VWAP).
 - **What paper trading does not simulate** (Alpaca docs): market impact, slippage due to
   latency, queue position, price improvement, regulatory fees, dividends, borrow fees.
+
+## D-017 — FRED public CSV for macro past covariates
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** VIX close (`VIXCLS`) and 2- and 10-year Treasury yields (`DGS2`, `DGS10`), read
+  from FRED's public CSV download, as daily **past** covariates for Timestral.
+- **Why:**
+  - VIX measures market fear and the yields the rate regime: context a price series alone
+    does not carry, and both move all the symbols of the universe together.
+  - The CSV download needs no API key: one less secret to manage, nothing to sign up for.
+- **Rule for aligning with hourly bars:** a value dated D is known only after D's close, and
+  FRED often publishes it a day or two later. It is never used on day D itself; the latest
+  published value is carried forward (step 3).
+- **Holidays:** a day when the bond market is closed but stocks trade (Columbus Day,
+  Veterans Day) has no rate value: carried forward like any missing value.
+- **Alternatives:** the FRED API with a key (same data, one more secret); Alpaca has no macro
+  data.
+
+## D-018 — Known-future covariates: calendar, hand-kept event dates
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Choice:** for every future hourly bar, Timestral gets:
+  - **session hour** and **weekday** (categories);
+  - **FOMC decision day** and **CPI release day** (0/1), from date lists kept by hand in
+    `known_future.py`, with their sources;
+  - **early-close day** and **day before a market holiday** (0/1), from Alpaca's market
+    calendar.
+- **Why:**
+  - These are the only things known for sure about the future: the clock, and events
+    scheduled months ahead. Rate decisions and inflation figures move the whole market;
+    half days and days before a long weekend are quieter, with lower volume.
+  - Event dates change a few times a year and are published long in advance: fetching them
+    during a cycle would add a failure point for no gain. The lists end in December 2026 and
+    must be extended before 2027.
+  - Holiday flags come from the calendar Kelly already reads: no list to maintain.
+  - The calendar also decides which bars exist (`session_bar_starts`): bars are kept only at
+    its session hours, so pre-market, after-hours, the overnight session (23/5 trading, live
+    since 2026-12-06) and early-close afternoons are left out. Overnight moves still show up
+    in the next morning's first bar.
+- **Not yet:** earnings dates (none for the universe in the assignment week; needed for
+  backtests). Planned with the news covariates (step 13).

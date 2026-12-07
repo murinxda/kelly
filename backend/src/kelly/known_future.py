@@ -1,6 +1,6 @@
 """Known-future covariates: what is known in advance about every future hourly bar."""
 
-from datetime import date
+from datetime import date, time, timedelta
 
 import pandas as pd
 from alpaca.trading.client import TradingClient
@@ -56,8 +56,43 @@ def session_bar_starts(
     return pd.DatetimeIndex(starts).tz_localize("America/New_York").tz_convert("UTC")
 
 
-def known_covariates(bar_starts: pd.DatetimeIndex) -> pd.DataFrame:
-    """One row per bar: session hour and weekday (categories), FOMC and CPI days (0/1)."""
+def holiday_flags(
+    client: TradingClient, start: date, end: date
+) -> tuple[set[date], set[date]]:
+    """Early-close days, and days before a market holiday, between start and end.
+
+    Both come from Alpaca's market calendar, which lists only the days the market is open:
+    a weekday missing from it is a holiday. A Friday before a Monday holiday counts as a
+    day before a holiday (long weekend).
+    """
+    # One extra week, so the day after `end` is in the calendar too.
+    request = GetCalendarRequest(start=start, end=end + timedelta(days=7))
+    days = []
+    for day in client.get_calendar(request):
+        assert isinstance(day, Calendar)
+        days.append(day)
+    open_days = {day.date for day in days}
+    early_closes = {day.date for day in days if day.close.time() < time(16)}
+    before_holidays = {
+        day.date
+        for day in days
+        if day.date <= end and next_weekday(day.date) not in open_days
+    }
+    return early_closes, before_holidays
+
+
+def next_weekday(day: date) -> date:
+    day += timedelta(days=1)
+    while day.weekday() >= 5:  # Saturday or Sunday
+        day += timedelta(days=1)
+    return day
+
+
+def known_covariates(
+    bar_starts: pd.DatetimeIndex, early_closes: set[date], before_holidays: set[date]
+) -> pd.DataFrame:
+    """One row per bar: session hour and weekday (categories), and 0/1 flags for FOMC and
+    CPI days, early-close days and days before a market holiday (from holiday_flags)."""
     local = bar_starts.tz_convert("America/New_York")
     days = [timestamp.date() for timestamp in local]
     return pd.DataFrame(
@@ -66,6 +101,8 @@ def known_covariates(bar_starts: pd.DatetimeIndex) -> pd.DataFrame:
             "weekday": local.day_of_week,
             "fomc_day": [int(day in FOMC_DECISIONS) for day in days],
             "cpi_day": [int(day in CPI_RELEASES) for day in days],
+            "early_close": [int(day in early_closes) for day in days],
+            "before_holiday": [int(day in before_holidays) for day in days],
         },
         index=bar_starts,
     )
