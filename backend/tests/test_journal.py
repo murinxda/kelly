@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Literal
 
 import pytest
 from sqlalchemy import inspect
@@ -12,8 +13,10 @@ from kelly.journal import (
     Fill,
     TradeOrder,
     UTCDateTime,
+    latest_theses,
     load_cycle,
     make_engine,
+    recent_cycles,
     save_cycle,
 )
 
@@ -160,3 +163,71 @@ def test_naive_datetime_is_refused() -> None:
 
     with pytest.raises(StatementError):
         save_cycle(engine, cycle)
+
+
+def decision(
+    symbol: str, direction: Literal["long", "short", "flat"], thesis: str | None = None
+) -> Decision:
+    held = direction != "flat"
+    # A short's stop sits above its target, a long's below.
+    stop, goal = (110, 90) if direction == "short" else (90, 110)
+    return Decision(
+        symbol=symbol,
+        direction=direction,
+        size=0.05 if held else 0,
+        confidence=0.6,
+        rationale="test",
+        thesis=thesis,
+        invalidation=Decimal(stop) if held else None,
+        target=Decimal(goal) if held else None,
+        horizon_hours=7 if held else None,
+    )
+
+
+def cycle_at(hour: int, status: str, *decisions: Decision) -> Cycle:
+    return Cycle(
+        started_at=datetime(2026, 12, 8, hour, 20, tzinfo=UTC),
+        status=status,
+        decisions=list(decisions),
+    )
+
+
+def test_latest_theses() -> None:
+    engine = make_engine("sqlite://")
+    save_cycle(
+        engine,
+        cycle_at(
+            16,
+            "done",
+            decision("SPY", "long", "SPY newer"),
+            decision("XLE", "short", "XLE thesis"),
+            decision("NVDA", "flat"),  # closed: no thesis any more
+        ),
+    )
+    # Saved after but earlier in time: the date, not the insertion order, decides.
+    save_cycle(engine, cycle_at(15, "done", decision("SPY", "long", "SPY older")))
+    # A failed cycle sent no order: its decisions do not replace the theses.
+    save_cycle(engine, cycle_at(19, "failed", decision("XLE", "long", "never traded")))
+
+    theses = latest_theses(engine)
+
+    assert {s: d.thesis for s, d in theses.items()} == {
+        "SPY": "SPY newer",
+        "XLE": "XLE thesis",
+    }
+
+
+def test_no_theses_before_the_first_cycle() -> None:
+    assert latest_theses(make_engine("sqlite://")) == {}
+
+
+def test_recent_cycles() -> None:
+    engine = make_engine("sqlite://")
+    for hour in (15, 16, 17):
+        save_cycle(engine, cycle_at(hour, "done", decision("SPY", "flat")))
+    save_cycle(engine, cycle_at(18, "failed"))
+
+    cycles = recent_cycles(engine, 2)
+
+    assert [c.started_at.hour for c in cycles] == [17, 16]
+    assert cycles[0].decisions[0].symbol == "SPY"  # loaded with the cycle

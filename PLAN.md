@@ -58,8 +58,9 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 - Mistral Large 4, through the official `mistralai` SDK: chat completions, function calling and
   structured outputs, in our own thin loop.
-- Tools it can call: forecasts, news, current portfolio (with each position's thesis),
-  recent decisions, its recent end-of-day reflections. It ends by calling `submit_targets`,
+- The prompt carries what every cycle needs: signals, open positions, equity. Tools to dig
+  deeper: a symbol's full forecast, news, each position's thesis, recent decisions, its
+  recent end-of-day reflections. It ends by calling `submit_targets`,
   which returns the risk engine's verdict; it may revise at most twice (D-022). It has no
   order tool: execution stays in code.
 - Output per symbol: a **target position**: **direction** (long / short / flat), **size**
@@ -194,14 +195,21 @@ trading.
 - [x] Decision schema: per symbol direction, size, confidence, rationale, thesis,
       invalidation level, target, horizon (and the matching journal fields)
 - [x] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
-- [ ] Tools (forecasts, portfolio with each position's thesis, recent decisions) and the
-      function-calling loop
+- [x] Journal queries: the latest thesis per symbol, the decisions of the last cycles
+- [ ] The pipeline keeps each symbol's full forecast (quantiles per hour) with its signals
+- [ ] Tools (a symbol's full forecast, each position's thesis, recent decisions) and the
+      function-calling loop, with a maximum number of rounds; signals, positions and equity
+      stay in the prompt
+- [ ] Edge threshold in the prompt: no long or short on a near-coin-flip forecast (the first
+      real call traded p_up 0.53)
 
 ### 6. `risk-engine` — the code decides
 - [ ] Limits per position, gross exposure and net exposure
 - [ ] Market hours, turnover cap, kill switch
 - [ ] Stops: a GTC stop order at Alpaca for every position, at the invalidation level
       (bounded by the risk limits), moved or cancelled when the position changes
+- [ ] Stop distance check: refuse an invalidation level tighter than a share of the
+      forecast range (the first real call put stops at 0.3% against a 6% range)
 - [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise
       at most twice; every proposal and verdict journaled (D-022)
 
