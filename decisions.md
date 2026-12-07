@@ -237,9 +237,12 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - VIX measures market fear and the yields the rate regime: context a price series alone
     does not carry, and both move all the symbols of the universe together.
   - The CSV download needs no API key: one less secret to manage, nothing to sign up for.
-- **Rule for aligning with hourly bars:** a value dated D is known only after D's close, and
-  FRED often publishes it a day or two later. It is never used on day D itself; the latest
-  published value is carried forward (step 3).
+- **Rule for aligning with hourly bars:** a value is used only once FRED has posted it, with
+  the same lag in the history as live (otherwise backtests would see figures not yet out).
+  VIX dated D is posted the next morning: used from D+1. Treasury yields come later (on a
+  Monday afternoon, Friday's are still missing): used from D+2 business days. The latest
+  usable value is carried forward. Business days ignore market holidays, so right after one
+  a value can be used a day early: a small residual look-ahead, accepted.
 - **Holidays:** a day when the bond market is closed but stocks trade (Columbus Day,
   Veterans Day) has no rate value: carried forward like any missing value.
 - **Alternatives:** the FRED API with a key (same data, one more secret); Alpaca has no macro

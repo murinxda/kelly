@@ -52,3 +52,24 @@ def test_align_to_bars_never_uses_same_day_value() -> None:
 
     assert aligned["VIXCLS"].tolist() == [20.0, 21.0, 21.0, 23.0]
     assert aligned.index.equals(bar_starts)
+
+
+def test_align_to_bars_lags_yields_two_business_days() -> None:
+    # FRED posts yields a day later than VIX: Friday's yield is not there on Monday.
+    series = pd.DataFrame(
+        {"DGS10": [5.06, 5.07, 5.08, 5.09]},
+        index=pd.to_datetime(["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"]),
+    )
+    bar_starts = pd.DatetimeIndex(
+        [
+            "2026-12-04 14:00",  # Friday: Wednesday's yield
+            "2026-12-07 14:00",  # Monday: Thursday's yield
+            "2026-12-08 14:00",  # Tuesday: Friday's yield
+            "2026-12-09 14:00",  # Wednesday: Monday's yield
+        ],
+        tz="UTC",
+    )
+
+    aligned = fred.align_to_bars(series, bar_starts)
+
+    assert aligned["DGS10"].tolist() == [5.06, 5.07, 5.08, 5.09]

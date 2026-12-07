@@ -167,7 +167,7 @@ trading.
 - [x] Command that prints forecasts and signals for the whole universe
 - [x] Hour and weekday passed as numbers, not categories (D-019: with prices as the target,
       Timestral's category encoding erases the intraday pattern)
-- [ ] Treasury yields lagged two trading days: FRED publishes them a day later than VIX
+- [x] Treasury yields lagged two trading days: FRED publishes them a day later than VIX
 - [ ] Docs match the code (PLAN data and Timestral sections, D-015, RAM in the README);
       the pipeline uses New York's date
 

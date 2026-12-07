@@ -7,6 +7,11 @@ import pandas as pd
 # VIX close (market fear), 2-year and 10-year US Treasury yields.
 FRED_SERIES = ("VIXCLS", "DGS2", "DGS10")
 
+# Business days from a value's date to the first day Kelly may use it. FRED posts VIX the
+# next morning, but Treasury yields only later: on a Monday afternoon, Friday's yields are
+# still missing. Using the same lag in the history as live avoids look-ahead.
+PUBLICATION_LAG = {"VIXCLS": 1, "DGS2": 2, "DGS10": 2}
+
 # Public CSV download: no API key needed.
 CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}&cosd={start}"
 
@@ -29,13 +34,22 @@ def get_fred_series(series_ids: tuple[str, ...], start: date) -> pd.DataFrame:
 
 
 def align_to_bars(series: pd.DataFrame, bar_starts: pd.DatetimeIndex) -> pd.DataFrame:
-    """For each hourly bar, the latest value dated strictly before the bar's day.
+    """For each hourly bar, the latest value Kelly could have known at the bar's start.
 
-    VIX and Treasury yields are public at the close of their day, so a value dated D is
-    used from the first bar of the next trading day: never on D itself (no look-ahead).
-    Missing days (holidays, recent days FRED has not published yet) carry the last value.
+    A value dated D is used from PUBLICATION_LAG business days after D (VIX: the next
+    day, yields: the day after), never earlier: the history Timestral reads and the live
+    run see the same lag, so no look-ahead. Missing days (holidays, recent days FRED has
+    not published yet) carry the last value. Business days ignore market holidays: right
+    after one, a value can be used a day before FRED actually posts it.
     """
-    # Relabel each value with the day after its date, then take the latest label <= bar day.
-    known_from = series.ffill().shift(1, freq="D")
     bar_days = pd.DatetimeIndex(bar_starts.tz_convert("America/New_York").date)
-    return known_from.reindex(bar_days, method="ffill").set_axis(bar_starts)
+    # Relabel each value with the first day it is known, then take the latest label <= bar
+    # day.
+    columns = [
+        series[name]
+        .ffill()
+        .shift(PUBLICATION_LAG[name], freq="B")
+        .reindex(bar_days, method="ffill")
+        for name in series.columns
+    ]
+    return pd.concat(columns, axis=1).set_axis(bar_starts)
