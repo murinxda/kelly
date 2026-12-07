@@ -141,7 +141,8 @@ trading.
       (allowed exception to the 5-file rule)
 - [x] Settings module (Alpaca, Mistral, database) read from the environment, with a test, and
       `.env.example`
-- [ ] CI: GitHub Actions running ruff, mypy and pytest for the backend, lint for the frontend
+- [x] CI: GitHub Actions running ruff, mypy and pytest for the backend, lint and build for the
+      frontend
 
 ### 2. `market-data` — data in
 - [ ] Alpaca client: read the account and open positions
