@@ -58,9 +58,16 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 - Mistral Large 4, through the official `mistralai` SDK: chat completions, function calling and
   structured outputs, in our own thin loop.
-- Tools it can call: forecasts, news, current portfolio, recent decisions.
-- Output per symbol: **direction** (long / short / flat), **size** (% of equity),
-  **confidence**, and a **rationale that cites the input numbers**.
+- Tools it can call: forecasts, news, current portfolio (with each position's thesis),
+  recent decisions, its recent end-of-day reflections. It ends by calling `submit_targets`,
+  which returns the risk engine's verdict; it may revise at most twice (D-022). It has no
+  order tool: execution stays in code.
+- Output per symbol: a **target position**: **direction** (long / short / flat), **size**
+  (% of equity), **confidence**, and a **rationale that cites the input numbers**. Closing a
+  position is a flat target; orders are the gap between targets and current positions.
+- For each position it holds: a **thesis**, an **invalidation level** (becomes the stop), a
+  **target** and a **horizon**. Each cycle it reviews open positions against their thesis:
+  hold, adjust or close (D-021).
 
 ### Risk engine (plain code, no LLM)
 
@@ -74,7 +81,7 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
 | Gross exposure (sum of absolute positions) | ≤ 100% of equity |
 | Net exposure (longs − shorts) | between −50% and +50% of equity |
 | Shorts | easy-to-borrow symbols only, whole shares only |
-| Stop per position | set on every new position |
+| Stop per position | stop order resting at Alpaca (GTC) at the invalidation level, so it works between cycles (D-021) |
 | Kill switch | flatten and pause if the daily drawdown passes a threshold |
 | Market hours | no orders outside regular hours |
 | Turnover | cap per cycle |
@@ -174,21 +181,34 @@ trading.
       the pipeline uses New York's date
 
 ### 4. `journal` — storage for every cycle
-- [ ] Database setup and tables for cycles, decisions, orders, fills
-- [ ] Write and read a full cycle record
+- [x] Database setup and tables for cycles, decisions, orders, fills
+- [x] Write and read a full cycle record
+- [x] Fixes from review: dates read back in UTC on Postgres too, a saved cycle stays usable,
+      foreign keys checked on SQLite as on Postgres
+- [x] Prices as `Numeric` (4 decimals, exact), quantities in whole shares; the `order` table
+      becomes `trade_order` (`order` is an SQL keyword)
+- [x] D-016 and D-021 reconciled: GTC stops are the one order resting between cycles; Alpaca
+      constraints for step 7
 
 ### 5. `llm-decision` — Kelly decides
-- [ ] Decision schema: per symbol direction, size, confidence, rationale
+- [ ] Decision schema: per symbol direction, size, confidence, rationale, thesis,
+      invalidation level, target, horizon (and the matching journal fields)
 - [ ] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
-- [ ] Tools (forecasts, portfolio, recent decisions) and the function-calling loop
+- [ ] Tools (forecasts, portfolio with each position's thesis, recent decisions) and the
+      function-calling loop
 
 ### 6. `risk-engine` — the code decides
 - [ ] Limits per position, gross exposure and net exposure
 - [ ] Market hours, turnover cap, kill switch
-- [ ] Stops on new positions
+- [ ] Stops: a GTC stop order at Alpaca for every position, at the invalidation level
+      (bounded by the risk limits), moved or cancelled when the position changes
+- [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise
+      at most twice; every proposal and verdict journaled (D-022)
 
 ### 7. `execution` — orders out
-- [ ] From target positions to orders: whole-share shorts, easy-to-borrow check
+- [ ] From target positions to orders: whole shares (shorts and stop orders need them),
+      easy-to-borrow check; cancel or resize a position's stop before changing it (Alpaca
+      holds back the shares an open order covers, D-021)
 - [ ] Live price check: skip a symbol whose price moved too far since the decision
 - [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
@@ -198,6 +218,8 @@ trading.
 - [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
 - [ ] Dry-run mode (everything except sending orders)
+- [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
+      shown to the next cycles (D-022)
 - [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars
       are 15 minutes delayed)
 

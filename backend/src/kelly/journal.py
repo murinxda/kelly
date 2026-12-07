@@ -1,0 +1,148 @@
+"""Journal: every cycle saved in full, so any decision can be audited and replayed.
+
+One cycle has many decisions (one per symbol) and many orders; one order has fills.
+Snapshots that change shape as Kelly grows (inputs, LLM output) are stored as JSON.
+Prices are exact decimals with 4 places (fills can be sub-penny); quantities are whole
+shares (D-021).
+"""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, event
+from sqlalchemy.orm import selectinload
+from sqlmodel import Field, Relationship, Session, SQLModel, create_engine
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Dates stored in UTC and read back with their time zone. SQLite drops the time zone,
+    Postgres keeps it: this gives the same answer on both."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: datetime | None, dialect: Dialect
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError(f"naive datetime {value}: the journal needs a time zone")
+        return value.astimezone(UTC)
+
+    def process_result_value(
+        self, value: datetime | None, dialect: Dialect
+    ) -> datetime | None:
+        if value is None:
+            return None
+        # SQLite gives back the UTC value without its time zone; Postgres gives it in the
+        # connection's time zone (Paris, if the server is set so). Both come back in UTC.
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+class Cycle(SQLModel, table=True):
+    """One run of the pipeline: what Kelly saw, what it asked the LLM, what came back."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    started_at: datetime = Field(sa_type=UTCDateTime)
+    finished_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    status: str  # running, done or failed
+    error: str | None = None
+    # Forecasts, signals and portfolio as Kelly saw them.
+    inputs: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    prompt: str | None = None
+    llm_output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
+    decisions: list["Decision"] = Relationship()
+    orders: list["TradeOrder"] = Relationship()
+
+
+class Decision(SQLModel, table=True):
+    """The LLM's proposal for one symbol, and what the risk engine kept of it."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
+    symbol: str
+    direction: str  # long, short or flat
+    size: float  # proposed, fraction of equity
+    confidence: float
+    rationale: str
+    approved_size: float | None = None  # after the risk engine
+    risk_note: str | None = None  # why the risk engine changed it, if it did
+
+
+class TradeOrder(SQLModel, table=True):
+    """One order sent to Alpaca. `client_order_id` is unique: a retried cycle cannot send
+    the same order twice. Not called `order`: that is an SQL keyword."""
+
+    __tablename__ = "trade_order"
+
+    id: int | None = Field(default=None, primary_key=True)
+    cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
+    client_order_id: str = Field(unique=True)
+    symbol: str
+    side: str  # buy or sell
+    qty: int  # whole shares
+    limit_price: Decimal = Field(max_digits=12, decimal_places=4)
+    alpaca_id: str | None = None
+    status: str  # Alpaca's order status
+    fills: list["Fill"] = Relationship()
+
+
+class Fill(SQLModel, table=True):
+    """One execution of an order. An IOC order can fill partly, so the unfilled quantity
+    is the order's qty minus its fills."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    trade_order_id: int | None = Field(
+        default=None, foreign_key="trade_order.id", index=True
+    )
+    filled_at: datetime = Field(sa_type=UTCDateTime)
+    qty: int  # whole shares
+    price: Decimal = Field(max_digits=12, decimal_places=4)
+
+
+def make_engine(database_url: str) -> Engine:
+    """Connect to the database and create any missing table."""
+    engine = create_engine(database_url)
+    if engine.dialect.name == "sqlite":
+        event.listen(engine, "connect", enable_foreign_keys)
+    SQLModel.metadata.create_all(engine)
+    return engine
+
+
+def enable_foreign_keys(dbapi_connection: Any, _: Any) -> None:
+    """SQLite ignores foreign keys unless asked: check them, like Postgres does."""
+    dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+
+def save_cycle(engine: Engine, cycle: Cycle) -> int:
+    """Save a cycle with its decisions, orders and fills, in one transaction; return its id.
+
+    The cycle stays usable afterwards (`cycle.orders`, ...): objects are not expired at
+    commit, otherwise reading them once the session is closed would fail.
+    """
+    with Session(engine, expire_on_commit=False) as session:
+        session.add(cycle)
+        session.commit()
+        assert cycle.id is not None
+        return cycle.id
+
+
+def load_cycle(engine: Engine, cycle_id: int) -> Cycle:
+    """Read a cycle back with its decisions, orders and fills."""
+    with Session(engine) as session:
+        cycle = session.get(
+            Cycle,
+            cycle_id,
+            # Load the children now: they cannot be loaded once the session is closed.
+            options=[
+                selectinload(Cycle.decisions),  # type: ignore[arg-type]
+                selectinload(Cycle.orders).selectinload(TradeOrder.fills),  # type: ignore[arg-type]
+            ],
+        )
+    if cycle is None:
+        raise LookupError(f"no cycle {cycle_id} in the journal")
+    return cycle

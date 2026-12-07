@@ -217,6 +217,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - IOC leaves **no open order between cycles**: no forgotten order filling hours later at a
     price nobody decided on. Partial fills (Alpaca paper gives random ones about 10% of the
     time) are handled the same way.
+    **One deliberate exception (D-021):** each position's protective stop rests at Alpaca as a
+    GTC order. It is placed and moved by code at a level the agent chose, and it can only
+    reduce risk: closing a position, never opening one.
   - Reconciling from actual positions makes a non-fill harmless: it is not a stuck state.
 - **Alternatives:** market orders (always fill and simpler; slippage tiny on liquid ETFs in
   regular hours, but no price cap in a fast market or near the open and close). Limit orders
@@ -300,3 +303,117 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   If returns calibrate better, the target changes and this entry records the evidence.
 - **Alternatives:** returns (standard in finance: stationary, comparable across symbols) or
   log prices.
+
+## D-020 — Journal in SQLModel, snapshots as JSON
+
+- **Date:** 2026-12-07 · **Status:** Decided
+- **Choice:** the journal tables (`cycle`, `decision`, `trade_order`, `fill`) are SQLModel
+  models. The order table is `trade_order`: `order` is an SQL keyword, and any hand-written
+  query would have to quote it.
+  Fixed fields (symbol, size, quantity, price) are columns; snapshots whose shape will grow
+  with Kelly (inputs Kelly saw, the LLM's raw output) are JSON columns. The same code runs on
+  SQLite locally and Postgres on the server.
+- **Why:**
+  - A SQLModel table is also a Pydantic model, like the rest of the code: the read API
+    (step 10) can return rows directly, with no second set of schemas to keep in sync.
+  - JSON for snapshots means adding a signal or a news field later needs no migration, while
+    the columns the dashboard filters and sums on stay typed.
+  - `trade_order.client_order_id` is unique in the database too: a retried cycle cannot record, or
+    send, the same order twice (step 7).
+- **Money and quantities:** prices are exact decimals, `Numeric(12, 4)` (Python `Decimal`),
+  not floats: a float cannot hold 0.1 exactly, and sums of prices drift. Four places, not
+  whole cents, because fill prices can be sub-penny (price improvement, midpoint fills).
+  Quantities are integers: Kelly trades whole shares (D-021). SQLite has no decimal type and
+  stores a float, rounded back to 4 places on reading: exact for 12 digits. Postgres stores
+  a true `NUMERIC`.
+- **Trade-offs:** SQLModel is younger and less complete than SQLAlchemy (it is built on it,
+  so SQLAlchemy stays available where needed). Tables are created at start-up, with no
+  migration tool: fine for a one-week project, Alembic would be the next step.
+- **Alternatives:** SQLAlchemy alone (more standard, but separate Pydantic schemas for the
+  API).
+
+## D-021 — Target positions with a thesis, stops resting at the broker
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Context:** a trader usually opens a trade with a take-profit and a stop and then follows a
+  fixed plan. If the plan is fixed in advance, the agent adds little. What should the agent
+  manage, and what must code protect?
+- **Choice:**
+  - Kelly decides **target positions**, not trades: each cycle, a target per symbol. Closing
+    is a flat target, reducing a smaller one; orders are the gap with current positions. This
+    is how a portfolio manager rebalances, and it fits the journal (one record per cycle).
+  - Each position carries a **thesis**, an **invalidation level**, a **target** and a
+    **horizon**, written by the agent when it opens the position. Each cycle, the agent sees
+    its open positions with their original thesis and decides: hold, adjust or close.
+  - The invalidation level becomes a **stop order resting at Alpaca (GTC)**, placed by the
+    risk engine. The take-profit stays a decision of the agent, not an order.
+- **Why:**
+  - What the agent adds over a fixed rule is re-judging each position with new information
+    (forecast changed, news against the thesis, FOMC tomorrow) and explaining it. Without
+    memory of why a position was opened, it cannot do that.
+  - With about 3 cycles a day, nothing watches a position for hours between cycles. A stop
+    held by the broker protects it even if Kelly is down; protections that limit losses must
+    not depend on the agent running (D-005).
+  - Whether the agent actually does better than a rule is measured, not assumed: step 12
+    compares it with a Timestral-only rule.
+- **Constraints:**
+  - Alpaca refuses fractional quantities for GTC stops (and IOC orders, and short sales):
+    positions are sized in whole shares.
+  - A stop must be moved or cancelled whenever the position changes, or it could close (or
+    flip) a position that no longer exists.
+  - **Alpaca holds back the shares an open order covers.** With a sell stop on the whole
+    position, a sell IOC to reduce it is rejected ("insufficient qty available"). Execution
+    (step 7) must cancel or resize the stop *before* changing the position, then place it
+    again for the new quantity.
+  - To check on paper in step 7: whether Alpaca refuses an order on the opposite side of an
+    open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
+    shorter, but a forgotten stop would vanish).
+  - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
+    the next open, beyond the stop. The per-position cap and the kill switch bound that
+    loss.
+- **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
+  only job is the entry); stops checked only at each cycle (no protection between cycles).
+
+## D-022 — The agent sees the risk engine's verdict; a reflection after the close
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Context:** a common way to build a trading agent is to give an LLM a shell, scripts that
+  read data and place orders, and risk rules written in its prompt (for example the
+  MindStudio tutorial "build an AI trading agent with Claude Code and Alpaca"). It feels like
+  a "real agent" because the LLM does everything, but nothing outside the LLM guarantees the
+  limits, and a stop written in the prompt only works if the agent runs and remembers it.
+  Kelly keeps the opposite rule (D-005: the LLM proposes, the code decides). What is missing
+  is the agent seeing the consequences of its choices.
+- **Choice:**
+  - **`submit_targets` tool.** Kelly's decision ends with a call to `submit_targets` (the
+    target positions of D-021), not with a free answer. The tool runs the risk engine and
+    returns its verdict to the agent: what was accepted, what was cut and why (e.g. "NVDA cut
+    from 15% to 9%: net exposure above 50%"). The agent may revise and submit again, **at
+    most twice**; it is asked to explain each revision. Whatever it submits last, the risk
+    engine's version is what gets executed: the loop changes what the agent knows, never the
+    limits.
+  - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
+    what it did, which theses held or broke, what it would do differently. The review is saved
+    in the journal and shown to the next cycles as notes, not as rules.
+  - **No order tool.** The agent never places orders itself: execution stays in code (D-016),
+    with idempotent `client_order_id`s and the stops of D-021.
+- **Why:**
+  - The verdict closes the loop: propose, see the effect, adjust. The agent can choose
+    *which* position to trim when a limit binds (it knows its convictions; the risk engine
+    only knows numbers), and the journal records why.
+  - Each revision is measurable: how often the first proposal breaks a limit, whether the
+    revisions converge. That feeds "how we know its decisions are sound".
+  - The reflection gives the agent memory across days at almost no cost (one call a day), and
+    readable text for the dashboard.
+  - The fixed pipeline of D-006 is unchanged: the revision loop lives inside the decision
+    step.
+- **Risks:**
+  - The agent may learn to propose the maximum everywhere and let the risk engine trim. The
+    journal shows it (sizes against verdicts); the prompt asks for sizes it would accept as
+    final.
+  - A reflection drawn from one day of noise can teach a wrong lesson. Reflections are shown
+    as notes, dated, and only the last few days.
+  - More Mistral calls per cycle: bounded by the two revisions, small against the $20 credit.
+- **Alternatives:** an order tool for the agent, with limits in the prompt (rejected: the
+  limits would depend on the LLM, D-005); a final answer with no feedback (the original plan:
+  the agent never learns that a proposal was cut).
