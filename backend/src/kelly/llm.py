@@ -95,7 +95,7 @@ if __name__ == "__main__":
     settings = Settings()
     trading = make_client(settings)
     now = datetime.now(ZoneInfo("America/New_York"))
-    signals = forecast_universe(
+    signals, _ = forecast_universe(
         trading, make_data_client(settings), load_forecaster(), now.date()
     )
     prompt = build_prompt(

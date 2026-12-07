@@ -23,8 +23,9 @@ def forecast_universe(
     data: StockHistoricalDataClient,
     forecaster: TimestralForecaster,
     today: date,
-) -> pd.DataFrame:
-    """One row per symbol: last bar, last close and the signals at the horizon."""
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """The signals table (one row per symbol: last bar, last close, signals at the horizon)
+    and each symbol's full forecast (one row per hour ahead, one column per quantile)."""
     start = today - timedelta(days=HISTORY_DAYS)
     # The calendar runs past today so the next HORIZON session bars are known.
     calendar_end = today + timedelta(days=10)
@@ -41,6 +42,7 @@ def forecast_universe(
     # 12.6 s one by one vs 1.9 s batched. Memory does not grow with the number of symbols:
     # it is the model's weights (~1.4 GB peak in total).
     rows = []
+    forecasts = {}
     for symbol in UNIVERSE:
         symbol_bars = bars.loc[symbol]
         context = pd.DatetimeIndex(symbol_bars.index)
@@ -54,12 +56,13 @@ def forecast_universe(
             past=align_to_bars(fred, context),
             known=known_covariates(context_and_future, early_closes, before_holidays),
         )
+        forecasts[symbol] = forecast
         signals = compute_signals(forecast, closes[-1])
         rows.append(
             {"symbol": symbol, "last_bar": context[-1], "last_close": closes[-1]}
             | signals.model_dump()
         )
-    return pd.DataFrame(rows).set_index("symbol")
+    return pd.DataFrame(rows).set_index("symbol"), forecasts
 
 
 if __name__ == "__main__":
@@ -69,7 +72,7 @@ if __name__ == "__main__":
     from kelly.settings import Settings
 
     settings = Settings()
-    table = forecast_universe(
+    table, _ = forecast_universe(
         make_client(settings),
         make_data_client(settings),
         load_forecaster(),

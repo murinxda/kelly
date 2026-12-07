@@ -196,7 +196,7 @@ trading.
       invalidation level, target, horizon (and the matching journal fields)
 - [x] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
 - [x] Journal queries: the latest thesis per symbol, the decisions of the last cycles
-- [ ] The pipeline keeps each symbol's full forecast (quantiles per hour) with its signals
+- [x] The pipeline keeps each symbol's full forecast (quantiles per hour) with its signals
 - [ ] Tools (a symbol's full forecast, each position's thesis, recent decisions) and the
       function-calling loop, with a maximum number of rounds; signals, positions and equity
       stay in the prompt
