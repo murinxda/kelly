@@ -10,12 +10,17 @@ from mistralai.client.models import (
     AssistantMessage,
     ChatCompletionChoice,
     ChatCompletionResponse,
+    FunctionCall,
+    TextChunk,
+    ThinkChunk,
+    ToolCall,
     UsageInfo,
 )
 from pydantic import ValidationError
 
 from kelly.broker import Position
-from kelly.llm import MODEL, build_prompt, decide
+from kelly.journal import Cycle, Decision, make_engine, save_cycle
+from kelly.llm import MAX_ROUNDS, MODEL, ToolContext, build_prompt, decide, run_tool
 from kelly.market_data import UNIVERSE
 
 
@@ -45,16 +50,28 @@ LONG_SPY = flat("SPY") | {
 }
 
 
+def answer(content: dict[str, Any]) -> AssistantMessage:
+    return AssistantMessage(content=json.dumps(content))
+
+
+def tool_call(name: str, arguments: dict[str, Any]) -> AssistantMessage:
+    call = ToolCall(
+        id=f"call-{name}",
+        function=FunctionCall(name=name, arguments=json.dumps(arguments)),
+    )
+    return AssistantMessage(content="", tool_calls=[call])
+
+
 def fake_client(
-    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch, *replies: AssistantMessage
 ) -> tuple[Mistral, list[dict[str, Any]]]:
-    """A real client whose network call returns `answer` as Mistral's JSON content; the
-    SDK's own parsing into Targets still runs."""
+    """A real client whose network call returns the scripted replies, one per call."""
     client = Mistral(api_key="test")
     calls: list[dict[str, Any]] = []
+    queue = list(replies)
 
     def complete(**kwargs: Any) -> ChatCompletionResponse:
-        calls.append(kwargs)
+        calls.append(kwargs | {"messages": list(kwargs["messages"])})  # as sent then
         return ChatCompletionResponse(
             id="test",
             object="chat.completion",
@@ -63,9 +80,7 @@ def fake_client(
             usage=UsageInfo(),
             choices=[
                 ChatCompletionChoice(
-                    index=0,
-                    finish_reason="stop",
-                    message=AssistantMessage(content=json.dumps(answer)),
+                    index=0, finish_reason="stop", message=queue.pop(0)
                 )
             ],
         )
@@ -79,10 +94,19 @@ def book(*targets: dict[str, Any]) -> dict[str, Any]:
     return {"targets": [*targets, *(flat(s) for s in UNIVERSE if s not in given)]}
 
 
-def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
-    client, calls = fake_client(monkeypatch, book(LONG_SPY))
+def context(positions: list[Position] | None = None) -> ToolContext:
+    forecast = pd.DataFrame(
+        [[670.0 + step, 680.0 + step, 690.0 + step] for step in range(1, 8)],
+        index=pd.RangeIndex(1, 8, name="step"),
+        columns=[0.1, 0.5, 0.9],
+    )
+    return ToolContext({"SPY": forecast}, positions or [], make_engine("sqlite://"))
 
-    targets = decide(client, "the prompt")
+
+def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, calls = fake_client(monkeypatch, answer(book(LONG_SPY)))
+
+    targets = decide(client, "the prompt", context())
 
     [spy] = [t for t in targets.targets if t.symbol == "SPY"]
     assert spy.direction == "long"
@@ -90,17 +114,95 @@ def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
     [call] = calls
     assert call["model"] == MODEL
     assert call["messages"][1] == {"role": "user", "content": "the prompt"}
+    assert [tool.function.name for tool in call["tools"]] == [
+        "get_forecast",
+        "get_positions",
+        "get_recent_decisions",
+    ]
     # Structured output: the schema of Targets is sent, in strict mode.
     assert call["response_format"]["json_schema"]["name"] == "Targets"
     assert call["response_format"]["json_schema"]["strict"] is True
 
 
+def test_tool_result_goes_back_to_mistral(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, calls = fake_client(
+        monkeypatch,
+        tool_call("get_forecast", {"symbol": "SPY"}),
+        answer(book(LONG_SPY)),
+    )
+
+    decide(client, "the prompt", context())
+
+    first, second = calls
+    assert len(first["messages"]) == 2
+    tool_reply = second["messages"][-1]
+    assert tool_reply.tool_call_id == "call-get_forecast"
+    assert "+7h" in tool_reply.content and "687.00" in tool_reply.content
+
+
+def test_reasoning_chunks_are_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    # With tools, Large 4 answers with its reasoning first, then the JSON.
+    reply = AssistantMessage(
+        content=[
+            ThinkChunk(thinking=[TextChunk(text="SPY leans up.")]),
+            TextChunk(text=json.dumps(book(LONG_SPY))),
+        ]
+    )
+    client, _ = fake_client(monkeypatch, reply)
+
+    targets = decide(client, "the prompt", context())
+
+    assert targets.targets[0].symbol == "SPY"
+
+
+def test_too_many_tool_rounds_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = fake_client(monkeypatch, *[tool_call("get_positions", {})] * MAX_ROUNDS)
+
+    with pytest.raises(RuntimeError):
+        decide(client, "the prompt", context())
+
+
 def test_invalid_book_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     # A long with its stop above its target: refused, not traded.
-    client, _ = fake_client(monkeypatch, book(LONG_SPY | {"invalidation": 690.0}))
+    client, _ = fake_client(
+        monkeypatch, answer(book(LONG_SPY | {"invalidation": 690.0}))
+    )
 
     with pytest.raises(ValidationError):
-        decide(client, "the prompt")
+        decide(client, "the prompt", context())
+
+
+def test_positions_flag_gaps_with_the_journal() -> None:
+    tools = context(
+        [
+            Position(symbol="XLE", qty=-50, side="short", market_value=-4500.0),
+            Position(symbol="AAPL", qty=10, side="long", market_value=3500.0),
+        ]
+    )
+    xle = Decision(
+        **(LONG_SPY | {"symbol": "XLE", "direction": "short", "thesis": "Oil down."})
+    )
+    spy = Decision(**LONG_SPY)
+    save_cycle(
+        tools.engine,
+        Cycle(
+            started_at=datetime(2026, 12, 8, 15, 20, tzinfo=UTC),
+            status="done",
+            decisions=[xle, spy],
+        ),
+    )
+
+    text = run_tool(tools, "get_positions", "{}")
+
+    assert "XLE: short 50 shares. Thesis (short): Oil down." in text
+    assert "AAPL: long 10 shares. No thesis" in text  # e.g. a close that did not fill
+    assert "SPY: your last decision was long" in text  # e.g. the stop was hit
+
+
+def test_recent_decisions_before_any_cycle() -> None:
+    assert run_tool(context(), "get_recent_decisions", {"cycles": 3}) == (
+        "No completed cycle yet."
+    )
 
 
 def test_prompt_shows_positions_and_signals() -> None:
@@ -114,6 +216,6 @@ def test_prompt_shows_positions_and_signals() -> None:
         signals, positions, 100_000.0, datetime(2026, 12, 7, 15, 20, tzinfo=UTC)
     )
 
-    assert "XLE: short -50 shares, -0.0450 of equity" in prompt
+    assert "XLE: short 50 shares, -0.0450 of equity" in prompt
     assert "680.1000" in prompt and "0.5800" in prompt
     assert "Equity: 100000.00" in prompt

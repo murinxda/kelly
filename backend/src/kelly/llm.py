@@ -1,17 +1,33 @@
-"""Kelly's decision: one structured call to Mistral Large 4, answered as `Targets`.
+"""Kelly's decision: Mistral Large 4 with tools, answering with `Targets`.
 
-The prompt carries what Kelly needs every cycle (signals, positions, equity). The answer is
-read straight into `Targets`, so a malformed or inconsistent book raises instead of being
-traded (D-014). Step 6 replaces this final answer with the `submit_targets` tool (D-022).
+The prompt carries what Kelly needs every cycle (signals, positions, equity); tools let it
+dig deeper (a symbol's full forecast, its positions' theses, its recent decisions). The
+answer is read straight into `Targets`, so a malformed or inconsistent book raises instead
+of being traded (D-014). Step 6 replaces this final answer with the `submit_targets` tool
+(D-022).
 """
 
+import json
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 import pandas as pd
 from mistralai.client import Mistral
+from mistralai.client.models import (
+    AssistantMessage,
+    Function,
+    TextChunk,
+    Tool,
+    ToolMessage,
+)
+from mistralai.extra import response_format_from_pydantic_model
+from sqlalchemy import Engine
 
 from kelly.broker import Position
 from kelly.decision import Targets
+from kelly.journal import latest_theses, recent_cycles
+from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
 
 # A dated version, not "mistral-large-latest": the model must not change under Kelly
@@ -20,6 +36,10 @@ MODEL = "mistral-large-4-0"
 # Low but not zero: decisions stay steady, and step 12 can still sample several answers
 # to measure how consistent they are.
 TEMPERATURE = 0.3
+# Tool rounds before the final answer. Past this the cycle fails rather than loop on.
+MAX_ROUNDS = 5
+# The most cycles the recent-decisions tool returns: enough context, bounded cost.
+MAX_RECENT_CYCLES = 5
 
 SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
@@ -38,6 +58,8 @@ of equity. Closing a position is a flat target.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
 - In the rationale, cite the numbers you used, exactly as given.
+- To keep a position, ask for it again: restate its thesis and say what changed since.
+  Check your positions' theses with the get_positions tool before deciding on them.
 - A risk engine enforces these limits after you: at most 0.15 per symbol, gross exposure
   (sum of sizes) at most 1.0, net exposure (longs minus shorts) between -0.5 and 0.5.
   Propose sizes you would accept as final, within these limits.
@@ -50,7 +72,7 @@ def build_prompt(
     """The cycle's inputs as text: account, open positions, signals per symbol."""
     if positions:
         lines = [
-            f"- {p.symbol}: {p.side} {p.qty:g} shares, {p.market_value / equity:+.4f}"
+            f"- {p.symbol}: {p.side} {abs(p.qty):g} shares, {p.market_value / equity:+.4f}"
             " of equity"
             for p in positions
         ]
@@ -66,21 +88,169 @@ def build_prompt(
     )
 
 
-def decide(client: Mistral, prompt: str) -> Targets:
-    """Ask Mistral Large 4 for the book. Raises if the answer is missing or invalid."""
-    response = client.chat.parse(
-        Targets,
-        model=MODEL,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=TEMPERATURE,
+@dataclass
+class ToolContext:
+    """What the tools read: this cycle's forecasts and positions, and the journal."""
+
+    forecasts: dict[str, pd.DataFrame]
+    positions: list[Position]
+    engine: Engine
+
+
+TOOLS = [
+    Tool(
+        function=Function(
+            name="get_forecast",
+            description=f"Full Timestral forecast of one symbol: the price quantiles for"
+            f" each of the next {HORIZON} session hours.",
+            parameters={
+                "type": "object",
+                "properties": {"symbol": {"type": "string", "enum": list(UNIVERSE)}},
+                "required": ["symbol"],
+            },
+        )
+    ),
+    Tool(
+        function=Function(
+            name="get_positions",
+            description="Open positions with the thesis, invalidation level, target and"
+            " horizon you gave when you last decided on them. Flags any position without a"
+            " thesis, and any thesis without a position.",
+            parameters={"type": "object", "properties": {}},
+        )
+    ),
+    Tool(
+        function=Function(
+            name="get_recent_decisions",
+            description="Your decisions in the last completed cycles, newest first.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "cycles": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_RECENT_CYCLES,
+                    }
+                },
+                "required": ["cycles"],
+            },
+        )
+    ),
+]
+
+
+def forecast_text(context: ToolContext, symbol: str) -> str:
+    if symbol not in context.forecasts:
+        return f"Unknown symbol {symbol}. Choose one of {list(context.forecasts)}."
+    forecast = context.forecasts[symbol]
+    table = forecast.set_axis([f"+{step}h" for step in forecast.index]).set_axis(
+        [f"q{level:.2f}" for level in forecast.columns], axis="columns"
     )
-    message = response.choices[0].message if response.choices else None
-    if message is None or message.parsed is None:
-        raise ValueError(f"Mistral returned no decision: {response}")
-    return message.parsed
+    return f"{symbol}, price quantiles per hour ahead:\n" + table.to_string(
+        float_format="{:.2f}".format
+    )
+
+
+def positions_text(context: ToolContext) -> str:
+    # Start from the broker's positions, the truth; the journal says what Kelly wanted.
+    theses = latest_theses(context.engine)
+    lines = []
+    for p in context.positions:
+        line = f"- {p.symbol}: {p.side} {abs(p.qty):g} shares."
+        thesis = theses.get(p.symbol)
+        if thesis is None:
+            line += (
+                " No thesis: your last decision was flat, or the close did not fill."
+            )
+        else:
+            line += (
+                f" Thesis ({thesis.direction}): {thesis.thesis} Invalidation"
+                f" {thesis.invalidation}, target {thesis.target}, horizon"
+                f" {thesis.horizon_hours} h."
+            )
+        lines.append(line)
+    held = {p.symbol for p in context.positions}
+    for symbol, thesis in theses.items():
+        if symbol not in held:
+            lines.append(
+                f"- {symbol}: your last decision was {thesis.direction} ({thesis.thesis})"
+                " but there is no position: the order did not fill, or the stop was hit."
+            )
+    return "\n".join(lines) or "No open positions and no thesis."
+
+
+def recent_decisions_text(context: ToolContext, cycles: int) -> str:
+    count = max(1, min(cycles, MAX_RECENT_CYCLES))
+    blocks = []
+    for cycle in recent_cycles(context.engine, count):
+        lines = [f"Cycle at {cycle.started_at.isoformat(timespec='minutes')}:"]
+        for d in cycle.decisions:
+            lines.append(
+                f"- {d.symbol}: {d.direction} {d.size:.2f}, confidence"
+                f" {d.confidence:.2f}. {d.rationale}"
+            )
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) or "No completed cycle yet."
+
+
+def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -> str:
+    args = json.loads(arguments) if isinstance(arguments, str) else arguments
+    if name == "get_forecast":
+        return forecast_text(context, args["symbol"])
+    if name == "get_positions":
+        return positions_text(context)
+    if name == "get_recent_decisions":
+        return recent_decisions_text(context, int(args["cycles"]))
+    raise ValueError(f"Mistral called an unknown tool: {name}")
+
+
+def answer_text(content: Any) -> str:
+    """The text of Mistral's answer. With tools, Large 4 sends a list of chunks: its
+    reasoning (ThinkChunk), then the answer (TextChunk). Only the answer is kept."""
+    if isinstance(content, str):
+        return content
+    text = "".join(c.text for c in content or [] if isinstance(c, TextChunk))
+    if not text:
+        raise ValueError(f"Mistral returned no text answer: {content}")
+    return text
+
+
+def decide(client: Mistral, prompt: str, context: ToolContext) -> Targets:
+    """Let Mistral Large 4 call tools, then read its final answer into Targets.
+
+    Raises if the answer is missing or invalid, or if it is still calling tools after
+    MAX_ROUNDS rounds.
+    """
+    messages: list[Any] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": prompt},
+    ]
+    for _ in range(MAX_ROUNDS):
+        response = client.chat.complete(
+            model=MODEL,
+            messages=messages,
+            tools=TOOLS,
+            # Strict structured output: the final answer must match the schema of Targets.
+            response_format=response_format_from_pydantic_model(Targets),
+            temperature=TEMPERATURE,
+        )
+        message = response.choices[0].message if response.choices else None
+        if message is None:
+            raise ValueError(f"Mistral returned no message: {response}")
+        if not message.tool_calls:
+            return Targets.model_validate_json(answer_text(message.content))
+        # Keep Mistral's tool calls in the conversation, then answer each one.
+        messages.append(
+            AssistantMessage(content=message.content, tool_calls=message.tool_calls)
+        )
+        for call in message.tool_calls:
+            result = run_tool(context, call.function.name, call.function.arguments)
+            messages.append(
+                ToolMessage(
+                    tool_call_id=call.id, name=call.function.name, content=result
+                )
+            )
+    raise RuntimeError(f"Mistral still calling tools after {MAX_ROUNDS} rounds")
 
 
 if __name__ == "__main__":
@@ -88,6 +258,7 @@ if __name__ == "__main__":
 
     from kelly.broker import get_account, get_positions, make_client
     from kelly.forecast import load_forecaster
+    from kelly.journal import make_engine
     from kelly.market_data import make_data_client
     from kelly.pipeline import forecast_universe
     from kelly.settings import Settings
@@ -95,14 +266,14 @@ if __name__ == "__main__":
     settings = Settings()
     trading = make_client(settings)
     now = datetime.now(ZoneInfo("America/New_York"))
-    signals, _ = forecast_universe(
+    signals, forecasts = forecast_universe(
         trading, make_data_client(settings), load_forecaster(), now.date()
     )
-    prompt = build_prompt(
-        signals, get_positions(trading), get_account(trading).equity, now
-    )
+    positions = get_positions(trading)
+    prompt = build_prompt(signals, positions, get_account(trading).equity, now)
     print(prompt)
+    context = ToolContext(forecasts, positions, make_engine(settings.database_url))
     targets = decide(
-        Mistral(api_key=settings.mistral_api_key.get_secret_value()), prompt
+        Mistral(api_key=settings.mistral_api_key.get_secret_value()), prompt, context
     )
     print(targets.model_dump_json(indent=2))

@@ -197,7 +197,7 @@ trading.
 - [x] Prompt and one structured call to Mistral Large 4 (tested with a mocked client)
 - [x] Journal queries: the latest thesis per symbol, the decisions of the last cycles
 - [x] The pipeline keeps each symbol's full forecast (quantiles per hour) with its signals
-- [ ] Tools (a symbol's full forecast, each position's thesis, recent decisions) and the
+- [x] Tools (a symbol's full forecast, each position's thesis, recent decisions) and the
       function-calling loop, with a maximum number of rounds; signals, positions and equity
       stay in the prompt
 - [ ] Edge threshold in the prompt: no long or short on a near-coin-flip forecast (the first
