@@ -373,3 +373,47 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
   only job is the entry); stops checked only at each cycle (no protection between cycles).
+
+## D-022 — The agent sees the risk engine's verdict; a reflection after the close
+
+- **Date:** 2026-12-07 · **Status:** Proposed
+- **Context:** a common way to build a trading agent is to give an LLM a shell, scripts that
+  read data and place orders, and risk rules written in its prompt (for example the
+  MindStudio tutorial "build an AI trading agent with Claude Code and Alpaca"). It feels like
+  a "real agent" because the LLM does everything, but nothing outside the LLM guarantees the
+  limits, and a stop written in the prompt only works if the agent runs and remembers it.
+  Kelly keeps the opposite rule (D-005: the LLM proposes, the code decides). What is missing
+  is the agent seeing the consequences of its choices.
+- **Choice:**
+  - **`submit_targets` tool.** Kelly's decision ends with a call to `submit_targets` (the
+    target positions of D-021), not with a free answer. The tool runs the risk engine and
+    returns its verdict to the agent: what was accepted, what was cut and why (e.g. "NVDA cut
+    from 15% to 9%: net exposure above 50%"). The agent may revise and submit again, **at
+    most twice**; it is asked to explain each revision. Whatever it submits last, the risk
+    engine's version is what gets executed: the loop changes what the agent knows, never the
+    limits.
+  - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
+    what it did, which theses held or broke, what it would do differently. The review is saved
+    in the journal and shown to the next cycles as notes, not as rules.
+  - **No order tool.** The agent never places orders itself: execution stays in code (D-016),
+    with idempotent `client_order_id`s and the stops of D-021.
+- **Why:**
+  - The verdict closes the loop: propose, see the effect, adjust. The agent can choose
+    *which* position to trim when a limit binds (it knows its convictions; the risk engine
+    only knows numbers), and the journal records why.
+  - Each revision is measurable: how often the first proposal breaks a limit, whether the
+    revisions converge. That feeds "how we know its decisions are sound".
+  - The reflection gives the agent memory across days at almost no cost (one call a day), and
+    readable text for the dashboard.
+  - The fixed pipeline of D-006 is unchanged: the revision loop lives inside the decision
+    step.
+- **Risks:**
+  - The agent may learn to propose the maximum everywhere and let the risk engine trim. The
+    journal shows it (sizes against verdicts); the prompt asks for sizes it would accept as
+    final.
+  - A reflection drawn from one day of noise can teach a wrong lesson. Reflections are shown
+    as notes, dated, and only the last few days.
+  - More Mistral calls per cycle: bounded by the two revisions, small against the $20 credit.
+- **Alternatives:** an order tool for the agent, with limits in the prompt (rejected: the
+  limits would depend on the LLM, D-005); a final answer with no feedback (the original plan:
+  the agent never learns that a proposal was cut).
