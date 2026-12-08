@@ -380,6 +380,12 @@ def test_thesis_without_deadline_must_re_qualify() -> None:
     assert deadline_text(Decision(**LONG_SPY)) == "no deadline: it must re-qualify now."
 
 
+def test_prompt_measures_signals_from_the_live_price() -> None:
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "p_up: probability that the price ends above the live price" in prompt
+    assert "last close" not in prompt.replace("last_close is the last hourly close", "")
+
+
 def test_prompt_keeps_held_positions_in_the_band() -> None:
     # D-023: the band is about opening. Without this, a long opened at p_up 0.56 would be
     # closed at 0.54, paying the spread twice for noise.
@@ -393,6 +399,7 @@ def signals(**p_ups: float) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "last_close": [100.0] * len(UNIVERSE),
+            "price": [101.0] * len(UNIVERSE),  # the live price, which the code uses
             "median_return": [0.0] * len(UNIVERSE),
             "p_up": [p_ups.get(symbol, 0.5) for symbol in UNIVERSE],
             "range_width": [0.03] * len(UNIVERSE),
@@ -424,11 +431,11 @@ def test_book_shows_the_llm_only_symbols_with_an_edge(
     assert by_symbol["SPY"].direction == "long"
     assert by_symbol["QQQ"].direction == "flat"
     assert by_symbol["QQQ"].rationale.startswith("Set by code: p_up 0.5000")
-    # The real risk engine reviewed it: the scripted invalidation (672.1) is above the
-    # price in these signals (100), so there is no room for a stop.
+    # The real risk engine reviewed it, from the live price (101, not the last close):
+    # the scripted invalidation (672.1) is above it, so there is no room for a stop.
     [verdict] = submissions[0].verdicts
     assert verdict.approved_size == 0
-    assert verdict.notes[0].startswith("refused: stop 100.00")
+    assert verdict.notes[0].startswith("refused: stop 101.00")
 
 
 def test_book_without_edge_does_not_call_the_llm(

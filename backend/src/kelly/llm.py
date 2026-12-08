@@ -68,10 +68,11 @@ SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
 
 Each cycle you get, per symbol, signals from Timestral, a time-series forecasting model,
-for the price {HORIZON} session hours ahead:
-- median_return: median forecast price against the last close (0.004 = +0.4%).
-- p_up: probability that the price ends above the last close.
-- range_width: width of the 80% forecast range, relative to the last close. Wider means
+for the price {HORIZON} session hours ahead. They are measured from price, the live price
+now (last_close is the last hourly close, about 20 minutes old, for reference):
+- median_return: median forecast price against the live price (0.004 = +0.4%).
+- p_up: probability that the price ends above the live price.
+- range_width: width of the 80% forecast range, relative to the live price. Wider means
   less certain.
 
 Decide a target position for every symbol shown: long, short or flat, with a size as a
@@ -433,7 +434,8 @@ def decide_book(
             market_open=context.market_open,
             p_up={str(s): float(p) for s, p in signals["p_up"].items()},
             expired=context.expired,
-            entries={str(s): float(p) for s, p in signals["last_close"].items()},
+            # The live price: the stop is placed from where the trade can be made (D-033).
+            entries={str(s): float(p) for s, p in signals["price"].items()},
             forecasts=context.forecasts,
             fixed=fixed,
         )

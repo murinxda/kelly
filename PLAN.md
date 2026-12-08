@@ -254,8 +254,9 @@ trading.
       (an opening only, beyond a quarter of its forecast range; closes always go, D-032)
 - [x] Decide on the live price, in the pipeline: signals measured from the live IEX mid
       instead of the last close (about 20 minutes old at :20), D-033
-- [ ] Decide on the live price, in the decision: the prompt's wording, the initial stop and
-      the sizes use it; the price check then compares decision time with order time
+- [x] Decide on the live price, in the decision: the prompt's wording and the initial stop
+      use it; the sizes and the price check read the same `price` column when orders are
+      sent
 - [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Stop orders around each trade, as `stops.py` says: cancel or shrink before (Alpaca
       holds back the shares an open order covers, D-021), place or resize after on the
