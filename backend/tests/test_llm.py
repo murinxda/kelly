@@ -237,6 +237,14 @@ def test_prompt_states_the_edge_threshold() -> None:
     assert "short only if p_up is at most 0.45" in prompt
 
 
+def test_prompt_keeps_held_positions_in_the_band() -> None:
+    # D-023: the band is about opening. Without this, a long opened at p_up 0.56 would be
+    # closed at 0.54, paying the spread twice for noise.
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "This band is about opening, not closing" in prompt
+    assert "not because p_up moved into the band" in prompt
+
+
 def signals(**p_ups: float) -> pd.DataFrame:
     """Signals for the whole universe: p_up 0.5 unless given."""
     return pd.DataFrame(

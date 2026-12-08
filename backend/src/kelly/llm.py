@@ -56,10 +56,15 @@ for the price {HORIZON} session hours ahead:
 
 Decide a target position for every symbol shown: long, short or flat, with a size as a
 fraction of equity. Closing a position is a flat target.
-- Go long only if p_up is at least {0.5 + MIN_EDGE:.2f}, short only if p_up is at most
-  {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip: stay flat. You are
-  shown only the symbols outside that band, plus those you hold; the others are set flat
-  for you. Size by conviction and by uncertainty: smaller when the range is wide.
+- Open or add to a long only if p_up is at least {0.5 + MIN_EDGE:.2f}, a short only if
+  p_up is at most {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip:
+  open nothing. You are shown only the symbols outside that band, plus those you hold; the
+  others are set flat for you. Size by conviction and by uncertainty: smaller when the
+  range is wide.
+- This band is about opening, not closing: a position you hold may be kept at the same or
+  a smaller size while p_up is in the band, if its thesis still holds and its invalidation
+  level has not been reached. Close it when the thesis no longer holds, not because p_up
+  moved into the band.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
 - In the rationale, cite the numbers you used, exactly as given.
