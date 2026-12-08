@@ -1,4 +1,5 @@
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -7,7 +8,14 @@ import pytest
 
 from kelly.decision import TargetPosition
 from kelly.market_data import UNIVERSE
-from kelly.risk import MAX_GROSS, MAX_NET, Verdict, apply_limits, initial_stop
+from kelly.risk import (
+    MAX_GROSS,
+    MAX_NET,
+    Verdict,
+    apply_limits,
+    deadline,
+    initial_stop,
+)
 
 
 def target(
@@ -37,6 +45,7 @@ def limits(
     current: Mapping[str, float],
     market_open: bool,
     p_up: Mapping[str, float] | None = None,
+    expired: Collection[str] = (),
     fixed: Mapping[str, float] | None = None,
 ) -> list[Verdict]:
     """apply_limits where every target has the forecast on its side, unless `p_up` says
@@ -47,6 +56,7 @@ def limits(
         current=current,
         market_open=market_open,
         p_up={**edges, **(p_up or {})},
+        expired=expired,
         fixed=fixed,
     )
 
@@ -271,6 +281,70 @@ def test_edge_at_the_threshold_is_enough() -> None:
     )
 
     assert spy.approved_size == nvda.approved_size == 0.10
+
+
+def test_expired_position_with_an_edge_is_kept() -> None:
+    [spy] = limits(
+        [target("SPY", "long", 0.10)],
+        current={"SPY": 0.10},
+        market_open=True,
+        p_up={"SPY": 0.58},
+        expired={"SPY"},
+    )
+
+    assert spy.approved_size == 0.10
+    assert spy.notes == []
+
+
+def test_expired_position_without_an_edge_is_closed() -> None:
+    # Kept by the LLM, but past its horizon and p_up is back near 0.5.
+    [spy] = limits(
+        [target("SPY", "long", 0.10)],
+        current={"SPY": 0.10},
+        market_open=True,
+        p_up={"SPY": 0.52},
+        expired={"SPY"},
+    )
+
+    assert (spy.direction, spy.approved_size) == ("flat", 0)
+    assert spy.notes == [
+        "kept at +0.0000: horizon passed, p_up 0.5200 gives no edge for a long"
+    ]
+
+
+def test_expired_position_is_not_closed_while_the_market_is_closed() -> None:
+    [spy] = limits(
+        [target("SPY", "long", 0.10)],
+        current={"SPY": 0.10},
+        market_open=False,
+        p_up={"SPY": 0.52},
+        expired={"SPY"},
+    )
+
+    assert spy.approved_size == 0.10
+
+
+SESSIONS = pd.DatetimeIndex(
+    # Friday 13:00 to 15:00 and Monday 9:00 to 11:00, New York (UTC-5 in December).
+    [f"2026-12-04 {h}:00" for h in (18, 19, 20)]
+    + [f"2026-12-07 {h}:00" for h in (14, 15, 16)],
+    tz="UTC",
+)
+
+
+def test_deadline_counts_session_hours_only() -> None:
+    # Opened Friday 13:30 New York, horizon 4 h: Friday 14:00 and 15:00, Monday 9:00
+    # and 10:00. The weekend does not count.
+    opened = datetime(2026, 12, 4, 18, 30, tzinfo=UTC)
+
+    assert deadline(opened, 4, SESSIONS) == datetime(2026, 12, 7, 15, tzinfo=UTC)
+
+
+def test_deadline_beyond_the_calendar_fails() -> None:
+    opened = datetime(2026, 12, 4, 18, 30, tzinfo=UTC)
+
+    with pytest.raises(ValueError, match="5 session hours"):
+        deadline(opened, 6, SESSIONS)
 
 
 def forecast(low: float, high: float) -> pd.DataFrame:

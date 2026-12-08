@@ -4,7 +4,8 @@ Plain functions with no I/O: they take the proposed targets and return what is a
 with a note the agent can read for every change (D-022).
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from datetime import datetime
 from typing import Literal
 
 import pandas as pd
@@ -43,6 +44,7 @@ def apply_limits(
     current: Mapping[str, float],
     market_open: bool,
     p_up: Mapping[str, float],
+    expired: Collection[str],
     fixed: Mapping[str, float] | None = None,
 ) -> list[Verdict]:
     """Market hours, direction and minimum trade, then per-position cap, gross and net
@@ -50,7 +52,8 @@ def apply_limits(
 
     `current` holds the signed weights (market value / equity) of Kelly's positions now.
     While the market is closed every position is kept as it is (D-026). Opening, adding
-    to or flipping into a position needs the forecast on its side (D-023).
+    to or flipping into a position needs the forecast on its side (D-023). A position in
+    `expired` is past its horizon: to stay, it must have that edge too, as if new (D-027).
     `fixed` holds the signed weights (market value / equity) of positions Kelly does not
     manage, outside the universe: they cannot be changed, but they count in the exposures.
     When gross exposure is too high, every position shrinks in the same proportion; when
@@ -70,7 +73,10 @@ def apply_limits(
         return verdicts
 
     for v in verdicts:
-        check_direction(v, current.get(v.symbol, 0.0), p_up)
+        if v.symbol in expired:
+            check_direction(v, 0.0, p_up, "horizon passed, ")
+        else:
+            check_direction(v, current.get(v.symbol, 0.0), p_up)
 
     for v in verdicts:
         now = current.get(v.symbol, 0.0)
@@ -114,7 +120,9 @@ def apply_limits(
     return verdicts
 
 
-def check_direction(v: Verdict, now: float, p_up: Mapping[str, float]) -> None:
+def check_direction(
+    v: Verdict, now: float, p_up: Mapping[str, float], why: str = ""
+) -> None:
     """Refuse what opens, adds to or flips into a side the forecast does not favour.
 
     Keeping or reducing a position needs no edge: the band is about opening (D-023). A
@@ -133,8 +141,21 @@ def check_direction(v: Verdict, now: float, p_up: Mapping[str, float]) -> None:
     hold(
         v,
         now if side_now else 0.0,
-        f"p_up {edge:.4f} gives no edge for a {v.direction}",
+        f"{why}p_up {edge:.4f} gives no edge for a {v.direction}",
     )
+
+
+def deadline(
+    start: datetime, horizon_hours: int, session_starts: pd.DatetimeIndex
+) -> datetime:
+    """When a position's horizon passes: the start of its `horizon_hours`-th session hour
+    after `start`. Counted in session hours, like the forecast: nights, weekends and
+    holidays do not count (`session_starts` comes from Alpaca's calendar)."""
+    later = session_starts[session_starts > pd.Timestamp(start)]
+    if len(later) < horizon_hours:
+        # A calendar too short would make a deadline up (D-014).
+        raise ValueError(f"calendar has {len(later)} session hours after {start}")
+    return later[horizon_hours - 1].to_pydatetime()
 
 
 def signed(v: Verdict) -> float:

@@ -568,3 +568,30 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     what Kelly will hold, and the journal keeps what the LLM asked.
 - **Alternatives:** a turnover cap per cycle (rejected above); a minimum trade in dollars
   (the same thing at a fixed equity, but a share of equity scales with the account).
+
+## D-027 — Horizon expiry: past its deadline, a position must re-qualify as if new
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Context:** every cycle the agent restates a kept position in full, horizon included.
+  If the deadline were "this decision's time + its horizon", each keep would move it, and a
+  position would expire only when cycles stop running.
+- **Choice:**
+  - **The deadline is set when the position opens** (or flips): the start of its
+    `horizon_hours`-th session hour after that cycle. Session hours, like the forecast:
+    nights, weekends and holidays do not count. Keeping the position does not move it.
+  - **Past the deadline, the position must re-qualify as if new:** the direction check
+    treats it as an opening (D-023). It is kept only if p_up is still outside the band on
+    its side (≥ 0.55 for a long, ≤ 0.45 for a short); otherwise it is closed. A position
+    that re-qualifies gets a new deadline from that cycle; its trailing stop stays as it
+    is, with the profit it has locked in.
+  - Nothing happens while the market is closed (D-026): the check runs at the next cycle
+    with the market open.
+- **Why:**
+  - Every position has a time limit, and staying past it takes a fresh edge, not just the
+    agent saying "keep". A thesis written for 7 hours is not a reason to hold for a week.
+  - No close and reopen when the edge is still there: that would pay the spread twice and
+    leave the symbol unheld for a cycle.
+  - It reuses the direction check: one rule for "may Kelly hold this side now".
+- **Alternatives:** close at the deadline and let the agent reopen (a round trip for
+  nothing); renew the deadline at every keep (fires only when Kelly is down).
+

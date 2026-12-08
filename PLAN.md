@@ -226,8 +226,13 @@ trading.
       (`stops.py`: what to do before and after a trade; execution sends it in step 7)
 - [x] Direction check: opening or adding to a long needs p_up ≥ 0.55, to a short p_up ≤ 0.45,
       flips included (filtering the prompt cannot stop a short on p_up 0.58, D-023)
-- [ ] Horizon expiry: close a position whose horizon has passed and whose thesis was not
-      renewed with a new horizon (a mechanical exit, like the stop, not left to the LLM)
+- [x] Horizon expiry in the risk engine: past its deadline (its horizon in session hours
+      from the opening), a position must re-qualify as if new: kept only with an edge on
+      its side, closed otherwise (a mechanical exit, like the stop, not left to the LLM;
+      D-027)
+- [ ] Deadline per position: stored with each decision (set at an opening, a flip or a
+      re-qualification, carried while the position is kept) and shown to the agent in the
+      prompt; the expired symbols go to the risk engine
 - [ ] `submit_targets` tool: applies the initial stops to openings (a refused one goes to 0
       before the limits, freeing room for the others), returns the risk engine's verdict to
       the agent, which may revise at most twice; every proposal and verdict journaled (D-022)
