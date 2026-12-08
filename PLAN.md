@@ -58,8 +58,9 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 - Mistral Large 4, through the official `mistralai` SDK: chat completions, function calling and
   structured outputs, in our own thin loop.
-- The prompt carries what every cycle needs: signals, open positions, equity. Tools to dig
-  deeper: a symbol's full forecast, news, each position's thesis, recent decisions, its
+- The prompt carries what every cycle needs, in two sections: its positions, each with its
+  thesis, then the new opportunities (signals of the symbols with an edge it does not hold),
+  plus equity. Tools to dig deeper: a symbol's full forecast, news, recent decisions, its
   recent end-of-day reflections. It ends by calling `submit_targets`,
   which returns the risk engine's verdict; it may revise at most twice (D-022). It has no
   order tool: execution stays in code.
@@ -204,11 +205,11 @@ trading.
       real call traded p_up 0.53)
 - [x] Threshold enforced in code: the LLM is shown only the symbols with an edge and those
       held; the code sets the others flat (D-023)
-- [ ] Two sections in the prompt: "your positions" (each with its thesis, invalidation,
+- [x] Two sections in the prompt: "your positions" (each with its thesis, invalidation,
       target, horizon and current p_up, written in by the code: keep, reduce or close, judged
       on the thesis) and "new opportunities" (symbols with an edge not held: open only
-      outside the band). One call and one book; `get_positions` is no longer needed every
-      cycle
+      outside the band). One call and one book; the `get_positions` tool is removed: the prompt
+      has it all
 
 ### 6. `risk-engine` — the code decides
 - [ ] Limits per position, gross exposure and net exposure

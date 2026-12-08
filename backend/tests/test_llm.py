@@ -104,13 +104,13 @@ def book(*targets: dict[str, Any]) -> dict[str, Any]:
     return {"targets": [*targets, *(flat(s) for s in UNIVERSE if s not in given)]}
 
 
-def context(positions: list[Position] | None = None) -> ToolContext:
+def context() -> ToolContext:
     forecast = pd.DataFrame(
         [[670.0 + step, 680.0 + step, 690.0 + step] for step in range(1, 8)],
         index=pd.RangeIndex(1, 8, name="step"),
         columns=[0.1, 0.5, 0.9],
     )
-    return ToolContext({"SPY": forecast}, positions or [], make_engine("sqlite://"))
+    return ToolContext({"SPY": forecast}, make_engine("sqlite://"))
 
 
 def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,7 +126,6 @@ def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
     assert call["messages"][1] == {"role": "user", "content": "the prompt"}
     assert [tool.function.name for tool in call["tools"]] == [
         "get_forecast",
-        "get_positions",
         "get_recent_decisions",
     ]
     # Structured output: the schema of Targets is sent, in strict mode.
@@ -195,7 +194,9 @@ def test_reasoning_chunks_are_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_too_many_tool_rounds_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    client, _ = fake_client(monkeypatch, *[tool_call("get_positions", {})] * MAX_ROUNDS)
+    client, _ = fake_client(
+        monkeypatch, *[tool_call("get_forecast", {"symbol": "SPY"})] * MAX_ROUNDS
+    )
 
     with pytest.raises(RuntimeError):
         decide(client, "the prompt", context(), list(UNIVERSE))
@@ -211,31 +212,44 @@ def test_invalid_book_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         decide(client, "the prompt", context(), list(UNIVERSE))
 
 
-def test_positions_flag_gaps_with_the_journal() -> None:
-    tools = context(
-        [
-            Position(symbol="XLE", qty=-50, side="short", market_value=-4500.0),
-            Position(symbol="AAPL", qty=10, side="long", market_value=3500.0),
-        ]
-    )
+def test_prompt_has_positions_with_theses_then_new_opportunities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    positions = [
+        Position(symbol="XLE", qty=-50, side="short", market_value=-4500.0),
+        Position(symbol="AAPL", qty=10, side="long", market_value=3500.0),
+    ]
+    tools = context()
     xle = Decision(
         **(LONG_SPY | {"symbol": "XLE", "direction": "short", "thesis": "Oil down."})
     )
-    spy = Decision(**LONG_SPY)
     save_cycle(
         tools.engine,
         Cycle(
-            started_at=datetime(2026, 12, 8, 15, 20, tzinfo=UTC),
+            started_at=datetime(2026, 12, 8, 14, 20, tzinfo=UTC),
             status="done",
-            decisions=[xle, spy],
+            decisions=[xle, Decision(**LONG_SPY)],
         ),
     )
+    client, _ = fake_client(
+        monkeypatch, answer({"targets": [flat("SPY"), flat("XLE"), flat("AAPL")]})
+    )
+    now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
 
-    text = run_tool(tools, "get_positions", "{}")
+    prompt, _ = decide_book(
+        client, signals(SPY=0.58, XLE=0.44), positions, 100_000.0, now, tools
+    )
 
-    assert "XLE: short 50 shares. Thesis (short): Oil down." in text
-    assert "AAPL: long 10 shares. No thesis" in text  # e.g. a close that did not fill
-    assert "SPY: your last decision was long" in text  # e.g. the stop was hit
+    assert prompt is not None
+    mine, new = prompt.split("## New opportunities")
+    # Each position comes with the thesis from the journal, read by the code.
+    assert "XLE: short 50 shares, -0.0450 of equity. Thesis (short): Oil down." in mine
+    assert "AAPL: long 10 shares, +0.0350 of equity. No thesis" in mine
+    # SPY's thesis has no position (e.g. the stop was hit): not shown, SPY is judged
+    # afresh as a new opportunity.
+    assert "SPY" not in mine
+    # Held symbols are shown in the first section only, AAPL even without an edge.
+    assert "SPY" in new and "XLE" not in new and "AAPL" not in new
 
 
 def test_recent_decisions_before_any_cycle() -> None:
@@ -252,7 +266,7 @@ def test_prompt_shows_positions_and_signals() -> None:
     positions = [Position(symbol="XLE", qty=-50, side="short", market_value=-4500.0)]
 
     prompt = build_prompt(
-        signals, positions, 100_000.0, datetime(2026, 12, 7, 15, 20, tzinfo=UTC)
+        signals, positions, {}, 100_000.0, datetime(2026, 12, 7, 15, 20, tzinfo=UTC)
     )
 
     assert "XLE: short 50 shares, -0.0450 of equity" in prompt

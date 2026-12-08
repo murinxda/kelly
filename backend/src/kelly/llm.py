@@ -1,7 +1,8 @@
 """Kelly's decision: Mistral Large 4 with tools, answering with `Targets`.
 
-The prompt carries what Kelly needs every cycle (signals, positions, equity); tools let it
-dig deeper (a symbol's full forecast, its positions' theses, its recent decisions). The
+The prompt carries what Kelly needs every cycle, in two sections: its positions, each with
+the thesis it gave, and the new opportunities; tools let it dig deeper (a symbol's full
+forecast, its recent decisions). The
 answer is read straight into `Targets`, so a malformed or inconsistent book raises instead
 of being traded (D-014). Step 6 replaces this final answer with the `submit_targets` tool
 (D-022).
@@ -26,7 +27,7 @@ from sqlalchemy import Engine
 
 from kelly.broker import Position
 from kelly.decision import TargetPosition, Targets
-from kelly.journal import latest_theses, recent_cycles
+from kelly.journal import Decision, latest_theses, recent_cycles
 from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
 
@@ -55,7 +56,11 @@ for the price {HORIZON} session hours ahead:
   less certain.
 
 Decide a target position for every symbol shown: long, short or flat, with a size as a
-fraction of equity. Closing a position is a flat target.
+fraction of equity. Closing a position is a flat target. The symbols come in two sections:
+- Your positions: each with the thesis, invalidation level, target and horizon you gave.
+  Keep, reduce or close each one, judged on its thesis.
+- New opportunities: symbols with an edge that you do not hold. Open only what the
+  forecast supports.
 - Open or add to a long only if p_up is at least {0.5 + MIN_EDGE:.2f}, a short only if
   p_up is at most {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip:
   open nothing. You are shown only the symbols outside that band, plus those you hold; the
@@ -69,7 +74,6 @@ fraction of equity. Closing a position is a flat target.
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
 - In the rationale, cite the numbers you used, exactly as given.
 - To keep a position, ask for it again: restate its thesis and say what changed since.
-  Check your positions' theses with the get_positions tool before deciding on them.
 - A risk engine enforces these limits after you: at most 0.15 per symbol, gross exposure
   (sum of sizes) at most 1.0, net exposure (longs minus shorts) between -0.5 and 0.5.
   Propose sizes you would accept as final, within these limits.
@@ -77,33 +81,62 @@ fraction of equity. Closing a position is a flat target.
 
 
 def build_prompt(
-    signals: pd.DataFrame, positions: list[Position], equity: float, now: datetime
+    signals: pd.DataFrame,
+    positions: list[Position],
+    theses: dict[str, Decision],
+    equity: float,
+    now: datetime,
 ) -> str:
-    """The cycle's inputs as text: account, open positions, signals per symbol."""
-    if positions:
-        lines = [
-            f"- {p.symbol}: {p.side} {abs(p.qty):g} shares, {p.market_value / equity:+.4f}"
-            " of equity"
-            for p in positions
-        ]
-        book = "\n".join(lines)
-    else:
-        book = "none"
-    table = signals.to_string(float_format="{:.4f}".format)
+    """The cycle's inputs as text, in two sections: the positions Kelly holds, each with
+    its thesis (from latest_theses) and its signals, then the new opportunities."""
+    held = signals.index.isin([p.symbol for p in positions])
     return (
         f"Time: {now.isoformat(timespec='minutes')}\n"
         f"Equity: {equity:.2f}\n\n"
-        f"Open positions:\n{book}\n\n"
-        f"Signals ({HORIZON} session hours ahead):\n{table}\n"
+        "## Your positions: keep, reduce or close each, judged on its thesis\n"
+        f"{positions_text(positions, theses, equity)}\n\n"
+        f"Their signals ({HORIZON} session hours ahead):\n{table(signals[held])}\n\n"
+        "## New opportunities: symbols with an edge that you do not hold\n"
+        f"Signals ({HORIZON} session hours ahead):\n{table(signals[~held])}\n"
     )
+
+
+def table(signals: pd.DataFrame) -> str:
+    return signals.to_string(float_format="{:.4f}".format) if len(signals) else "none"
+
+
+def positions_text(
+    positions: list[Position], theses: dict[str, Decision], equity: float
+) -> str:
+    """One line per position, with the thesis Kelly gave for it. The broker's positions are
+    the truth; the journal says what Kelly wanted. A thesis whose position is gone (stop
+    hit, order not filled) is not shown: the symbol is judged afresh on its signals."""
+    lines = []
+    for p in positions:
+        line = (
+            f"- {p.symbol}: {p.side} {abs(p.qty):g} shares,"
+            f" {p.market_value / equity:+.4f} of equity."
+        )
+        thesis = theses.get(p.symbol)
+        if thesis is None:
+            line += (
+                " No thesis: your last decision was flat, or the close did not fill."
+            )
+        else:
+            line += (
+                f" Thesis ({thesis.direction}): {thesis.thesis} Invalidation"
+                f" {thesis.invalidation}, target {thesis.target}, horizon"
+                f" {thesis.horizon_hours} h."
+            )
+        lines.append(line)
+    return "\n".join(lines) or "none"
 
 
 @dataclass
 class ToolContext:
-    """What the tools read: this cycle's forecasts and positions, and the journal."""
+    """What the tools read: this cycle's forecasts, and the journal."""
 
     forecasts: dict[str, pd.DataFrame]
-    positions: list[Position]
     engine: Engine
 
 
@@ -118,15 +151,6 @@ TOOLS = [
                 "properties": {"symbol": {"type": "string", "enum": list(UNIVERSE)}},
                 "required": ["symbol"],
             },
-        )
-    ),
-    Tool(
-        function=Function(
-            name="get_positions",
-            description="Open positions with the thesis, invalidation level, target and"
-            " horizon you gave when you last decided on them. Flags any position without a"
-            " thesis, and any thesis without a position.",
-            parameters={"type": "object", "properties": {}},
         )
     ),
     Tool(
@@ -161,34 +185,6 @@ def forecast_text(context: ToolContext, symbol: str) -> str:
     )
 
 
-def positions_text(context: ToolContext) -> str:
-    # Start from the broker's positions, the truth; the journal says what Kelly wanted.
-    theses = latest_theses(context.engine)
-    lines = []
-    for p in context.positions:
-        line = f"- {p.symbol}: {p.side} {abs(p.qty):g} shares."
-        thesis = theses.get(p.symbol)
-        if thesis is None:
-            line += (
-                " No thesis: your last decision was flat, or the close did not fill."
-            )
-        else:
-            line += (
-                f" Thesis ({thesis.direction}): {thesis.thesis} Invalidation"
-                f" {thesis.invalidation}, target {thesis.target}, horizon"
-                f" {thesis.horizon_hours} h."
-            )
-        lines.append(line)
-    held = {p.symbol for p in context.positions}
-    for symbol, thesis in theses.items():
-        if symbol not in held:
-            lines.append(
-                f"- {symbol}: your last decision was {thesis.direction} ({thesis.thesis})"
-                " but there is no position: the order did not fill, or the stop was hit."
-            )
-    return "\n".join(lines) or "No open positions and no thesis."
-
-
 def recent_decisions_text(context: ToolContext, cycles: int) -> str:
     count = max(1, min(cycles, MAX_RECENT_CYCLES))
     blocks = []
@@ -216,18 +212,16 @@ def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -
             symbol = str(args["symbol"])
         elif name == "get_recent_decisions":
             cycles = int(args["cycles"])
-        elif name != "get_positions":
+        else:
             raise ValueError(f"unknown tool {name}")
     except (ValueError, KeyError, TypeError) as error:
         return (
-            f"Invalid call to {name}: {error!r}. The tools are get_forecast(symbol),"
-            " get_positions() and get_recent_decisions(cycles)."
+            f"Invalid call to {name}: {error!r}. The tools are get_forecast(symbol)"
+            " and get_recent_decisions(cycles)."
         )
     if name == "get_forecast":
         return forecast_text(context, symbol)
-    if name == "get_recent_decisions":
-        return recent_decisions_text(context, cycles)
-    return positions_text(context)
+    return recent_decisions_text(context, cycles)
 
 
 def answer_text(content: Any) -> str:
@@ -328,7 +322,8 @@ def decide_book(
     ]
     if not shown:
         return None, Targets(targets=flats)
-    prompt = build_prompt(signals.loc[shown], positions, equity, now)
+    theses = latest_theses(context.engine)
+    prompt = build_prompt(signals.loc[shown], positions, theses, equity, now)
     answer = decide(client, prompt, context, shown)
     # Validated against the whole universe: one target per symbol, none missing. In the
     # universe's order, so the journal reads the same way every cycle.
@@ -359,7 +354,7 @@ if __name__ == "__main__":
         positions,
         get_account(trading).equity,
         now,
-        ToolContext(forecasts, positions, make_engine(settings.database_url)),
+        ToolContext(forecasts, make_engine(settings.database_url)),
     )
     print(prompt or "No symbol to show: the LLM was not called.")
     print(targets.model_dump_json(indent=2))
