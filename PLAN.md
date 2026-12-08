@@ -237,7 +237,7 @@ trading.
       flips (a refused one goes to 0 before the limits, freeing room for the others), then
       the limits; each verdict carries its stop price, and the whole verdict reads as text
       for the agent
-- [ ] `submit_targets` tool: the agent ends by submitting its targets and gets the verdict
+- [x] `submit_targets` tool: the agent ends by submitting its targets and gets the verdict
       back; it may revise at most twice, the risk engine's version of its last submission is
       executed; every proposal and verdict returned for the journal (D-022)
 

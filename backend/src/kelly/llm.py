@@ -1,29 +1,30 @@
-"""Kelly's decision: Mistral Large 4 with tools, answering with `Targets`.
+"""Kelly's decision: Mistral Large 4 with tools, ending with `submit_targets`.
 
 The prompt carries what Kelly needs every cycle, in two sections: its positions, each with
 the thesis it gave, and the new opportunities; tools let it dig deeper (a symbol's full
-forecast, its recent decisions). The
-answer is read straight into `Targets`, so a malformed or inconsistent book raises instead
-of being traded (D-014). Step 6 replaces this final answer with the `submit_targets` tool
-(D-022).
+forecast, its recent decisions). It ends by submitting its targets: they are read straight
+into `Targets` (a malformed or inconsistent book is sent back, never traded, D-014), and
+the risk engine's verdict goes back to it. It may revise at most twice; the risk engine's
+version of its last submission is what gets executed (D-022).
 """
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 from mistralai.client import Mistral
 from mistralai.client.models import (
     AssistantMessage,
     Function,
-    TextChunk,
     Tool,
     ToolMessage,
 )
 from mistralai.extra import response_format_from_pydantic_model
+from pydantic import BaseModel
 from sqlalchemy import Engine
 
 from kelly.broker import Position
@@ -31,7 +32,16 @@ from kelly.decision import TargetPosition, Targets
 from kelly.journal import Decision, latest_theses, recent_cycles
 from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
-from kelly.risk import MAX_GROSS, MAX_NET, MAX_POSITION, MIN_EDGE
+from kelly.risk import (
+    MAX_GROSS,
+    MAX_LOSS,
+    MAX_NET,
+    MAX_POSITION,
+    MIN_EDGE,
+    Verdict,
+    review_book,
+    verdict_text,
+)
 
 log = logging.getLogger(__name__)
 
@@ -41,8 +51,16 @@ MODEL = "mistral-large-4-0"
 # Low but not zero: decisions stay steady, and step 12 can still sample several answers
 # to measure how consistent they are.
 TEMPERATURE = 0.3
-# Tool rounds before the final answer. Past this the cycle fails rather than loop on.
-MAX_ROUNDS = 5
+# Tool rounds in a cycle, submissions included. Past this the cycle fails rather than
+# loop on.
+MAX_ROUNDS = 8
+# One proposal and at most two revisions (D-022).
+MAX_SUBMISSIONS = 3
+# The arguments of submit_targets: the schema of Targets in Mistral's strict mode (no
+# extra keys), made by Mistral's own helper. Its type does not say the key is there.
+TARGETS_SCHEMA = cast(dict[str, Any], response_format_from_pydantic_model(Targets))[
+    "json_schema"
+]["schema"]
 # The most cycles the recent-decisions tool returns: enough context, bounded cost.
 MAX_RECENT_CYCLES = 5
 
@@ -82,8 +100,14 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
 - To keep a position, ask for it again: restate its thesis and say what changed since.
 - A risk engine enforces these limits after you: at most {MAX_POSITION} per symbol, gross
   exposure (sum of sizes) at most {MAX_GROSS}, net exposure (longs minus shorts) between
-  -{MAX_NET} and {MAX_NET}.
-  Propose sizes you would accept as final, within these limits.
+  -{MAX_NET} and {MAX_NET}. It also sets each new position's stop, beyond the forecast's
+  noise and at most {MAX_LOSS:.0%} from the entry price, and refuses a position whose noise
+  is wider than that. Propose sizes you would accept as final, within these limits.
+- End by calling submit_targets, with one target per symbol shown. It returns the risk
+  engine's verdict: what it approved, cut or refused, and why. If the verdict changes your
+  view, revise and submit again, at most {MAX_SUBMISSIONS - 1} times, and say in the
+  rationale what you changed and why. When the verdict suits you, end your turn without
+  another call: the risk engine's version of your last submission is executed.
 """
 
 
@@ -146,10 +170,22 @@ def deadline_text(thesis: Decision) -> str:
 
 @dataclass
 class ToolContext:
-    """What the tools read: this cycle's forecasts, and the journal."""
+    """What the tools read: this cycle's forecasts, the journal, and what the risk engine
+    needs beyond the signals and positions."""
 
     forecasts: dict[str, pd.DataFrame]
     engine: Engine
+    market_open: bool
+    expired: set[str]  # positions past their deadline (D-027)
+
+
+class Submission(BaseModel):
+    """One call to submit_targets and the risk engine's verdict on it, for the journal."""
+
+    # A list, not Targets: Targets would check it again against the whole universe,
+    # while a submission covers only the symbols shown.
+    targets: list[TargetPosition]
+    verdicts: list[Verdict]
 
 
 TOOLS = [
@@ -180,6 +216,15 @@ TOOLS = [
                 },
                 "required": ["cycles"],
             },
+        )
+    ),
+    Tool(
+        function=Function(
+            name="submit_targets",
+            description="Submit your target positions, one per symbol shown. Returns"
+            " the risk engine's verdict.",
+            parameters=TARGETS_SCHEMA,
+            strict=True,
         )
     ),
 ]
@@ -236,57 +281,86 @@ def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -
     return recent_decisions_text(context, cycles)
 
 
-def answer_text(content: Any) -> str:
-    """The text of Mistral's answer. With tools, Large 4 sends a list of chunks: its
-    reasoning (ThinkChunk), then the answer (TextChunk). Only the answer is kept."""
-    if isinstance(content, str):
-        return content
-    text = "".join(c.text for c in content or [] if isinstance(c, TextChunk))
-    if not text:
-        raise ValueError(f"Mistral returned no text answer: {content}")
-    return text
+def submit(
+    arguments: dict[str, Any] | str,
+    symbols: list[str],
+    review: Callable[[list[TargetPosition]], list[Verdict]],
+    submissions: list[Submission],
+) -> str:
+    """Read one submission, have the risk engine review it, and return the verdict.
+
+    An invalid book is sent back and not counted: nothing is traded from it (D-014).
+    """
+    if len(submissions) >= MAX_SUBMISSIONS:
+        return "No submission left: your last verdict is final."
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+        # The book must cover exactly the symbols shown in the prompt.
+        targets = Targets.model_validate(args, context={"symbols": symbols})
+    except ValueError as error:  # a ValidationError or bad JSON
+        return f"Invalid submission, not counted: {error}. Submit again."
+    verdicts = review(targets.targets)
+    submissions.append(Submission(targets=targets.targets, verdicts=verdicts))
+    left = MAX_SUBMISSIONS - len(submissions)
+    if left == 0:
+        return verdict_text(targets.targets, verdicts) + "\nNo revision left: final."
+    return verdict_text(targets.targets, verdicts) + (
+        f"\nTo accept this verdict, end your turn. To revise, submit again ({left} left)."
+    )
 
 
 def decide(
-    client: Mistral, prompt: str, context: ToolContext, symbols: list[str]
-) -> Targets:
-    """Let Mistral Large 4 call tools, then read its final answer into Targets.
+    client: Mistral,
+    prompt: str,
+    context: ToolContext,
+    symbols: list[str],
+    review: Callable[[list[TargetPosition]], list[Verdict]],
+) -> list[Submission]:
+    """Let Mistral Large 4 call tools until it submits its targets and accepts a verdict.
 
-    Raises if the answer is missing or invalid, or if it is still calling tools after
-    MAX_ROUNDS rounds.
+    Returns every submission with its verdict; the last one is executed. An answer with
+    no submission gets one reminder. Raises if it still has not submitted, or if it is
+    still calling tools after MAX_ROUNDS rounds.
     """
     messages: list[Any] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
     ]
+    submissions: list[Submission] = []
+    reminded = False
     for _ in range(MAX_ROUNDS):
         response = client.chat.complete(
-            model=MODEL,
-            messages=messages,
-            tools=TOOLS,
-            # Strict structured output: the final answer must match the schema of Targets.
-            response_format=response_format_from_pydantic_model(Targets),
-            temperature=TEMPERATURE,
+            model=MODEL, messages=messages, tools=TOOLS, temperature=TEMPERATURE
         )
         message = response.choices[0].message if response.choices else None
         if message is None:
             raise ValueError(f"Mistral returned no message: {response}")
         if not message.tool_calls:
-            # The answer must cover exactly the symbols shown in the prompt.
-            return Targets.model_validate_json(
-                answer_text(message.content), context={"symbols": symbols}
+            if submissions:
+                return submissions  # it accepts the last verdict
+            if reminded:
+                raise ValueError("Mistral ended without submitting its targets")
+            reminded = True
+            messages.append(AssistantMessage(content=message.content))
+            messages.append(
+                {"role": "user", "content": "End by calling submit_targets."}
             )
+            continue
         # Keep Mistral's tool calls in the conversation, then answer each one.
         messages.append(
             AssistantMessage(content=message.content, tool_calls=message.tool_calls)
         )
         for call in message.tool_calls:
-            result = run_tool(context, call.function.name, call.function.arguments)
+            name, arguments = call.function.name, call.function.arguments
+            if name == "submit_targets":
+                result = submit(arguments, symbols, review, submissions)
+            else:
+                result = run_tool(context, name, arguments)
             messages.append(
-                ToolMessage(
-                    tool_call_id=call.id, name=call.function.name, content=result
-                )
+                ToolMessage(tool_call_id=call.id, name=name, content=result)
             )
+        if len(submissions) == MAX_SUBMISSIONS:
+            return submissions  # no revision left: nothing more to ask
     raise RuntimeError(f"Mistral still calling tools after {MAX_ROUNDS} rounds")
 
 
@@ -320,11 +394,12 @@ def decide_book(
     equity: float,
     now: datetime,
     context: ToolContext,
-) -> tuple[str | None, Targets]:
+) -> tuple[str | None, Targets, list[Submission]]:
     """The whole book: the LLM decides the symbols shown, the code sets the rest flat.
 
-    Returns the prompt (for the journal) and the targets. With nothing to show, the LLM is
-    not called and the prompt is None.
+    Returns the prompt, the targets of the last submission with the code's flats, and every
+    submission with its verdict (for the journal; the last verdict is executed). With
+    nothing to show, the LLM is not called: no prompt, no submission.
     """
     # A position outside the universe (opened by hand, say) has no forecast and no valid
     # target: shown to the LLM, its answer for it would fail every cycle. Left aside, loudly.
@@ -334,6 +409,13 @@ def decide_book(
                 "%s position is outside the universe: Kelly does not manage it",
                 p.symbol,
             )
+    # Weights the risk engine counts: Kelly's positions, and the others as fixed.
+    current = {
+        p.symbol: p.market_value / equity for p in positions if p.symbol in UNIVERSE
+    }
+    fixed = {
+        p.symbol: p.market_value / equity for p in positions if p.symbol not in UNIVERSE
+    }
     positions = [p for p in positions if p.symbol in UNIVERSE]
     shown = shown_symbols(signals, positions)
     flats = [
@@ -342,22 +424,36 @@ def decide_book(
         if symbol not in shown
     ]
     if not shown:
-        return None, Targets(targets=flats)
+        return None, Targets(targets=flats), []
+
+    def review(targets: list[TargetPosition]) -> list[Verdict]:
+        return review_book(
+            targets,
+            current=current,
+            market_open=context.market_open,
+            p_up={str(s): float(p) for s, p in signals["p_up"].items()},
+            expired=context.expired,
+            entries={str(s): float(p) for s, p in signals["last_close"].items()},
+            forecasts=context.forecasts,
+            fixed=fixed,
+        )
+
     theses = latest_theses(context.engine)
     prompt = build_prompt(signals.loc[shown], positions, theses, equity, now)
-    answer = decide(client, prompt, context, shown)
+    submissions = decide(client, prompt, context, shown, review)
     # Validated against the whole universe: one target per symbol, none missing. In the
     # universe's order, so the journal reads the same way every cycle.
-    book = sorted(answer.targets + flats, key=lambda t: UNIVERSE.index(t.symbol))
-    return prompt, Targets(targets=book)
+    last = submissions[-1].targets
+    book = sorted(last + flats, key=lambda t: UNIVERSE.index(t.symbol))
+    return prompt, Targets(targets=book), submissions
 
 
 if __name__ == "__main__":
     from zoneinfo import ZoneInfo
 
-    from kelly.broker import get_account, get_positions, make_client
+    from kelly.broker import get_account, get_positions, make_client, market_is_open
     from kelly.forecast import load_forecaster
-    from kelly.journal import make_engine
+    from kelly.journal import expired_symbols, make_engine
     from kelly.market_data import make_data_client
     from kelly.pipeline import forecast_universe
     from kelly.settings import Settings
@@ -369,13 +465,22 @@ if __name__ == "__main__":
         trading, make_data_client(settings), load_forecaster(), now.date()
     )
     positions = get_positions(trading)
-    prompt, targets = decide_book(
+    engine = make_engine(settings.database_url)
+    prompt, targets, submissions = decide_book(
         Mistral(api_key=settings.mistral_api_key.get_secret_value()),
         signals,
         positions,
         get_account(trading).equity,
         now,
-        ToolContext(forecasts, make_engine(settings.database_url)),
+        ToolContext(
+            forecasts,
+            engine,
+            market_is_open(trading),
+            expired_symbols(latest_theses(engine), now),
+        ),
     )
     print(prompt or "No symbol to show: the LLM was not called.")
     print(targets.model_dump_json(indent=2))
+    for i, submission in enumerate(submissions, 1):
+        print(f"--- Verdict on submission {i}")
+        print(verdict_text(submission.targets, submission.verdicts))

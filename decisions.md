@@ -391,6 +391,13 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     most twice**; it is asked to explain each revision. Whatever it submits last, the risk
     engine's version is what gets executed: the loop changes what the agent knows, never the
     limits.
+  - **How the loop runs** (`llm.py`): `submit_targets` takes the schema of `Targets` in
+    Mistral's strict mode, so the final structured answer is gone. A submission is checked
+    like the answer was (one target per symbol shown, consistent levels); an invalid one is
+    sent back and not counted. Each verdict says how many revisions are left. The agent
+    accepts a verdict by ending its turn without another call; after the third submission
+    the loop stops on its own. An answer with no submission gets one reminder, then the
+    cycle fails (D-014). Every submission and its verdict is returned for the journal.
   - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
     what it did, which theses held or broke, what it would do differently. The review is saved
     in the journal and shown to the next cycles as notes, not as rules.
