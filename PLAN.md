@@ -290,11 +290,11 @@ trading.
 ### 9. `deploy` — go live
 - [x] Dockerfile for the backend: API and forecast/decision modules, Timestral weights in a
       volume (D-029)
-- [ ] Journal inspection: `python -m kelly.journal <id>` prints one cycle (inputs, prompt,
+- [x] Journal inspection: `python -m kelly.journal <id>` prints one cycle (inputs, prompt,
       submissions with their verdicts, decisions, orders and fills), to debug without SQL
-- [ ] First orders on the test account: one cycle without `--dry-run` during a session
+- [x] First orders on the test account: one cycle without `--dry-run` during a session
       (`worker --once`); check the fills, the stops resting at Alpaca, partial fills, and
-      that the position read right after a fill is up to date
+      that the position read right after a fill is up to date (cycle 2, D-036)
 - [ ] Docker Compose (API, worker, Postgres): the worker's command, a Postgres driver, the
       journal on Postgres
 - [ ] Deploy to the VM with the production Alpaca account (D-030), document it in the

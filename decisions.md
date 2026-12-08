@@ -840,6 +840,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a random id (a retry could not find the order it sent); sending first
   and reading back only on Alpaca's "id already used" error (depends on the wording of an
   error message); one `Fill` per execution (later, if the fill rate needs it).
+- **Checked on the test account (2026-12-08, cycle 2):** two IOC orders, both partly
+  filled (51 of 79 XLE sold short, 17 of 32 XLV bought). The position read right after
+  each fill was already up to date: the stops rest at Alpaca on exactly 51 and 17 shares,
+  with the trails of the stops the risk engine accepted (2.11% and 1.84%).
 
 ## D-037 — One cycle in the journal: saved as running first, decisions before orders
 

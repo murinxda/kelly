@@ -74,6 +74,15 @@ cd backend
 uv run python -m kelly.worker --once --dry-run
 ```
 
+Read a cycle from the journal (inputs, prompt, each submission with the risk engine's
+verdict, decisions with their thesis and notes, orders and fills); without an id, the last
+cycle:
+
+```bash
+cd backend
+uv run python -m kelly.journal [cycle_id]
+```
+
 Run the backend in Docker (the image does not hold the Timestral weights: the `kelly-hf`
 volume keeps them after the first download, see `decisions.md`, D-029):
 
