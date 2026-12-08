@@ -614,3 +614,57 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
+
+## D-028 — Rolling backtest: how Timestral's forecasts are scored
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:** `backtest.py` replays the live forecast at past origins and scores it against
+  what happened:
+  - **Origins:** the bars at 10:00, 12:00 and 15:00 New York (the first forecast bar of the
+    3 daily cycles) over the last 30 sessions: about 80 origins × 9 symbols. Each forecast
+    is made exactly as live: same context (`HISTORY_DAYS` of bars, all before the origin),
+    same covariates with their publication lags (D-017), same 7-bar horizon.
+  - **Baselines:** random walk (the last close) and seasonal naive (the same session hour
+    a day earlier) for the median; for the distribution, the last close times the
+    quantiles of the symbol's past h-bar returns over the same context (empirical).
+  - **Metrics**, per symbol and per step ahead: CRPS from the 21 quantiles (twice the mean
+    pinball loss, in basis points of the price); MASE (absolute error divided by the
+    context's mean one-bar change; the random walk's MASE is the bar to beat); coverage of
+    the 80% range (share of outcomes between the 10% and 90% quantiles, should be ~0.80);
+    p_up calibration at the horizon in the risk engine's bands (D-023).
+- **What the metrics mean** (lower is better for both):
+  - **MASE** (mean absolute scaled error) judges the median only: |actual − median|,
+    divided by the symbol's typical one-hour move over the context, so symbols compare
+    (a $2 miss is large on XLF, small on NVDA). Read against the random walk ("the next
+    price is the last price") scored the same way: lower than it means a better guess.
+  - **CRPS** (continuous ranked probability score) judges the whole range: each of the 21
+    quantiles pays for the outcome landing on its wrong side (the 90% quantile pays a lot
+    when the price ends above it), averaged and doubled. It rewards a range that is
+    centred and narrow, but only if outcomes fall inside it: a huge range is always right
+    and scores badly. For a point forecast it equals the absolute error: CRPS is the
+    absolute error generalised to a range.
+- **Why:**
+  - CRPS scores the whole distribution, which is what Kelly uses (p_up, range width,
+    stops beyond the noise, D-025); MASE alone would only judge the median.
+  - The random walk is the honest baseline for prices: a forecaster that does not beat it
+    adds nothing to the median. The empirical baseline is the cheapest distribution Kelly
+    could use instead of Timestral.
+  - Origins at the cycle hours score the forecasts Kelly would actually have traded on.
+- **First results** (run of 2026-12-08, 83 origins, 747 forecasts, 390 s on a laptop CPU):
+  - **Median: no better than the random walk** (MASE 1.16 vs 1.16 at step 1, 4.51 vs 4.51
+    at step 7). Expected: the median stays near the last price. Seasonal naive is worse.
+  - **Distribution: slightly better than the empirical baseline** (CRPS about 2% lower,
+    at every step), and **the 80% range is calibrated**: 0.79 of outcomes inside it,
+    0.76 to 0.84 per symbol, against 0.67 for the empirical baseline (too narrow: the
+    recent weeks were more volatile than the 180-day history).
+  - **p_up is not calibrated at the edge:** p_up ≥ 0.55 (mean 0.58) went up 48% of the
+    time; p_up ≤ 0.45 (mean 0.43) went up 43%; no edge 41%. The market mostly fell over
+    the window (43% of outcomes up), so the long band still rose more often than average,
+    but much less than it claimed. Kelly's edge comes from the ranges (sizing, stops), not
+    from a reliable direction.
+- **Limits:** the origins overlap (a 7-bar horizon, origins 2 or 3 bars apart) and the 9
+  symbols move together, so the effective sample is much smaller than 747; one 6-week
+  window is one regime. Differences of a few percent in CRPS are not proven. A longer
+  window (more sessions) costs about 5 s per origin.
+- **Consequences to discuss:** D-023's 0.55 threshold is not supported by this window
+  (raise it, or treat p_up as a weak tilt); re-run before tuning, on more sessions.

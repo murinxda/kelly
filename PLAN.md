@@ -276,7 +276,8 @@ trading.
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
-- [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage
+- [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
+      and p_up calibration in the risk engine's bands (D-028)
 - [ ] Live calibration: compare past forecasts with what happened
 - [ ] Rationale check: every number cited by Kelly appears in its inputs
 - [ ] Self-consistency: sample several decisions, measure agreement
