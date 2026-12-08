@@ -15,8 +15,14 @@ from uuid import UUID
 
 from alpaca.common.exceptions import APIError
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInForce
-from alpaca.trading.models import Order
+from alpaca.trading.enums import (
+    OrderSide,
+    OrderType,
+    PositionSide,
+    QueryOrderStatus,
+    TimeInForce,
+)
+from alpaca.trading.models import Order, Position
 from alpaca.trading.requests import (
     GetOrdersRequest,
     LimitOrderRequest,
@@ -26,9 +32,10 @@ from alpaca.trading.requests import (
     TrailingStopOrderRequest,
 )
 
-from kelly.execution import PlannedOrder
+from kelly.execution import PlannedOrder, limit_price
 from kelly.journal import Fill, TradeOrder
-from kelly.stops import RestingStop, StopOrder
+from kelly.market_data import Quote
+from kelly.stops import RestingStop, StopOrder, after_trade, before_trade
 
 # A stop waiting for its trigger. Off hours Alpaca shows "accepted" instead of "new".
 RESTING = {"new", "accepted"}
@@ -206,3 +213,62 @@ def resting(order: Order) -> RestingStop:
         side=side,
         trail_percent=float(order.trail_percent),
     )
+
+
+def trade_symbol(
+    client: TradingClient,
+    cycle_id: int,
+    symbol: str,
+    orders: list[PlannedOrder],
+    *,
+    current: int,
+    stop: RestingStop | None,
+    quote: Quote | None,
+    trail_percent: float | None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[TradeOrder]:
+    """One symbol's trades with its stop around them (D-021, D-025).
+
+    `orders` are the symbol's planned orders, reductions first; `current` its signed
+    position and `stop` its resting stop before them; `trail_percent` the verdict's, for a
+    position that has no stop yet.
+
+    1. Free the shares the trades need: cancel the stop on a close or a flip, shrink it on
+       a reduction.
+    2. Send the orders in turn. One that does not fill in full ends the symbol's trades: a
+       flip's opening goes only once its close has filled (D-021).
+    3. Read the position back from Alpaca (an IOC order can fill partly) and make the stop
+       match it. A close that failed gets its cancelled stop back at once.
+    """
+    target = current + sum(o.qty if o.side == "buy" else -o.qty for o in orders)
+    cancelled = None
+    action = before_trade(current, target, stop)
+    if action is not None:
+        cancelled = stop if action.action == "cancel" else None
+        stop = apply_stop(client, symbol, action, stop, sleep)
+    trades: list[TradeOrder] = []
+    for index, planned in enumerate(orders):
+        limit = limit_price(planned.side, quote) if quote is not None else None
+        trade = send_order(
+            client, planned, limit, client_order_id(cycle_id, symbol, index), sleep
+        )
+        trades.append(trade)
+        if sum(f.qty for f in trade.fills) < planned.qty:
+            break
+    action = after_trade(get_position(client, symbol), stop, trail_percent, cancelled)
+    if action is not None:
+        apply_stop(client, symbol, action, stop, sleep)
+    return trades
+
+
+def get_position(client: TradingClient, symbol: str) -> int:
+    """The symbol's signed position at Alpaca, in shares (a short is negative)."""
+    try:
+        position = client.get_open_position(symbol)
+    except APIError as error:
+        if error.status_code != 404:
+            raise
+        return 0  # no position: Alpaca answers "not found"
+    assert isinstance(position, Position)
+    shares = abs(int(float(position.qty)))
+    return -shares if position.side == PositionSide.SHORT else shares

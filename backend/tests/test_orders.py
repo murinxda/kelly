@@ -7,8 +7,14 @@ from uuid import UUID
 import pytest
 from alpaca.common.exceptions import APIError
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import OrderSide, OrderStatus, OrderType, TimeInForce
-from alpaca.trading.models import Order
+from alpaca.trading.enums import (
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    PositionSide,
+    TimeInForce,
+)
+from alpaca.trading.models import Order, Position
 from alpaca.trading.requests import (
     LimitOrderRequest,
     MarketOrderRequest,
@@ -17,7 +23,14 @@ from alpaca.trading.requests import (
 
 from kelly.execution import PlannedOrder
 from kelly.journal import Cycle, load_cycle, make_engine, save_cycle
-from kelly.orders import apply_stop, client_order_id, get_resting_stops, send_order
+from kelly.market_data import Quote
+from kelly.orders import (
+    apply_stop,
+    client_order_id,
+    get_resting_stops,
+    send_order,
+    trade_symbol,
+)
 from kelly.stops import RestingStop, StopOrder
 
 OLD = UUID(int=1)
@@ -168,12 +181,15 @@ def http_error(status: int) -> APIError:
 
 
 def trade(
-    status: OrderStatus, filled: str = "0", price: str | None = None
+    status: OrderStatus,
+    filled: str = "0",
+    price: str | None = None,
+    side: OrderSide = OrderSide.BUY,
 ) -> MagicMock:
     return order(
         status,
         kind=OrderType.LIMIT,
-        side=OrderSide.BUY,
+        side=side,
         filled_qty=filled,
         filled_avg_price=price,
         filled_at=FILLED_AT if price else None,
@@ -274,3 +290,139 @@ def test_error_reading_the_id_sends_nothing() -> None:
     with pytest.raises(APIError):
         send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)
     client.submit_order.assert_not_called()
+
+
+QUOTE = Quote(symbol="SPY", bid=100.00, ask=100.20, timestamp=FILLED_AT)
+SELL = OrderSide.SELL
+
+
+def position(shares: int) -> MagicMock:
+    side = PositionSide.SHORT if shares < 0 else PositionSide.LONG
+    return MagicMock(spec=Position, qty=str(shares), side=side)
+
+
+def stop_order(status: OrderStatus, qty: int, side: OrderSide = SELL) -> MagicMock:
+    return order(status, qty=str(qty), side=side, trail_percent="2.5")
+
+
+def planned(side: str, qty: int, opens: bool) -> PlannedOrder:
+    return PlannedOrder(symbol="SPY", side=side, qty=qty, opens=opens)
+
+
+def trading(
+    client: MagicMock,
+    current: int,
+    stop: RestingStop | None,
+    *orders: PlannedOrder,
+    trail: float | None = 2.5,
+) -> list[str]:
+    """Run trade_symbol and return what was sent to Alpaca, in order."""
+    trade_symbol(
+        client,
+        42,
+        "SPY",
+        list(orders),
+        current=current,
+        stop=stop,
+        quote=QUOTE,
+        trail_percent=trail,
+        sleep=no_wait,
+    )
+    sent = []
+    for name, args, _ in client.mock_calls:
+        if name == "submit_order":
+            request = args[0]
+            kind = "stop" if isinstance(request, TrailingStopOrderRequest) else "trade"
+            sent.append(f"{kind} {request.side.value} {request.qty:g}")
+        elif name == "replace_order_by_id":
+            sent.append(f"resize stop {args[1].qty}")
+        elif name == "cancel_order_by_id":
+            sent.append("cancel stop")
+    return sent
+
+
+def test_opening_gets_its_stop_after_the_fill() -> None:
+    client = new_order_client(
+        trade(OrderStatus.FILLED, "100", "100.10"), stop_order(OrderStatus.NEW, 100)
+    )
+    client.submit_order.side_effect = [
+        trade(OrderStatus.PENDING_NEW),
+        stop_order(OrderStatus.PENDING_NEW, 100),
+    ]
+    client.get_open_position.return_value = position(100)
+
+    sent = trading(client, 0, None, planned("buy", 100, True))
+
+    assert sent == ["trade buy 100", "stop sell 100"]
+    assert client.submit_order.call_args.args[0].trail_percent == 2.5
+
+
+def test_reduction_shrinks_the_stop_first() -> None:
+    # Alpaca holds back the shares a stop covers: 100 under the stop, 40 to sell.
+    client = new_order_client(
+        stop_order(OrderStatus.NEW, 60), trade(OrderStatus.FILLED, "40", "100.00", SELL)
+    )
+    client.replace_order_by_id.return_value = stop_order(OrderStatus.PENDING_NEW, 60)
+    client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
+    client.get_open_position.return_value = position(60)
+    held = STOP.model_copy(update={"qty": 100})
+
+    sent = trading(client, 100, held, planned("sell", 40, False))
+
+    assert sent == ["resize stop 60", "trade sell 40"]  # the stop already fits the 60
+
+
+def test_flip_cancels_the_stop_then_closes_then_opens() -> None:
+    client = new_order_client(
+        order(OrderStatus.CANCELED, OLD),
+        trade(OrderStatus.FILLED, "10", "100.00", SELL),
+        trade(OrderStatus.FILLED, "50", "100.00", SELL),
+        stop_order(OrderStatus.NEW, 50, OrderSide.BUY),
+    )
+    client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
+    client.get_open_position.return_value = position(-50)
+
+    sent = trading(
+        client, 10, STOP, planned("sell", 10, False), planned("sell", 50, True)
+    )
+
+    assert sent == ["cancel stop", "trade sell 10", "trade sell 50", "stop buy 50"]
+    ids = [c.args[0].client_order_id for c in client.submit_order.call_args_list[:2]]
+    assert ids == ["kelly-42-SPY-0", "kelly-42-SPY-1"]
+
+
+def test_failed_close_puts_the_stop_back_and_opens_nothing() -> None:
+    # The flip's close did not fill: the long is still there, so is its old trail.
+    client = new_order_client(
+        order(OrderStatus.CANCELED, OLD),
+        trade(OrderStatus.CANCELED, side=SELL),
+        stop_order(OrderStatus.NEW, 10),
+    )
+    client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
+    client.get_open_position.return_value = position(10)
+
+    sent = trading(
+        client,
+        10,
+        STOP,
+        planned("sell", 10, False),
+        planned("sell", 50, True),
+        trail=4.0,
+    )
+
+    assert sent == ["cancel stop", "trade sell 10", "stop sell 10"]
+    assert client.submit_order.call_args.args[0].trail_percent == STOP.trail_percent
+
+
+def test_full_close_leaves_no_stop() -> None:
+    client = new_order_client(
+        order(OrderStatus.CANCELED, OLD),
+        trade(OrderStatus.FILLED, "10", "100.00", SELL),
+    )
+    client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
+    client.get_open_position.side_effect = http_error(404)
+
+    assert trading(client, 10, STOP, planned("sell", 10, False)) == [
+        "cancel stop",
+        "trade sell 10",
+    ]

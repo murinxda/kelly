@@ -264,7 +264,7 @@ trading.
 - [x] Send one order and record it: IOC limit (market for a close with no usable quote),
       an idempotent `client_order_id`, wait until it ends, a `TradeOrder` with its fill
       for the journal (D-036)
-- [ ] Stops around each symbol's trades: `before_trade`, its orders (a flip's close, then
+- [x] Stops around each symbol's trades: `before_trade`, its orders (a flip's close, then
       its opening), the position read back from Alpaca, `after_trade` (cancel or shrink
       before, D-021; a stop put back at once after a failed close)
 - [ ] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
