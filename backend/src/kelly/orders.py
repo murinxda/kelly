@@ -114,6 +114,8 @@ def send_order(
         limit_price=limit,
         alpaca_id=str(final.id),
         status=final.status.value,
+        # An empty list, not left unset: once saved, an unset list cannot be loaded.
+        fills=[],
     )
     filled = int(float(final.filled_qty or 0))
     if filled:
@@ -254,8 +256,9 @@ def trade_symbol(
     2. Send the orders in turn. One that does not fill in full ends the symbol's trades: a
        flip's opening goes only once its close has filled (D-021).
     3. Read the position back from Alpaca (an IOC order can fill partly) and make the stop
-       match it. A close that failed gets its cancelled stop back at once, also when
-       Alpaca refused it outright with an error, which is raised after.
+       match it. A close that failed gets its cancelled stop back at once, also when it
+       raised (Alpaca refused it outright, the cycle's time limit, Ctrl-C): the error is
+       raised again once the stop is back.
     """
     target = current + sum(o.qty if o.side == "buy" else -o.qty for o in orders)
     cancelled = None
@@ -273,17 +276,18 @@ def trade_symbol(
         )
         orders = []
     trades: list[TradeOrder] = []
-    refused: APIError | None = None
+    failure: BaseException | None = None
     for index, planned in enumerate(orders):
         limit = limit_price(planned.side, quote) if quote is not None else None
         try:
             trade = send_order(
                 client, planned, limit, client_order_id(cycle_id, index, planned), sleep
             )
-        except APIError as error:
-            # Alpaca refused the order outright (insufficient qty, wash trade...): the
-            # stop is put back on what is held before the cycle stops (D-014, D-025).
-            refused = error
+        except BaseException as error:  # noqa: BLE001 (raised again below)
+            # Alpaca refused the order outright (insufficient qty, wash trade...), or the
+            # cycle's time limit fired (a BaseException, D-038): the stop is put back on
+            # what is held before the cycle stops (D-014, D-025).
+            failure = error
             break
         trades.append(trade)
         if sum(f.qty for f in trade.fills) < planned.qty:
@@ -291,8 +295,8 @@ def trade_symbol(
     action = after_trade(get_position(client, symbol), stop, trail_percent, cancelled)
     if action is not None:
         apply_stop(client, symbol, action, stop, sleep)
-    if refused is not None:
-        raise refused
+    if failure is not None:
+        raise failure
     return trades
 
 

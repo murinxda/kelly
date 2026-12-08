@@ -791,8 +791,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     average price. A rejected order is recorded like the others: the position read back
     afterwards says what happened.
   - **An order Alpaca refuses outright** (an HTTP error such as "insufficient qty" or
-    "potential wash trade", its usual way to refuse) **stops the cycle** (D-014), but only
-    after the symbol's stop is made to match the position again: a stop cancelled for a
+    "potential wash trade", its usual way to refuse), or any other error while it is sent
+    (the cycle's time limit, D-038), **stops the cycle** (D-014), but only after the
+    symbol's stop is made to match the position again: a stop cancelled for a
     close goes back on at once. Trades of that symbol already done this cycle are not
     returned for the journal; the broker's positions stay the truth.
   - **A trade that has not ended after 60 seconds stops the cycle** (D-014), like a stop:
@@ -807,3 +808,119 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a random id (a retry could not find the order it sent); sending first
   and reading back only on Alpaca's "id already used" error (depends on the wording of an
   error message); one `Fill` per execution (later, if the fill rate needs it).
+
+## D-037 — One cycle in the journal: saved as running first, decisions before orders
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle`):
+  - The cycle is **saved as `running` before anything else**: its id goes in the order ids
+    (D-036), and a cycle that crashes stays visible in the journal.
+  - **Its decisions are saved before any order is sent**: an order always has the decision
+    behind it in the journal.
+  - The journal holds, per cycle: the **inputs** (signals as Kelly saw them, positions,
+    equity, market open, expired symbols), the **prompt**, **every submission with its
+    verdict** (`llm_output`), and **one `Decision` per symbol**: what the LLM proposed (or
+    the code, for a flat), the size the risk engine approved, its notes with the
+    execution's notes after them (price moved, not easy to borrow), and its deadline
+    (D-027).
+  - **Orders go only while the market is open** and the LLM submitted a book. With nothing
+    to show, the LLM is not called and the cycle records the code's flats.
+  - The cycle's date is New York's, not the machine's.
+- **Why:**
+  - Auditing a decision means seeing what Kelly saw, what it asked, what came back and what
+    the code kept, in one place (D-020).
+  - Saving before sending means a crash during execution leaves a cycle that says what it
+    was trying to do; the orders already sent are at Alpaca under ids that name it.
+- **Alternatives:** save the whole cycle once at the end (a crash mid-execution would lose
+  the decision behind orders already sent); a separate table for execution notes (one more
+  table for one line of text per symbol).
+
+## D-038 — A failed cycle is journaled; 20-minute limit by a system alarm
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle`, `time_limit`):
+  - **Any error ends the cycle as `failed`**, with the error in the journal and in the log,
+    and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
+    before execution sends no order; the next cycle starts afresh from the positions at
+    Alpaca.
+  - **Trades are journaled as they are done:** each symbol's trades go into the cycle as
+    soon as `trade_symbol` returns, so an error on a later symbol keeps the earlier ones.
+    A cycle that fails **after some orders went out** ends as `failed_after_orders`, and
+    its decisions **stand as theses** like a done cycle's: the positions now follow them,
+    at least in part. A thesis for a position that did not change is harmless: theses are
+    read only for positions held, and a deadline is carried only for a real position
+    (D-027).
+  - **Time limit: 20 minutes on the whole cycle**, by a **system alarm** (`SIGALRM`): past
+    it, `CycleTimeout` is raised wherever the code is blocked, and the cycle fails the same
+    way. A normal cycle takes a few minutes; the next one starts an hour later.
+  - `CycleTimeout` is a **`BaseException`**, like `KeyboardInterrupt`: the libraries Kelly
+    calls catch `Exception`, and an HTTP client could take it for a request timeout and
+    retry.
+- **Why:**
+  - The Alpaca SDK sets no timeout on its requests and offers no option for one: only an
+    alarm interrupts a call that hangs there. It covers every call (Alpaca, Mistral, FRED)
+    in about 10 lines.
+- **Constraints:** the alarm works in the **main thread only**, on macOS and Linux. The
+  worker is therefore a plain loop in its own process, next to the API, that runs one cycle
+  after the other in its main thread. Kelly never needs two things at once: each step needs
+  the previous one, and the orders are sequential on purpose (D-021).
+- **A timeout during a trade puts the stop back first:** `trade_symbol` catches any
+  error around its orders, `CycleTimeout` included, makes the stop match the position,
+  then raises it again. After the 15:20 cycle, a stop left cancelled would stay so until
+  10:20 the next day. The alarm fires once: putting the stop back has no time limit, but
+  takes at most three calls.
+- **Known cost:** an order may be sent and not recorded, and if the trade is still pending
+  when the alarm fires, Alpaca may refuse the stop next to it: the cycle then fails on that
+  refusal, and the stop comes back at the next cycle (D-036).
+- **Alternatives:** one process per cycle, killed at the deadline (the strongest, but
+  Timestral reloads every cycle and it is more code); a timeout per client (`timeout_ms`
+  for Mistral, but Alpaca would need a private attribute patched, which an SDK update can
+  break).
+
+## D-039 — Dry run: the whole cycle but the orders, never counted as theses
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle(dry_run=True)`):
+  - A dry run does **everything but send the orders**: data, forecast, the LLM's decision,
+    the risk engine, the journal, and the order planning with its checks (easy to borrow,
+    live price). Each order that passed the checks gets a note on its symbol's decision
+    (`SPY: dry run, buy 100 not sent`); no stop is touched.
+  - The cycle ends as **`dry_run`**, not `done`. Theses and the recent decisions the LLM
+    can read come from `done` cycles only, so a dry run's decisions, which took no
+    position, never become theses or past decisions for the next cycle.
+- **Why:** run Kelly without touching the account, to try a prompt change or show the
+  demo, and see the exact orders it would send.
+- **Cost:** a series of dry runs does not see its own past decisions: each one decides as
+  if it were the first.
+- **Alternatives:** a `dry_run` column on the cycle (a schema change for what the status
+  already says); stopping before the order planning (the notes would not say what would
+  have been sent).
+
+## D-040 — The worker: three cycles a day at fixed New York times
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`worker.py`):
+  - Cycles at **10:20, 12:20 and 15:20 New York time**, on trading days only, from
+    Alpaca's calendar. A time at or past the close is skipped (on an early close at 13:00,
+    only 10:20 and 12:20 run).
+  - A **plain loop in its own process**: it loads Timestral once, sleeps until the next
+    cycle, runs it in its main thread (the time limit's alarm needs it, D-038), and starts
+    again. A worker started late waits for the next cycle; it does not catch up.
+  - If the calendar cannot be read, the worker logs it and retries five minutes later; a
+    cycle journals its own errors.
+  - **Dry run is a command option** (`--dry-run`), not a setting. **`--once`** runs one
+    cycle at once and stops, to test a change without waiting for the schedule; outside
+    market hours that cycle plans no order (the market is closed for the risk engine).
+- **Why:**
+  - 10:20 is the first moment the 9:00 bar is complete in the SIP feed (15 minutes
+    delayed, D-015); 15:20 leaves 40 minutes before the close for the orders; 12:20 sits
+    between them. Three cycles a day is what the stops and theses were sized for (D-021,
+    D-025).
+  - A time past the close would decide nothing (the risk engine holds every position while
+    the market is closed) and still cost an LLM call.
+  - An option keeps the switch where the worker is started (the command line, or Docker's
+    command), without a new setting to document.
+- **Alternatives:** every hour from 10:20 to 15:20 (6 LLM calls a day for a 7-hour
+  forecast horizon that moves little in an hour); a scheduling library such as APScheduler
+  (runs jobs in threads, where the alarm does not work); a `DRY_RUN` environment variable
+  (one more setting for the same switch).

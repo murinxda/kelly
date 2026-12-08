@@ -209,7 +209,7 @@ def test_latest_theses() -> None:
     )
     # Saved after but earlier in time: the date, not the insertion order, decides.
     save_cycle(engine, cycle_at(15, "done", decision("SPY", "long", "SPY older")))
-    # A failed cycle sent no order: its decisions do not replace the theses.
+    # A cycle that failed before any order: its decisions do not replace the theses.
     save_cycle(engine, cycle_at(19, "failed", decision("XLE", "long", "never traded")))
 
     theses = latest_theses(engine)
@@ -229,10 +229,12 @@ def test_recent_cycles() -> None:
     for hour in (15, 16, 17):
         save_cycle(engine, cycle_at(hour, "done", decision("SPY", "flat")))
     save_cycle(engine, cycle_at(18, "failed"))
+    # Its orders went out before it failed: the positions follow its decisions.
+    save_cycle(engine, cycle_at(19, "failed_after_orders", decision("SPY", "flat")))
 
     cycles = recent_cycles(engine, 2)
 
-    assert [c.started_at.hour for c in cycles] == [17, 16]
+    assert [c.started_at.hour for c in cycles] == [19, 17]
     assert cycles[0].decisions[0].symbol == "SPY"  # loaded with the cycle
 
 
