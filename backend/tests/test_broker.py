@@ -2,8 +2,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import PositionSide
-from alpaca.trading.models import Clock, TradeAccount
+from alpaca.trading.enums import AssetBorrowStatus, PositionSide
+from alpaca.trading.models import Asset, Clock, TradeAccount
 from alpaca.trading.models import Position as AlpacaPosition
 from pydantic import ValidationError
 
@@ -11,6 +11,7 @@ from kelly.broker import (
     Account,
     Position,
     get_account,
+    get_borrowable,
     get_positions,
     market_is_open,
 )
@@ -95,3 +96,18 @@ def test_market_is_open_fails_on_unexpected_answer() -> None:
 
     with pytest.raises(AssertionError):
         market_is_open(client)
+
+
+def test_borrowable_needs_shortable_and_easy_to_borrow() -> None:
+    assets = {
+        "SPY": (True, AssetBorrowStatus.EASY_TO_BORROW),
+        "XLE": (True, AssetBorrowStatus.HARD_TO_BORROW),
+        "NVDA": (False, AssetBorrowStatus.EASY_TO_BORROW),
+        "QQQ": (True, None),  # Alpaca sent no borrow status
+    }
+    client = MagicMock(spec=TradingClient)
+    client.get_asset.side_effect = lambda symbol: MagicMock(
+        spec=Asset, shortable=assets[symbol][0], borrow_status=assets[symbol][1]
+    )
+
+    assert get_borrowable(client, tuple(assets)) == {"SPY"}

@@ -54,6 +54,26 @@ cd backend
 uv run python -m kelly.llm
 ```
 
+Run Kelly on its own: the worker runs a cycle at 10:20, 12:20 and 15:20 New York time on
+each trading day (forecast, decision, orders on the paper account, journal). It logs each
+step, a summary of each cycle (decisions, approved sizes, notes, orders) and when the next
+one is due. It runs until stopped (Ctrl-C). With `--dry-run` it does everything
+but send orders:
+
+```bash
+cd backend
+uv run python -m kelly.worker --dry-run
+```
+
+To test a change, run one cycle now and stop with `--once`. Outside market hours (9:30 to
+16:00 New York) the cycle sees the market closed: it decides and journals, but plans no
+order. Without `--dry-run`, `--once` sends real orders on the paper account:
+
+```bash
+cd backend
+uv run python -m kelly.worker --once --dry-run
+```
+
 Run the backend in Docker (the image does not hold the Timestral weights: the `kelly-hf`
 volume keeps them after the first download, see `decisions.md`, D-029):
 

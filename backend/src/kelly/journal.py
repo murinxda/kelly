@@ -54,7 +54,7 @@ class Cycle(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     started_at: datetime = Field(sa_type=UTCDateTime)
     finished_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
-    status: str  # running, done or failed
+    status: str  # running, done, dry_run, failed or failed_after_orders
     error: str | None = None
     # Forecasts, signals and portfolio as Kelly saw them.
     inputs: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
@@ -88,7 +88,8 @@ class TradeOrder(SQLModel, table=True):
     symbol: str
     side: str  # buy or sell
     qty: int  # whole shares
-    limit_price: Decimal = Field(max_digits=12, decimal_places=4)
+    # None for a market order: a close sent with no usable quote (D-034).
+    limit_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
     fills: list["Fill"] = Relationship()
@@ -156,7 +157,8 @@ def latest_theses(engine: Engine) -> dict[str, Decision]:
 
     One cycle is enough: every completed cycle has a decision for every symbol (Targets), so
     keeping a position means asking for it again, with its thesis, and flat closes it. A
-    failed cycle sent no order and does not count.
+    cycle that failed before any order went out does not count; one that failed after
+    some did counts, since the positions now follow its decisions, at least in part.
     """
     cycles = recent_cycles(engine, 1)
     if not cycles:
@@ -165,11 +167,12 @@ def latest_theses(engine: Engine) -> dict[str, Decision]:
 
 
 def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
-    """The last `count` completed cycles, newest first, with their decisions."""
+    """The last `count` cycles whose decisions acted (done, or failed after orders went
+    out), newest first, with their decisions."""
     with Session(engine) as session:
         cycles = session.exec(
             select(Cycle)
-            .where(Cycle.status == "done")
+            .where(col(Cycle.status).in_(["done", "failed_after_orders"]))
             .order_by(col(Cycle.started_at).desc())
             .limit(count)
             .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]

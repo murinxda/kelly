@@ -365,9 +365,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     position, a sell IOC to reduce it is rejected ("insufficient qty available"). Execution
     (step 7) must cancel or resize the stop *before* changing the position, then place it
     again for the new quantity.
-  - To check on paper in step 7: whether Alpaca refuses an order on the opposite side of an
-    open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
-    shorter, but a forgotten stop would vanish).
+  - **Checked on the test paper account (2026-12-08, `paper_checks.py`):**
+    - A buy that adds to a long is **accepted** while its sell trailing stop rests: the
+      stop is not cancelled before an add.
+    - An order is **rejected while a market order on the opposite side is still open**
+      ("cannot open a long buy while a short sell order is open", "potential wash trade
+      detected": a stop sent before its entry order had filled). A resting stop on the
+      opposite side does not block (above). So a stop is placed only once its trade has
+      filled or been cancelled.
+    - **A flip in one order is rejected** (selling 4 on a long of 2: "insufficient qty
+      available"). A flip is a close, then, once it has filled, an open.
+    - On paper, market fills took 10 to 60 seconds after the open, and cancels and
+      replaces are not instant; Alpaca's list of open orders lags about a second. Execution
+      waits for each order's final state before the next.
+  - GTC orders expire after 90 days (Kelly's horizon is shorter, but a forgotten stop would
+    vanish).
   - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
     the next open, beyond the stop. The per-position cap bounds that loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
@@ -540,9 +552,11 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     costs at most 5% of its value, and a profit, once made, is mostly kept.
   - A native trailing stop moves continuously, between cycles too; one moved by code would
     move only about 3 times a day.
-- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short
-  position, and a buy that adds to a long while its sell stop rests (it may call it a
-  "potential wash trade", D-021; if so, the stop is cancelled before an add too).
+- **Checked on the test paper account (2026-12-08):** Alpaca accepts a GTC trailing stop
+  on a short (it tracked the lowest price and kept the stop 3% above it). Shrinking a
+  resting stop with a replace (3 shares to 2), then selling the freed share, works: the
+  "shrink before a reduction" rule of `stops.py` holds. A replace gives the stop a new
+  order id, which execution must keep. An add under a resting stop is accepted (D-021).
 - **Risks:**
   - A gap at the open can still go past any stop (D-021); the per-position cap bounds that
     loss.
@@ -643,3 +657,299 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Later (after step 8):** Docker Compose with the API, the worker and Postgres, using this
   same image.
 
+## D-030 — Two paper accounts: one for tests, one for the demo
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice:** two Alpaca paper accounts. The **test** account (the one used so far) takes
+  the checks that place real orders (`paper_checks.py`) and the runs from a laptop. The
+  **production** account belongs to the deployed Kelly only, for the demo.
+  - Same variable names in both environments (`ALPACA_API_KEY`, `ALPACA_SECRET_KEY`), each
+    with its own `.env`: the code does not know which account it runs on.
+- **Why:**
+  - The demo's track record must come from Kelly's decisions alone. A test order, a stop
+    left behind or a manual check on the same account would show up in its positions and
+    its performance.
+  - Kelly treats any position it did not open (outside the universe) as fixed weight: test
+    positions on the demo account would shrink its room.
+- **Alternatives:** one account, with test orders cleaned up by hand (the demo's history
+  would still show them).
+
+## D-031 — From the verdict to orders: whole shares, reductions first, flips in two
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`execution.py`, `plan_orders`):
+  - **Whole shares, rounded toward zero:** approved weight × equity ÷ price, truncated. A
+    position is never bigger than the risk engine approved.
+  - **Reductions and closes go first,** openings and adds after. A **flip is two orders**,
+    a close then an open, and the open waits for the close to fill: Alpaca refuses one
+    order that crosses zero, and an order next to an opposite open market order (D-021).
+  - **No short opened or grown on a symbol that is not easy to borrow.** A short already
+    held may still shrink or close; a long asked to flip into such a short only closes.
+  - **The minimum trade (D-026) again, in shares:** a change worth less than 0.02 of equity
+    is skipped unless it closes the position. The risk engine checks it on weights; here
+    it also absorbs share rounding and the price moving since the position was valued, so
+    a held position does not get a one-share order every cycle.
+- **Why:** the verdict is in weights; Alpaca takes whole shares (shorts, GTC stops and IOC
+  orders refuse fractions). Rounding down keeps every limit true after rounding.
+- **Alternatives:** rounding to the nearest share (can break a limit by one share);
+  fractional shares (refused for what Kelly needs).
+
+## D-032 — Live price check: an opening waits if the price moved a quarter of its range
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** the agent decides on the last hourly close, about 20 minutes old when the
+  cycle starts at :20 (SIP bars are 15 minutes delayed on the free plan), plus a minute or
+  two for the forecast and the LLM; orders go out at the live IEX quote. If the price has
+  moved a lot in between, the forecast, the stop and the size were judged for a different
+  trade. The next step decides on the live price instead, which shrinks this gap to the
+  LLM's minute or two: the check stays as a safety net.
+- **Choice** (`execution.py`, `check_prices`):
+  - An **opening or add is skipped** when the live mid price has moved, either way, by
+    more than **a quarter of the symbol's 80% forecast range** (`MAX_MOVE = 0.25` of
+    `range_width`) since the decision. It waits for the next cycle, which decides afresh.
+  - **Reductions and closes always go,** whatever the price: they lower the risk.
+  - An opening with **no usable quote** (IEX shows a bid or ask of 0) is skipped too.
+- **Why:**
+  - A threshold in units of the symbol's own noise, like the stops (D-025): a 1% move is
+    noise for NVDA and a real move for XLV.
+  - A quarter of the 80% range is a move the forecast gives roughly even odds over a whole
+    horizon of 7 hours, happening in 20 minutes: large enough to matter, small enough that
+    ordinary drift passes.
+  - Either way: a move in the trade's favour leaves less of the expected gain; against it,
+    the entry is closer to the stop.
+- **Alternatives:** a fixed percentage (wrong for symbols with different noise); no check
+  (trades on a stale price); recomputing the stop and size at the live price (more code,
+  and the agent never judged that trade).
+- **To revisit:** step 12 can count how often openings are skipped and tune the share.
+
+## D-033 — Decide on the live price, not the last close
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** a cycle runs at about :20, because SIP bars are 15 minutes delayed on the
+  free plan: the last hourly close is then about 20 minutes old. Measuring the signals from
+  it asks "will the price end above where it was 20 minutes ago?", and orders went out at
+  a price the agent never saw (D-032).
+- **Choice:**
+  - The forecast still reads the closed SIP bars only: the distribution of the price 7
+    session hours ahead.
+  - The **signals are measured from the live price,** the mid of the real-time IEX quote:
+    p_up is the chance the price ends above where it is now, median_return the move from
+    now. The signals table keeps the last close next to the live price, for the journal.
+  - When IEX shows no bid or no ask, the last close stands in, with a warning; execution
+    skips any opening on that symbol anyway (D-032).
+  - The prompt, the initial stop and the sizes switch to the live price in the next step.
+- **Why:**
+  - The decision is about the trade Kelly can make now. With the live price, the gap to
+    the order is the LLM's minute or two, and the price check of D-032 becomes a safety
+    net.
+- **Alternatives:**
+  - Run 1-2 minutes after each close: the SIP bar is not out until 15 minutes later.
+  - Build the last bar from IEX: a single exchange, about 2-3% of the volume, so the bar
+    the forecast reads last would be of a different nature from the 900 before it.
+  - Real-time SIP ($99/month): not needed for an hourly horizon.
+
+## D-034 — IOC limit price: half the spread past the quote, at least 0.05%
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`execution.py`, `limit_price`):
+  - A buy's limit is the ask plus a buffer, a sell's the bid minus it. The **buffer is half
+    the bid-ask spread, with a floor of 0.05% of the price** (`MIN_BUFFER`).
+  - Rounded to the cent, away from the quote (up for a buy, down for a sell), in Decimal:
+    quotes are exact cents, and float sums can land a cent off.
+  - **No usable quote** (IEX shows no bid or no ask): only a close gets there, since an
+    opening is skipped (D-032); it goes as a market order, because it lowers the risk.
+- **Why:**
+  - The limit is a cap, not the price paid: Alpaca fills at the best price across
+    exchanges (NBBO). The buffer only covers a quote that moved in the second between
+    reading it and sending the order; what cannot fill at once is cancelled (D-016).
+  - Half the spread scales with each symbol's liquidity. The floor covers the one-cent
+    spreads of the most liquid symbols, where half a cent would leave no room.
+- **Alternatives:** a fixed buffer in cents (too wide on cheap symbols, too tight on
+  expensive ones); market orders (no cap on a fast move); a limit at the quote itself
+  (misses any fill once the quote moves a cent).
+
+
+## D-035 — Stop orders: wait until Alpaca confirms, fail on anything unexpected
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`orders.py`):
+  - Every placement, resize or cancel of a trailing stop **returns only once Alpaca reports
+    the final state**: resting (`new`, or `accepted` off hours) for a placement or resize,
+    gone (`canceled`, `filled` or `expired`) for a cancel. The order is read once a second.
+  - **Past 60 seconds the cycle stops** with an error, and a **rejected stop** stops it too:
+    a position whose protection is in an unknown state must not be built on (D-014).
+  - A resize is a replace, which **gives a new order id**: the stop managed next is the new
+    one.
+  - A cancel refused because the stop **just triggered** is fine: the stop is gone either
+    way.
+  - **Two trailing stops on one symbol** stop the cycle: Kelly lost track of one, and
+    should not guess which one protects the position.
+  - **The position is read again once the stop is freed, before the trades:** if it is no
+    longer the one the decision saw, a stop triggered meanwhile (during the LLM's minute
+    or two, or the cancel itself), and the planned close would open a short. The symbol's
+    trades are skipped and the stop made to match what is held; the next cycle decides
+    afresh.
+- **Why:**
+  - On paper, cancels and replaces are not instant, and an order sent while another on the
+    same symbol is still pending is refused (D-021, D-025). Fills and cancels took up to a
+    minute at the open.
+- **Alternatives:** send and move on (the next order on the symbol would be refused); a
+  shorter timeout (paper fills at the open took up to a minute); keep the stops in the
+  journal only (Alpaca's view is the one that protects the position).
+
+## D-036 — Sending a trade: Kelly's own order id, wait until it ends, one fill per order
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`orders.py`, `send_order`):
+  - Every trade carries a **`client_order_id` built from the cycle, the symbol, the
+    order's place among the symbol's orders, its side and its quantity**
+    (`kelly-42-SPY-1-buy-10`). Before sending, Kelly asks Alpaca for an order under that
+    id: if there is one, a cycle retried after a crash already sent it, and it is read
+    back instead of sent again. Only "not found" (404) leads to sending; any other error
+    stops the cycle (D-014).
+  - **The side and quantity are in the id** because a retry plans again from the position
+    then: once a flip's close has filled, its opening is the symbol's first order, at the
+    close's old place. With the place alone, Kelly would read the close back, record its
+    fill as the opening's and never send the opening. An order read back that is not the
+    planned symbol, side and quantity stops the cycle.
+  - IOC limit order at the price of D-034; an **IOC market order** for a close with no
+    usable quote.
+  - Kelly **waits until the order ends** (filled, cancelled, expired or rejected), as for
+    the stops (D-035): the stop placed after a trade needs the position it left.
+  - The journal gets a `TradeOrder` with **one `Fill`**, from Alpaca's filled quantity and
+    average price. A rejected order is recorded like the others: the position read back
+    afterwards says what happened.
+  - **An order Alpaca refuses outright** (an HTTP error such as "insufficient qty" or
+    "potential wash trade", its usual way to refuse), or any other error while it is sent
+    (the cycle's time limit, D-038), **stops the cycle** (D-014), but only after the
+    symbol's stop is made to match the position again: a stop cancelled for a
+    close goes back on at once. Trades of that symbol already done this cycle are not
+    returned for the journal; the broker's positions stay the truth.
+  - **A trade that has not ended after 60 seconds stops the cycle** (D-014), like a stop:
+    Kelly does not cancel it and carry on. Known cost: the order may still fill unrecorded,
+    and a stop cancelled or shrunk before it stays so until the next cycle.
+- **Why:**
+  - An id Kelly chooses, the same on a retry, is what makes sending idempotent: Alpaca
+    refuses a second order with the same id, and Kelly can find the first.
+  - An IOC order rarely fills in several parts; each execution separately would cost
+    another call per order (Alpaca's account activities) for a detail the dashboard does
+    not need.
+- **Alternatives:** a random id (a retry could not find the order it sent); sending first
+  and reading back only on Alpaca's "id already used" error (depends on the wording of an
+  error message); one `Fill` per execution (later, if the fill rate needs it).
+
+## D-037 — One cycle in the journal: saved as running first, decisions before orders
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle`):
+  - The cycle is **saved as `running` before anything else**: its id goes in the order ids
+    (D-036), and a cycle that crashes stays visible in the journal.
+  - **Its decisions are saved before any order is sent**: an order always has the decision
+    behind it in the journal.
+  - The journal holds, per cycle: the **inputs** (signals as Kelly saw them, positions,
+    equity, market open, expired symbols), the **prompt**, **every submission with its
+    verdict** (`llm_output`), and **one `Decision` per symbol**: what the LLM proposed (or
+    the code, for a flat), the size the risk engine approved, its notes with the
+    execution's notes after them (price moved, not easy to borrow), and its deadline
+    (D-027).
+  - **Orders go only while the market is open** and the LLM submitted a book. With nothing
+    to show, the LLM is not called and the cycle records the code's flats.
+  - The cycle's date is New York's, not the machine's.
+- **Why:**
+  - Auditing a decision means seeing what Kelly saw, what it asked, what came back and what
+    the code kept, in one place (D-020).
+  - Saving before sending means a crash during execution leaves a cycle that says what it
+    was trying to do; the orders already sent are at Alpaca under ids that name it.
+- **Alternatives:** save the whole cycle once at the end (a crash mid-execution would lose
+  the decision behind orders already sent); a separate table for execution notes (one more
+  table for one line of text per symbol).
+
+## D-038 — A failed cycle is journaled; 20-minute limit by a system alarm
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle`, `time_limit`):
+  - **Any error ends the cycle as `failed`**, with the error in the journal and in the log,
+    and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
+    before execution sends no order; the next cycle starts afresh from the positions at
+    Alpaca.
+  - **Trades are journaled as they are done:** each symbol's trades go into the cycle as
+    soon as `trade_symbol` returns, so an error on a later symbol keeps the earlier ones.
+    A cycle that fails **after some orders went out** ends as `failed_after_orders`, and
+    its decisions **stand as theses** like a done cycle's: the positions now follow them,
+    at least in part. A thesis for a position that did not change is harmless: theses are
+    read only for positions held, and a deadline is carried only for a real position
+    (D-027).
+  - **Time limit: 20 minutes on the whole cycle**, by a **system alarm** (`SIGALRM`): past
+    it, `CycleTimeout` is raised wherever the code is blocked, and the cycle fails the same
+    way. A normal cycle takes a few minutes; the next one starts an hour later.
+  - `CycleTimeout` is a **`BaseException`**, like `KeyboardInterrupt`: the libraries Kelly
+    calls catch `Exception`, and an HTTP client could take it for a request timeout and
+    retry.
+- **Why:**
+  - The Alpaca SDK sets no timeout on its requests and offers no option for one: only an
+    alarm interrupts a call that hangs there. It covers every call (Alpaca, Mistral, FRED)
+    in about 10 lines.
+- **Constraints:** the alarm works in the **main thread only**, on macOS and Linux. The
+  worker is therefore a plain loop in its own process, next to the API, that runs one cycle
+  after the other in its main thread. Kelly never needs two things at once: each step needs
+  the previous one, and the orders are sequential on purpose (D-021).
+- **A timeout during a trade puts the stop back first:** `trade_symbol` catches any
+  error around its orders, `CycleTimeout` included, makes the stop match the position,
+  then raises it again. After the 15:20 cycle, a stop left cancelled would stay so until
+  10:20 the next day. The alarm fires once: putting the stop back has no time limit, but
+  takes at most three calls.
+- **Known cost:** an order may be sent and not recorded, and if the trade is still pending
+  when the alarm fires, Alpaca may refuse the stop next to it: the cycle then fails on that
+  refusal, and the stop comes back at the next cycle (D-036).
+- **Alternatives:** one process per cycle, killed at the deadline (the strongest, but
+  Timestral reloads every cycle and it is more code); a timeout per client (`timeout_ms`
+  for Mistral, but Alpaca would need a private attribute patched, which an SDK update can
+  break).
+
+## D-039 — Dry run: the whole cycle but the orders, never counted as theses
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle(dry_run=True)`):
+  - A dry run does **everything but send the orders**: data, forecast, the LLM's decision,
+    the risk engine, the journal, and the order planning with its checks (easy to borrow,
+    live price). Each order that passed the checks gets a note on its symbol's decision
+    (`SPY: dry run, buy 100 not sent`); no stop is touched.
+  - The cycle ends as **`dry_run`**, not `done`. Theses and the recent decisions the LLM
+    can read come from `done` cycles only, so a dry run's decisions, which took no
+    position, never become theses or past decisions for the next cycle.
+- **Why:** run Kelly without touching the account, to try a prompt change or show the
+  demo, and see the exact orders it would send.
+- **Cost:** a series of dry runs does not see its own past decisions: each one decides as
+  if it were the first.
+- **Alternatives:** a `dry_run` column on the cycle (a schema change for what the status
+  already says); stopping before the order planning (the notes would not say what would
+  have been sent).
+
+## D-040 — The worker: three cycles a day at fixed New York times
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`worker.py`):
+  - Cycles at **10:20, 12:20 and 15:20 New York time**, on trading days only, from
+    Alpaca's calendar. A time at or past the close is skipped (on an early close at 13:00,
+    only 10:20 and 12:20 run).
+  - A **plain loop in its own process**: it loads Timestral once, sleeps until the next
+    cycle, runs it in its main thread (the time limit's alarm needs it, D-038), and starts
+    again. A worker started late waits for the next cycle; it does not catch up.
+  - If the calendar cannot be read, the worker logs it and retries five minutes later; a
+    cycle journals its own errors.
+  - **Dry run is a command option** (`--dry-run`), not a setting. **`--once`** runs one
+    cycle at once and stops, to test a change without waiting for the schedule; outside
+    market hours that cycle plans no order (the market is closed for the risk engine).
+- **Why:**
+  - 10:20 is the first moment the 9:00 bar is complete in the SIP feed (15 minutes
+    delayed, D-015); 15:20 leaves 40 minutes before the close for the orders; 12:20 sits
+    between them. Three cycles a day is what the stops and theses were sized for (D-021,
+    D-025).
+  - A time past the close would decide nothing (the risk engine holds every position while
+    the market is closed) and still cost an LLM call.
+  - An option keeps the switch where the worker is started (the command line, or Docker's
+    command), without a new setting to document.
+- **Alternatives:** every hour from 10:20 to 15:20 (6 LLM calls a day for a 7-hour
+  forecast horizon that moves little in an hour); a scheduling library such as APScheduler
+  (runs jobs in threads, where the alarm does not work); a `DRY_RUN` environment variable
+  (one more setting for the same switch).
