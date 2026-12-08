@@ -246,9 +246,10 @@ trading.
       trailing stop on a short; a buy that adds to a long while its sell stop rests ("wash
       trade"?); a flip in one order or a close then an open (D-021, D-025). Answers recorded
       in the decisions
-- [ ] From the verdict to orders: approved weight × equity ÷ price in whole shares (shorts
+- [x] From the verdict to orders: approved weight × equity ÷ price in whole shares (shorts
       and stop orders need them), the gap with the current position, a flip split if Alpaca
-      needs it, easy-to-borrow check for shorts
+      needs it, easy-to-borrow check for shorts (`execution.py`, pure; the easy-to-borrow
+      list is read from Alpaca when orders are sent)
 - [ ] Live price check: skip a symbol whose price moved too far since the decision
 - [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Stop orders around each trade, as `stops.py` says: cancel or shrink before (Alpaca

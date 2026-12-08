@@ -645,3 +645,23 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** one account, with test orders cleaned up by hand (the demo's history
   would still show them).
 
+## D-031 — From the verdict to orders: whole shares, reductions first, flips in two
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`execution.py`, `plan_orders`):
+  - **Whole shares, rounded toward zero:** approved weight × equity ÷ price, truncated. A
+    position is never bigger than the risk engine approved.
+  - **Reductions and closes go first,** openings and adds after. A **flip is two orders**,
+    a close then an open, and the open waits for the close to fill: Alpaca refuses one
+    order that crosses zero, and an order next to an opposite open market order (D-021).
+  - **No short opened or grown on a symbol that is not easy to borrow.** A short already
+    held may still shrink or close; a long asked to flip into such a short only closes.
+  - **The minimum trade (D-026) again, in shares:** a change worth less than 0.02 of equity
+    is skipped unless it closes the position. The risk engine checks it on weights; here
+    it also absorbs share rounding and the price moving since the position was valued, so
+    a held position does not get a one-share order every cycle.
+- **Why:** the verdict is in weights; Alpaca takes whole shares (shorts, GTC stops and IOC
+  orders refuse fractions). Rounding down keeps every limit true after rounding.
+- **Alternatives:** rounding to the nearest share (can break a limit by one share);
+  fractional shares (refused for what Kelly needs).
+
