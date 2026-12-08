@@ -49,11 +49,16 @@ def test_forecast_universe(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(pipeline, "forecast_prices", fake_forecast)
 
-    table = pipeline.forecast_universe(MagicMock(), MagicMock(), MagicMock(), today)
+    table, forecasts = pipeline.forecast_universe(
+        MagicMock(), MagicMock(), MagicMock(), today
+    )
 
     assert list(table.index) == ["SPY", "QQQ"]
     assert table.loc["QQQ", "last_close"] == 27.0  # QQQ's own last bar, not SPY's
     assert table.loc["SPY", "median_return"] == 0.0
+    # The full forecast of each symbol is kept, not only its signals.
+    assert list(forecasts) == ["SPY", "QQQ"]
+    assert forecasts["QQQ"][0.5].iloc[-1] == 27.0  # median at the horizon
     closes, horizon, past, known = calls[0]
     assert len(closes) == 14 and horizon == pipeline.HORIZON
     assert past["VIXCLS"].tolist() == [20.0] * 14

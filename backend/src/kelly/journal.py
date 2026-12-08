@@ -12,7 +12,9 @@ from typing import Any
 
 from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, event
 from sqlalchemy.orm import selectinload
-from sqlmodel import Field, Relationship, Session, SQLModel, create_engine
+from sqlmodel import Field, Relationship, Session, SQLModel, col, create_engine, select
+
+from kelly.decision import TargetPosition
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -59,16 +61,12 @@ class Cycle(SQLModel, table=True):
     orders: list["TradeOrder"] = Relationship()
 
 
-class Decision(SQLModel, table=True):
-    """The LLM's proposal for one symbol, and what the risk engine kept of it."""
+class Decision(TargetPosition, table=True):
+    """The LLM's proposal for one symbol (its fields come from TargetPosition), and what
+    the risk engine kept of it."""
 
     id: int | None = Field(default=None, primary_key=True)
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
-    symbol: str
-    direction: str  # long, short or flat
-    size: float  # proposed, fraction of equity
-    confidence: float
-    rationale: str
     approved_size: float | None = None  # after the risk engine
     risk_note: str | None = None  # why the risk engine changed it, if it did
 
@@ -146,3 +144,29 @@ def load_cycle(engine: Engine, cycle_id: int) -> Cycle:
     if cycle is None:
         raise LookupError(f"no cycle {cycle_id} in the journal")
     return cycle
+
+
+def latest_theses(engine: Engine) -> dict[str, Decision]:
+    """Per symbol, the thesis Kelly holds now: its long or short in the last completed cycle.
+
+    One cycle is enough: every completed cycle has a decision for every symbol (Targets), so
+    keeping a position means asking for it again, with its thesis, and flat closes it. A
+    failed cycle sent no order and does not count.
+    """
+    cycles = recent_cycles(engine, 1)
+    if not cycles:
+        return {}
+    return {d.symbol: d for d in cycles[0].decisions if d.direction != "flat"}
+
+
+def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
+    """The last `count` completed cycles, newest first, with their decisions."""
+    with Session(engine) as session:
+        cycles = session.exec(
+            select(Cycle)
+            .where(Cycle.status == "done")
+            .order_by(col(Cycle.started_at).desc())
+            .limit(count)
+            .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
+        ).all()
+    return list(cycles)

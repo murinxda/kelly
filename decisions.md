@@ -417,3 +417,38 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** an order tool for the agent, with limits in the prompt (rejected: the
   limits would depend on the LLM, D-005); a final answer with no feedback (the original plan:
   the agent never learns that a proposal was cut).
+
+## D-023 — No long or short on a near-coin-flip forecast
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Context:** in the first real calls, Kelly opened positions on p_up between 0.47 and 0.53
+  (e.g. a short on XLE at p_up 0.4716, confidence 0.48). The prompt said "only when the
+  forecast gives an edge" with no number, and the model read any tilt as an edge.
+- **Choice:** a threshold: long only if p_up ≥ 0.55, short only if p_up ≤ 0.45
+  (`MIN_EDGE = 0.05` in `llm.py`). In between, flat. Enforced by code, in two places:
+  - **Before the LLM:** the prompt shows only the symbols outside the band, plus those
+    Kelly holds (it must be able to keep or close them: the rule is about opening). The
+    code writes the flat decision of the others, with their p_up in the rationale, so every
+    cycle still has one decision per symbol. With nothing to show, the LLM is not called.
+  - **After the LLM (step 6):** a new long needs p_up ≥ 0.55 and a new short p_up ≤ 0.45.
+    Filtering cannot stop a short on a symbol shown at p_up 0.58.
+  - The prompt still states the rule, so the model knows why some symbols are missing.
+- **Why:**
+  - A 7-hour forecast at p_up 0.52 is noise for practical purposes, while each trade pays
+    the spread and moves the stops. Trading it adds turnover, not information.
+  - A named number is explainable and testable; "when there is an edge" is not.
+  - Checked on the same signals: Kelly went from 7 positions to 1 (the short on NVDA, p_up
+    0.4332). With the filter, the LLM saw only NVDA: 2 tool calls instead of 11, and the
+    call took about half the time.
+  - A rule that limits what Kelly may do belongs in code, not in a prompt the model may
+    ignore (D-005).
+- **Risks:**
+  - Kelly may trade very little in a quiet week, the "did nothing" outcome D-003 wanted to
+    avoid. The threshold is a parameter: step 12 checks whether p_up is calibrated (does
+    0.55 come true about 55% of the time?) and tunes it from that, not from the trade count.
+  - The LLM no longer sees the whole market: a symbol at p_up 0.52 is hidden even if it
+    would have told it something about the others. Accepted for now: each Timestral
+    forecast is per symbol, and the LLM gets no cross-market signal from a near-50% p_up.
+    To revisit if news (step 13) gives the LLM something the forecast does not have.
+- **Alternatives:** no threshold (the first calls: many trades on noise); a threshold on
+  median_return instead (redundant with p_up, and in price units that differ per symbol).
