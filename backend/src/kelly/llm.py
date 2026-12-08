@@ -31,6 +31,7 @@ from kelly.decision import TargetPosition, Targets
 from kelly.journal import Decision, latest_theses, recent_cycles
 from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
+from kelly.risk import MAX_GROSS, MAX_NET, MAX_POSITION
 
 log = logging.getLogger(__name__)
 
@@ -77,8 +78,9 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
 - In the rationale, cite the numbers you used, exactly as given.
 - To keep a position, ask for it again: restate its thesis and say what changed since.
-- A risk engine enforces these limits after you: at most 0.15 per symbol, gross exposure
-  (sum of sizes) at most 1.0, net exposure (longs minus shorts) between -0.5 and 0.5.
+- A risk engine enforces these limits after you: at most {MAX_POSITION} per symbol, gross
+  exposure (sum of sizes) at most {MAX_GROSS}, net exposure (longs minus shorts) between
+  -{MAX_NET} and {MAX_NET}.
   Propose sizes you would accept as final, within these limits.
 """
 

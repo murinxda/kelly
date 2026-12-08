@@ -90,8 +90,9 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
 
 ### Execution
 
-- Alpaca paper account (margin, $100k, shorting enabled; above the $25k pattern-day-trader
-  threshold).
+- Alpaca paper account (margin, $100k, shorting enabled). The pattern-day-trader rule ended
+  on 2026-06-04; FINRA's intraday margin rule that replaced it does not bind a book with no
+  leverage (D-024).
 - Orders computed from the gap between current and target positions, with an idempotent
   `client_order_id` so a retried cycle never doubles an order.
 - IOC limit orders capped by the live IEX quote: buy at ask + buffer, sell at bid − buffer.
@@ -212,7 +213,7 @@ trading.
       has it all
 
 ### 6. `risk-engine` — the code decides
-- [ ] Limits per position, gross exposure and net exposure
+- [x] Limits per position, gross exposure and net exposure
 - [ ] Market hours, turnover cap, kill switch
 - [ ] Stops: a GTC stop order at Alpaca for every position, at the invalidation level
       (bounded by the risk limits), moved or cancelled when the position changes

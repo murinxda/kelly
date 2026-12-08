@@ -452,3 +452,38 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     To revisit if news (step 13) gives the LLM something the forecast does not have.
 - **Alternatives:** no threshold (the first calls: many trades on noise); a threshold on
   median_return instead (redundant with p_up, and in price units that differ per symbol).
+
+## D-024 — How the risk engine trims a book; FINRA's intraday margin rule
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:** `risk.py` applies the limits of D-003 in a fixed order, and writes a note for
+  every change (read by the agent in step 6.7, D-022):
+  1. **Per position:** a size above 0.15 is cut to 0.15.
+  2. **Gross exposure** above 1.0: every position shrinks in the same proportion.
+  3. **Net exposure** outside ±0.5: only the side in excess shrinks (the longs if net is too
+     long), in the same proportion.
+  - Positions Kelly does not manage (outside the universe) count in both exposures as fixed
+    weights. If they alone break a limit, Kelly's side goes to 0, never past it.
+  - A float tolerance (1e-9) keeps a book exactly at a limit from being trimmed by a rounding
+    error.
+- **Why:**
+  - Proportional cuts keep the agent's relative convictions: if it wanted NVDA twice the
+    size of XLE, it still is. Picking which position to cut is the agent's job, through the
+    verdict of `submit_targets` (D-022): the code only knows numbers.
+  - For net exposure, shrinking only the side in excess fixes it without touching the hedge.
+    Shrinking both sides would lower gross exposure for nothing.
+  - Plain functions with no I/O: every rule is unit-tested and the same input gives the same
+    verdict, so any cycle can be replayed.
+- **FINRA check (asked before this step):** the pattern-day-trader rule ($25,000 minimum, day
+  trades counted) was replaced on 2026-06-04 by intraday margin standards under FINRA Rule
+  4210 (Regulatory Notice 26-10); Alpaca applies them in production. A call now comes from an
+  intraday margin deficit created by a customer action (a purchase, a short sale, a
+  withdrawal), not from price moves, and Alpaca's pre-trade checks reject an order that would
+  create one. A cash-collateralised book at most 100% gross stays far inside Reg T (50%
+  initial requirement), so the rule should never bind Kelly. Two things stay open: Alpaca
+  does not publish its house maintenance rate for shorts, and its pages do not say whether
+  paper accounts apply the rule. A rejected order is handled like any other (D-014, step 7).
+  Sources: FINRA Regulatory Notice 26-10; Alpaca, "The Intraday Margin Rule" and "FINRA Retires
+  the PDT Rule" (docs.alpaca.markets, alpaca.markets/blog).
+- **Alternatives:** cut only the largest positions (changes the agent's convictions more);
+  refuse the whole book when a limit breaks (one wrong size would cost a whole cycle).
