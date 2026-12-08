@@ -58,7 +58,8 @@ for the price {HORIZON} session hours ahead:
 
 Decide a target position for every symbol shown: long, short or flat, with a size as a
 fraction of equity. Closing a position is a flat target. The symbols come in two sections:
-- Your positions: each with the thesis, invalidation level, target and horizon you gave.
+- Your positions: each with the thesis, invalidation level and target you gave, and its
+  deadline.
   Keep, reduce or close each one, judged on its thesis.
 - New opportunities: symbols with an edge that you do not hold. Open only what the
   forecast supports.
@@ -68,11 +69,15 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
   others are set flat for you. Size by conviction and by uncertainty: smaller when the
   range is wide.
 - This band is about opening, not closing: a position you hold may be kept at the same or
-  a smaller size while p_up is in the band, if its thesis still holds and its invalidation
-  level has not been reached. Close it when the thesis no longer holds, not because p_up
-  moved into the band.
+  a smaller size while p_up is in the band, until its deadline, if its thesis still holds
+  and its invalidation level has not been reached. Close it when the thesis no longer
+  holds, not because p_up moved into the band.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
+- A position's deadline is set when you open it, from its horizon: keeping it does not
+  move it. Past the deadline, the code keeps the position only if p_up is outside the band
+  on its side, and closes it otherwise; if kept, it gets a new deadline from the horizon
+  you give.
 - In the rationale, cite the numbers you used, exactly as given.
 - To keep a position, ask for it again: restate its thesis and say what changed since.
 - A risk engine enforces these limits after you: at most {MAX_POSITION} per symbol, gross
@@ -127,11 +132,16 @@ def positions_text(
         else:
             line += (
                 f" Thesis ({thesis.direction}): {thesis.thesis} Invalidation"
-                f" {thesis.invalidation}, target {thesis.target}, horizon"
-                f" {thesis.horizon_hours} h."
+                f" {thesis.invalidation}, target {thesis.target}, {deadline_text(thesis)}"
             )
         lines.append(line)
     return "\n".join(lines) or "none"
+
+
+def deadline_text(thesis: Decision) -> str:
+    if thesis.expires_at is None:
+        return "no deadline: it must re-qualify now."
+    return f"deadline {thesis.expires_at.isoformat(timespec='minutes')}."
 
 
 @dataclass

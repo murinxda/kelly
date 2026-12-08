@@ -6,15 +6,18 @@ Prices are exact decimals with 4 places (fills can be sub-penny); quantities are
 shares (D-021).
 """
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import pandas as pd
 from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, event
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, Session, SQLModel, col, create_engine, select
 
 from kelly.decision import TargetPosition
+from kelly.risk import deadline
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -69,6 +72,8 @@ class Decision(TargetPosition, table=True):
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     approved_size: float | None = None  # after the risk engine
     risk_note: str | None = None  # why the risk engine changed it, if it did
+    # When the position's horizon passes: set at its opening, kept while it is (D-027).
+    expires_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
 
 
 class TradeOrder(SQLModel, table=True):
@@ -170,3 +175,42 @@ def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
             .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
         ).all()
     return list(cycles)
+
+
+def expired_symbols(theses: Mapping[str, Decision], now: datetime) -> set[str]:
+    """The symbols whose thesis is past its deadline: to stay, they must re-qualify (D-027).
+    A thesis with no deadline counts as expired, rather than as never expiring."""
+    return {
+        symbol
+        for symbol, thesis in theses.items()
+        if thesis.expires_at is None or now >= thesis.expires_at
+    }
+
+
+def set_deadline(
+    decision: Decision,
+    held: Decision | None,
+    expired: bool,
+    started_at: datetime,
+    session_starts: pd.DatetimeIndex,
+) -> None:
+    """Give a decision its deadline (D-027).
+
+    `held` is the thesis of the position Kelly holds now on this symbol, if any. Keeping
+    that position on the same side carries its deadline; an opening, a flip, or a position
+    past its deadline that re-qualified gets a new one, from this cycle and its horizon.
+    """
+    if decision.direction == "flat":
+        decision.expires_at = None
+    elif (
+        held is not None
+        and held.direction == decision.direction
+        and held.expires_at is not None
+        and not expired
+    ):
+        decision.expires_at = held.expires_at
+    else:
+        assert decision.horizon_hours is not None  # a long or short has one (Targets)
+        decision.expires_at = deadline(
+            started_at, decision.horizon_hours, session_starts
+        )

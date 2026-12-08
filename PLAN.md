@@ -230,7 +230,7 @@ trading.
       from the opening), a position must re-qualify as if new: kept only with an edge on
       its side, closed otherwise (a mechanical exit, like the stop, not left to the LLM;
       D-027)
-- [ ] Deadline per position: stored with each decision (set at an opening, a flip or a
+- [x] Deadline per position: stored with each decision (set at an opening, a flip or a
       re-qualification, carried while the position is kept) and shown to the agent in the
       prompt; the expired symbols go to the risk engine
 - [ ] `submit_targets` tool: applies the initial stops to openings (a refused one goes to 0

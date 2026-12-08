@@ -26,6 +26,7 @@ from kelly.llm import (
     SYSTEM_PROMPT,
     ToolContext,
     build_prompt,
+    deadline_text,
     decide,
     decide_book,
     run_tool,
@@ -221,7 +222,8 @@ def test_prompt_has_positions_with_theses_then_new_opportunities(
     ]
     tools = context()
     xle = Decision(
-        **(LONG_SPY | {"symbol": "XLE", "direction": "short", "thesis": "Oil down."})
+        **(LONG_SPY | {"symbol": "XLE", "direction": "short", "thesis": "Oil down."}),
+        expires_at=datetime(2026, 12, 9, 15, tzinfo=UTC),
     )
     save_cycle(
         tools.engine,
@@ -244,6 +246,7 @@ def test_prompt_has_positions_with_theses_then_new_opportunities(
     mine, new = prompt.split("## New opportunities")
     # Each position comes with the thesis from the journal, read by the code.
     assert "XLE: short 50 shares, -0.0450 of equity. Thesis (short): Oil down." in mine
+    assert "deadline 2026-12-09T15:00+00:00." in mine
     assert "AAPL: long 10 shares, +0.0350 of equity. No thesis" in mine
     # SPY's thesis has no position (e.g. the stop was hit): not shown, SPY is judged
     # afresh as a new opportunity.
@@ -278,6 +281,10 @@ def test_prompt_states_the_edge_threshold() -> None:
     prompt = " ".join(SYSTEM_PROMPT.split())  # the prompt wraps its lines
     assert "long only if p_up is at least 0.55" in prompt
     assert "short only if p_up is at most 0.45" in prompt
+
+
+def test_thesis_without_deadline_must_re_qualify() -> None:
+    assert deadline_text(Decision(**LONG_SPY)) == "no deadline: it must re-qualify now."
 
 
 def test_prompt_keeps_held_positions_in_the_band() -> None:

@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
+import pandas as pd
 import pytest
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError, StatementError
@@ -13,11 +14,13 @@ from kelly.journal import (
     Fill,
     TradeOrder,
     UTCDateTime,
+    expired_symbols,
     latest_theses,
     load_cycle,
     make_engine,
     recent_cycles,
     save_cycle,
+    set_deadline,
 )
 
 
@@ -231,3 +234,76 @@ def test_recent_cycles() -> None:
 
     assert [c.started_at.hour for c in cycles] == [17, 16]
     assert cycles[0].decisions[0].symbol == "SPY"  # loaded with the cycle
+
+
+# Session hours every hour, Tuesday 14:00 to Wednesday 21:00 UTC: enough for any horizon
+# here (the calendar itself is tested in test_risk).
+SESSIONS = pd.date_range("2026-12-08 14:00", periods=32, freq="h", tz="UTC")
+NOW = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
+LATER = datetime(2026, 12, 9, 12, tzinfo=UTC)
+
+
+def held(direction: Literal["long", "short"]) -> Decision:
+    thesis = decision("SPY", direction, "earlier thesis")
+    thesis.expires_at = LATER
+    return thesis
+
+
+def test_an_opening_gets_a_deadline_from_its_horizon() -> None:
+    spy = decision("SPY", "long", "new")
+
+    set_deadline(spy, None, False, NOW, SESSIONS)
+
+    # Horizon 7 h: the 7th session hour after 15:20 starts at 22:00.
+    assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
+
+
+def test_keeping_a_position_carries_its_deadline() -> None:
+    spy = decision("SPY", "long", "restated")
+
+    set_deadline(spy, held("long"), False, NOW, SESSIONS)
+
+    assert spy.expires_at == LATER
+
+
+def test_a_flip_gets_a_new_deadline() -> None:
+    spy = decision("SPY", "short", "flipped")
+
+    set_deadline(spy, held("long"), False, NOW, SESSIONS)
+
+    assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
+
+
+def test_a_position_that_re_qualified_gets_a_new_deadline() -> None:
+    spy = decision("SPY", "long", "still an edge")
+
+    set_deadline(spy, held("long"), True, NOW, SESSIONS)
+
+    assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
+
+
+def test_flat_has_no_deadline() -> None:
+    spy = decision("SPY", "flat")
+
+    set_deadline(spy, held("long"), False, NOW, SESSIONS)
+
+    assert spy.expires_at is None
+
+
+def test_expired_symbols() -> None:
+    on_time, past, missing = held("long"), held("short"), held("long")
+    past.expires_at = NOW
+    missing.expires_at = None
+
+    theses = {"SPY": on_time, "XLE": past, "NVDA": missing}
+
+    # At its deadline exactly a position is expired; with none, it counts as expired.
+    assert expired_symbols(theses, NOW) == {"XLE", "NVDA"}
+
+
+def test_deadline_is_saved_with_the_decision() -> None:
+    engine = make_engine("sqlite://")
+    spy = held("long")
+    cycle_id = save_cycle(engine, cycle_at(15, "done", spy))
+
+    assert load_cycle(engine, cycle_id).decisions[0].expires_at == LATER
