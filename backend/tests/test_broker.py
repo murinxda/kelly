@@ -3,11 +3,17 @@ from unittest.mock import MagicMock
 import pytest
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import PositionSide
+from alpaca.trading.models import Clock, TradeAccount
 from alpaca.trading.models import Position as AlpacaPosition
-from alpaca.trading.models import TradeAccount
 from pydantic import ValidationError
 
-from kelly.broker import Account, Position, get_account, get_positions
+from kelly.broker import (
+    Account,
+    Position,
+    get_account,
+    get_positions,
+    market_is_open,
+)
 
 
 def test_get_account() -> None:
@@ -72,3 +78,20 @@ def test_get_positions_fails_on_unexpected_item() -> None:
 
     with pytest.raises(AssertionError):
         get_positions(client)
+
+
+@pytest.mark.parametrize("is_open", [True, False])
+def test_market_is_open(is_open: bool) -> None:
+    client = MagicMock(spec=TradingClient)
+    client.get_clock.return_value = MagicMock(spec=Clock, is_open=is_open)
+
+    assert market_is_open(client) is is_open
+
+
+def test_market_is_open_fails_on_unexpected_answer() -> None:
+    # Neither open nor closed: the cycle stops rather than guess (D-014).
+    client = MagicMock(spec=TradingClient)
+    client.get_clock.return_value = {"is_open": True}
+
+    with pytest.raises(AssertionError):
+        market_is_open(client)

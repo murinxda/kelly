@@ -83,8 +83,8 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
 | Gross exposure (sum of absolute positions) | ≤ 100% of equity |
 | Net exposure (longs − shorts) | between −50% and +50% of equity |
 | Shorts | easy-to-borrow symbols only, whole shares only |
-| Stop per position | stop order resting at Alpaca (GTC) at the invalidation level, so it works between cycles (D-021) |
-| Kill switch | flatten and pause if the daily drawdown passes a threshold |
+| Stop per position | trailing stop resting at Alpaca (GTC), so it works between cycles and locks in profits (D-021, D-025) |
+| Max loss per position | the initial stop is at most 5% from the entry price, and beyond the forecast's noise; a position whose noise is wider is not opened (D-025) |
 | Market hours | no orders outside regular hours |
 | Turnover | cap per cycle |
 
@@ -214,13 +214,15 @@ trading.
 
 ### 6. `risk-engine` — the code decides
 - [x] Limits per position, gross exposure and net exposure
-- [ ] Market hours, turnover cap, kill switch
-- [ ] Stops: a GTC stop order at Alpaca for every position, at the invalidation level
-      (bounded by the risk limits), moved or cancelled when the position changes
-- [ ] Stop distance check: refuse an invalidation level tighter than a share of the
-      forecast range (the first real call put stops at 0.3% against a 6% range)
-- [ ] Direction check: a new long needs p_up ≥ 0.55, a new short p_up ≤ 0.45 (filtering the
-      prompt cannot stop a short on p_up 0.58, D-023)
+- [x] Market clock from Alpaca: is the market open now
+- [ ] Market hours (no change while closed) and turnover cap per cycle
+- [ ] Initial stop: beyond the forecast's 80% range (noise), at most 5% from the entry price
+      (max loss per position); a position whose noise is wider than that is refused (D-025;
+      the first real call put stops at 0.3% against a 6% range)
+- [ ] Trailing stops: a native `trailing_stop` order (GTC) at Alpaca for every position,
+      trailing by the initial stop distance; moved or cancelled when the position changes
+- [ ] Direction check: opening or adding to a long needs p_up ≥ 0.55, to a short p_up ≤ 0.45,
+      flips included (filtering the prompt cannot stop a short on p_up 0.58, D-023)
 - [ ] Horizon expiry: close a position whose horizon has passed and whose thesis was not
       renewed with a new horizon (a mechanical exit, like the stop, not left to the LLM)
 - [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise

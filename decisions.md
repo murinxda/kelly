@@ -41,8 +41,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and how sure it is; the LLM checks that against news and context, then goes long or short,
     sized by conviction.
   - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
-- **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap,
-  stops and the kill switch) and, in live trading, a borrow fee and the dividends of the
+- **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap
+  and the stops, with a max loss per position, D-025) and, in live trading, a borrow fee and the dividends of the
   shorted stock (Alpaca paper trading simulates neither).
 - **Constraints this brings:** shorts only on easy-to-borrow symbols, in whole shares (Alpaca
   does not short fractional shares).
@@ -60,7 +60,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 - **Date:** 2026-12-07 · **Status:** Proposed
 - **Choice:** every LLM proposal goes through a deterministic risk engine (position limits,
-  exposure, market hours, stops, kill switch) before any order is sent. Every change it makes
+  exposure, market hours, stops, max loss per position) before any order is sent. Every change it makes
   is logged.
 - **Why:** an LLM can make mistakes; limits that protect money must not depend on it. This is
   what a client would expect, and it gives a measurable signal (how often proposals are
@@ -369,8 +369,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
     shorter, but a forgotten stop would vanish).
   - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
-    the next open, beyond the stop. The per-position cap and the kill switch bound that
-    loss.
+    the next open, beyond the stop. The per-position cap bounds that loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
   only job is the entry); stops checked only at each cycle (no protection between cycles).
 
@@ -487,3 +486,39 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   the PDT Rule" (docs.alpaca.markets, alpaca.markets/blog).
 - **Alternatives:** cut only the largest positions (changes the agent's convictions more);
   refuse the whole book when a limit breaks (one wrong size would cost a whole cycle).
+
+## D-025 — Stops per position: outside the noise, a max loss, trailing; no kill switch
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** the plan had an account-level kill switch: flatten everything and pause after
+  a daily drawdown. It closes a winning position because another one lost. Losses belong to
+  each position, and its stop is where they are handled.
+- **Choice:**
+  - **No kill switch** and no reduce-only mode at account level.
+  - **Max loss per position, as a share of the position:** the initial stop is at most 5%
+    from the entry price. A share of equity would make the stop too tight on a big position
+    and too loose on a small one; a share of the position gives every position the same risk
+    per share, whatever its size.
+  - **Initial stop outside the noise:** for a long, below the forecast's 10% quantile at the
+    horizon; for a short, above its 90% quantile. A normal move over the next hours then
+    stays inside the stop. The agent's invalidation level is kept when it falls between that
+    noise level and the max loss; otherwise the code moves it to the nearer bound. When the
+    noise alone is wider than the max loss (NVDA's 21% range on 2026-12-07), the position is
+    not opened: a smaller size would not change the loss per share.
+  - **Trailing stop:** each position's stop is Alpaca's native `trailing_stop` order (GTC,
+    whole shares), trailing by the initial stop distance. It follows the best price since
+    entry and never moves back, so once the price has moved by more than that distance, the
+    stop locks in a profit without closing the trade.
+- **Why:**
+  - A winning trade is not closed by noise (stop outside the forecast range), a losing one
+    costs at most 5% of its value, and a profit, once made, is mostly kept.
+  - A native trailing stop moves continuously, between cycles too; one moved by code would
+    move only about 3 times a day.
+- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short position.
+- **Risks:** a gap at the open can still go past any stop (D-021); the per-position cap
+  bounds that loss. The 80% range is one choice of noise level: step 12 can check how often
+  stops were hit by moves that later reversed.
+- **Alternatives:** the kill switch or a reduce-only mode (rejected: they punish winning
+  positions for a loss elsewhere); a fixed stop at the agent's level (no protection of
+  profits, and the first real calls put stops far inside the noise); a trailing stop moved
+  by code at each cycle (moves too rarely).
