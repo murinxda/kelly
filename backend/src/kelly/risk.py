@@ -12,6 +12,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from kelly.decision import TargetPosition
+from kelly.stops import trail_percent
 
 MAX_POSITION = 0.15  # per symbol, fraction of equity
 MAX_GROSS = 1.0  # sum of absolute positions: no leverage (D-003)
@@ -39,6 +40,10 @@ class Verdict(BaseModel):
     stop_price: float | None = (
         None  # the initial stop, when the verdict opens a position
     )
+    # The stop's distance from the price the risk engine reviewed, in percent (2.5 = 2.5%).
+    # Execution places the trailing stop with this, never recomputed from the fill: a fill
+    # away from the reviewed price would move the stop past the max loss checked here.
+    trail_percent: float | None = None
 
 
 def apply_limits(
@@ -292,6 +297,7 @@ def review_book(
             v.notes.insert(0, stop.note)
         elif v.approved_size > 0 and v.direction == t.direction:
             v.stop_price = stop.price
+            v.trail_percent = trail_percent(entries[t.symbol], stop.price)
             v.notes.append(stop.note)
     return verdicts
 

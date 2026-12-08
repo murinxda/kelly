@@ -454,6 +454,8 @@ def test_an_opening_gets_its_initial_stop() -> None:
 
     assert spy.approved_size == 0.10
     assert spy.stop_price == pytest.approx(95.0)
+    # Measured from the reviewed price (100), so a fill at 101 cannot stretch it past 5%.
+    assert spy.trail_percent == 5.0
     assert spy.notes == ["invalidation 90.00 moved to 95.00: the max loss of 0.05"]
 
 

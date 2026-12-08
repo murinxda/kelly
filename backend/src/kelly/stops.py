@@ -37,8 +37,8 @@ class StopOrder(BaseModel):
 
 
 def trail_percent(entry: float, stop: float) -> float:
-    """The initial stop's distance from the entry price, in percent as Alpaca takes it
-    (2.5 means 2.5%)."""
+    """The initial stop's distance from the entry price the risk engine reviewed, in
+    percent as Alpaca takes it (2.5 means 2.5%)."""
     return round(abs(stop / entry - 1) * 100, 2)
 
 
@@ -64,10 +64,11 @@ def after_trade(
 ) -> StopOrder | None:
     """Make the stop match the position Alpaca reports after the trade.
 
-    `new_trail_percent` comes from the initial stop (`trail_percent`) and is needed only
-    when the position has no stop yet: an existing stop keeps its trail. `cancelled` is
-    the stop `before_trade` cancelled: if the close or flip failed and the position is
-    still there, a new stop goes back on it at once, with the same trail.
+    `new_trail_percent` is the verdict's `trail_percent`, measured from the price the
+    risk engine reviewed, never from the fill. It is needed only when the position has no
+    stop yet: an existing stop keeps its trail. `cancelled` is the stop `before_trade`
+    cancelled: if the close or flip failed and the position is still there, a new stop
+    goes back on it at once, with the same trail.
     """
     if position == 0:
         return StopOrder(action="cancel", order_id=stop.order_id) if stop else None
