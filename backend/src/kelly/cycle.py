@@ -61,6 +61,8 @@ def run_cycle(
     engine: Engine,
     now: datetime,
     sleep: Callable[[float], None] = time.sleep,
+    *,
+    dry_run: bool = False,
 ) -> int:
     """Run one cycle and return its id in the journal (D-037).
 
@@ -68,6 +70,9 @@ def run_cycle(
     crashes stays visible. Any error, or the cycle running past TIME_LIMIT, ends it as
     failed with the error in the journal (D-014, D-038): no order goes out if it happens
     before execution, and the next cycle starts afresh from the positions at Alpaca.
+
+    A dry run does everything but send the orders: it records the orders it would send,
+    and ends as `dry_run`, not `done`, so its decisions never count as theses (D-039).
     """
     # Empty lists, not left unset: once saved, the cycle is out of its session, where an
     # unset list could not be loaded to append to.
@@ -76,9 +81,18 @@ def run_cycle(
     try:
         with time_limit(TIME_LIMIT):
             steps(
-                cycle, cycle_id, trading, data, forecaster, mistral, engine, now, sleep
+                cycle,
+                cycle_id,
+                trading,
+                data,
+                forecaster,
+                mistral,
+                engine,
+                now,
+                sleep,
+                dry_run=dry_run,
             )
-        cycle.status = "done"
+        cycle.status = "dry_run" if dry_run else "done"
     except (Exception, CycleTimeout) as error:
         log.exception("cycle %s failed", cycle_id)
         cycle.status = "failed"
@@ -98,6 +112,8 @@ def steps(
     engine: Engine,
     now: datetime,
     sleep: Callable[[float], None],
+    *,
+    dry_run: bool,
 ) -> None:
     """The cycle's steps, recorded in `cycle` as they go. Its decisions are saved before
     any order is sent, so an order always has the decision behind it in the journal.
@@ -152,7 +168,15 @@ def steps(
 
     if market_open and verdicts:
         trades, notes = execute(
-            trading, data, cycle_id, verdicts, signals, positions, equity, sleep
+            trading,
+            data,
+            cycle_id,
+            verdicts,
+            signals,
+            positions,
+            equity,
+            sleep,
+            dry_run=dry_run,
         )
         cycle.orders = trades
         # Each note starts with its symbol ("XLE: not easy to borrow, ...").
@@ -199,6 +223,8 @@ def execute(
     positions: list[Position],
     equity: float,
     sleep: Callable[[float], None] = time.sleep,
+    *,
+    dry_run: bool = False,
 ) -> tuple[list[TradeOrder], list[str]]:
     """Send the orders the verdicts ask for; return the trades and a note for every
     target not followed.
@@ -206,7 +232,8 @@ def execute(
     The shares are sized on the price the decision read (`signals["price"]`, D-033), and
     an opening is skipped if the live quote has moved too far from it since (D-032). The
     symbols with a reduction go first: what they free (buying power, borrowed shares) is
-    there for the openings.
+    there for the openings. A dry run stops before sending: every order that passed the
+    checks gets a note instead.
     """
     prices = {str(s): float(p) for s, p in signals["price"].items()}
     current = {p.symbol: int(p.qty) for p in positions}
@@ -228,6 +255,9 @@ def execute(
         quotes=quotes,
         range_width={str(s): float(w) for s, w in signals["range_width"].items()},
     )
+    if dry_run:
+        unsent = [f"{o.symbol}: dry run, {o.side} {o.qty} not sent" for o in orders]
+        return [], notes + skipped + unsent
     stops = get_resting_stops(trading)
     trail = {v.symbol: v.trail_percent for v in verdicts}
     trades: list[TradeOrder] = []

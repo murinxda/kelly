@@ -863,3 +863,22 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   Timestral reloads every cycle and it is more code); a timeout per client (`timeout_ms`
   for Mistral, but Alpaca would need a private attribute patched, which an SDK update can
   break).
+
+## D-039 — Dry run: the whole cycle but the orders, never counted as theses
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`cycle.py`, `run_cycle(dry_run=True)`):
+  - A dry run does **everything but send the orders**: data, forecast, the LLM's decision,
+    the risk engine, the journal, and the order planning with its checks (easy to borrow,
+    live price). Each order that passed the checks gets a note on its symbol's decision
+    (`SPY: dry run, buy 100 not sent`); no stop is touched.
+  - The cycle ends as **`dry_run`**, not `done`. Theses and the recent decisions the LLM
+    can read come from `done` cycles only, so a dry run's decisions, which took no
+    position, never become theses or past decisions for the next cycle.
+- **Why:** run Kelly without touching the account, to try a prompt change or show the
+  demo, and see the exact orders it would send.
+- **Cost:** a series of dry runs does not see its own past decisions: each one decides as
+  if it were the first.
+- **Alternatives:** a `dry_run` column on the cycle (a schema change for what the status
+  already says); stopping before the order planning (the notes would not say what would
+  have been sent).

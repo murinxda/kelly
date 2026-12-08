@@ -279,7 +279,7 @@ trading.
       journal; orders only when the market is open
 - [x] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
-- [ ] Dry-run mode (everything except sending orders)
+- [x] Dry-run mode (everything except sending orders, D-039)
 - [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
       shown to the next cycles (D-022)
 - [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars

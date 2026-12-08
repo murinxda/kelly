@@ -15,7 +15,7 @@ from kelly import cycle
 from kelly.broker import Account, Position
 from kelly.decision import TargetPosition, Targets
 from kelly.execution import PlannedOrder
-from kelly.journal import TradeOrder, load_cycle, make_engine
+from kelly.journal import TradeOrder, latest_theses, load_cycle, make_engine
 from kelly.llm import Submission, no_edge
 from kelly.market_data import UNIVERSE, Quote
 from kelly.risk import Verdict
@@ -62,6 +62,7 @@ def run(
     verdicts: list[Verdict],
     positions: list[Position],
     quotes: dict[str, Quote],
+    dry_run: bool = False,
 ) -> tuple[list[TradeOrder], list[str], list[dict[str, Any]], MagicMock]:
     """Run execute with Alpaca's reads faked; return its result, each trade_symbol call
     and the quote reader."""
@@ -101,6 +102,7 @@ def run(
         SIGNALS,
         positions,
         EQUITY,
+        dry_run=dry_run,
     )
     return trades, notes, calls, get_quotes
 
@@ -183,6 +185,7 @@ def cycle_run(
     *,
     market_open: bool = True,
     shown: bool = True,
+    dry_run: bool = False,
     **overrides: Any,
 ) -> tuple[Engine, int, list[dict[str, Any]]]:
     """Run run_cycle with every step faked; return the journal, the cycle id and each
@@ -195,12 +198,13 @@ def cycle_run(
     )
     calls: list[dict[str, Any]] = []
 
-    def execute(*args: Any) -> tuple[list[TradeOrder], list[str]]:
+    def execute(*args: Any, dry_run: bool) -> tuple[list[TradeOrder], list[str]]:
         _, _, cycle_id, verdicts, *_ = args
         calls.append(
             {
                 "cycle_id": cycle_id,
                 "verdicts": verdicts,
+                "dry_run": dry_run,
                 "journal": load_cycle(engine, cycle_id),
             }
         )
@@ -237,6 +241,7 @@ def cycle_run(
         MagicMock(),
         engine,
         NOW,
+        dry_run=dry_run,
     )
     return engine, cycle_id, calls
 
@@ -329,3 +334,30 @@ def test_cycle_past_its_time_limit_fails(monkeypatch: pytest.MonkeyPatch) -> Non
         "CycleTimeout: over the time limit of 0.05 s",
     )
     assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)  # no alarm left behind
+
+
+def test_dry_run_notes_the_orders_and_sends_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trades, notes, calls, _ = run(
+        monkeypatch,
+        [verdict("SPY", 0.15, trail=2.5), verdict("NVDA", 0.0)],
+        [held("SPY", 50), held("NVDA", 80)],
+        {"SPY": quote("SPY", 100.2), "NVDA": quote("NVDA", 100.0)},
+        dry_run=True,
+    )
+
+    assert (trades, calls) == ([], [])
+    assert notes == [
+        "NVDA: dry run, sell 80 not sent",
+        "SPY: dry run, buy 100 not sent",
+    ]
+
+
+def test_dry_run_cycle_is_no_thesis(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Its decisions took no position: the next cycle must not hold them as theses.
+    engine, cycle_id, [call] = cycle_run(monkeypatch, dry_run=True)
+
+    assert call["dry_run"] is True
+    assert load_cycle(engine, cycle_id).status == "dry_run"
+    assert latest_theses(engine) == {}
