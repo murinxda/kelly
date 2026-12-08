@@ -114,6 +114,8 @@ def send_order(
         limit_price=limit,
         alpaca_id=str(final.id),
         status=final.status.value,
+        # An empty list, not left unset: once saved, an unset list cannot be loaded.
+        fills=[],
     )
     filled = int(float(final.filled_qty or 0))
     if filled:

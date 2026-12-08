@@ -280,6 +280,8 @@ trading.
 - [x] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
 - [x] Dry-run mode (everything except sending orders, D-039)
+- [x] Logs: each step of a cycle, and a summary at its end (each decision with its approved
+      size and notes, each order sent), so a run in the terminal shows what Kelly did
 - [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
       shown to the next cycles (D-022)
 - [x] Scheduler worker: cycles at 10:20, 12:20 and 15:20 New York time on trading days

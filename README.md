@@ -55,8 +55,9 @@ uv run python -m kelly.llm
 ```
 
 Run Kelly on its own: the worker runs a cycle at 10:20, 12:20 and 15:20 New York time on
-each trading day (forecast, decision, orders on the paper account, journal), and logs when
-the next one is due. It runs until stopped (Ctrl-C). With `--dry-run` it does everything
+each trading day (forecast, decision, orders on the paper account, journal). It logs each
+step, a summary of each cycle (decisions, approved sizes, notes, orders) and when the next
+one is due. It runs until stopped (Ctrl-C). With `--dry-run` it does everything
 but send orders:
 
 ```bash

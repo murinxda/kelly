@@ -1,3 +1,4 @@
+import logging
 import signal
 import time
 from datetime import UTC, datetime
@@ -15,7 +16,15 @@ from kelly import cycle
 from kelly.broker import Account, Position
 from kelly.decision import TargetPosition, Targets
 from kelly.execution import PlannedOrder
-from kelly.journal import TradeOrder, latest_theses, load_cycle, make_engine
+from kelly.journal import (
+    Cycle,
+    Decision,
+    Fill,
+    TradeOrder,
+    latest_theses,
+    load_cycle,
+    make_engine,
+)
 from kelly.llm import Submission, no_edge
 from kelly.market_data import UNIVERSE, Quote
 from kelly.risk import Verdict
@@ -215,6 +224,7 @@ def cycle_run(
             qty=80,
             limit_price=Decimal("100.30"),
             status="filled",
+            fills=[],
         )
         return [sent], ["SPY: price moved +0.40% since the decision"]
 
@@ -361,3 +371,48 @@ def test_dry_run_cycle_is_no_thesis(monkeypatch: pytest.MonkeyPatch) -> None:
     assert call["dry_run"] is True
     assert load_cycle(engine, cycle_id).status == "dry_run"
     assert latest_theses(engine) == {}
+
+
+def test_summary_reads_in_a_few_lines() -> None:
+    journaled = Cycle(
+        id=7,
+        started_at=NOW,
+        finished_at=datetime(2026, 12, 8, 15, 23, 12, tzinfo=UTC),
+        status="done",
+        decisions=[
+            Decision(**SPY_LONG.model_dump(), approved_size=0.08, risk_note="cut"),
+            Decision(**FLATS[0].model_dump(), approved_size=0.0),
+            Decision(**FLATS[1].model_dump(), approved_size=0.0),
+        ],
+        orders=[
+            TradeOrder(
+                client_order_id="kelly-7-SPY-0-buy-80",
+                symbol="SPY",
+                side="buy",
+                qty=80,
+                status="canceled",
+                fills=[Fill(filled_at=NOW, qty=30, price=Decimal("100.10"))],
+            )
+        ],
+    )
+
+    assert cycle.summary(journaled) == (
+        "cycle 7 done in 132 s\n"
+        "  SPY   long   10.0% ->   8.0%  cut\n"
+        "  flat: QQQ, XLK\n"
+        "  order SPY buy 80: canceled, 30 filled"
+    )
+
+
+def test_cycle_logs_its_steps_and_summary(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="kelly.cycle")
+
+    _, cycle_id, _ = cycle_run(monkeypatch)
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages[0] == f"cycle {cycle_id} started"
+    assert "equity 100000.00, 0 positions, market open" in messages
+    assert "sending orders" in messages
+    assert messages[-1].startswith(f"cycle {cycle_id} done in ")

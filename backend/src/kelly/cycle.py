@@ -78,6 +78,7 @@ def run_cycle(
     # unset list could not be loaded to append to.
     cycle = Cycle(started_at=now, status="running", decisions=[], orders=[])
     cycle_id = save_cycle(engine, cycle)
+    log.info("cycle %s started%s", cycle_id, " (dry run)" if dry_run else "")
     try:
         with time_limit(TIME_LIMIT):
             steps(
@@ -99,7 +100,35 @@ def run_cycle(
         cycle.error = f"{type(error).__name__}: {error}"
     cycle.finished_at = datetime.now(UTC)
     save_cycle(engine, cycle)
+    log.info("%s", summary(cycle))
     return cycle_id
+
+
+def summary(cycle: Cycle) -> str:
+    """The cycle in a few lines for the log: each decision with the size the risk engine
+    approved and its notes, then each order sent. The journal has the rest."""
+    assert cycle.finished_at is not None
+    seconds = (cycle.finished_at - cycle.started_at).total_seconds()
+    error = f": {cycle.error}" if cycle.error else ""
+    lines = [f"cycle {cycle.id} {cycle.status} in {seconds:.0f} s{error}"]
+    quiet = []  # flat with nothing to say: one line for all of them
+    for d in cycle.decisions:
+        if d.direction == "flat" and not d.risk_note:
+            quiet.append(d.symbol)
+            continue
+        approved = d.approved_size or 0.0
+        lines.append(
+            f"  {d.symbol:<5} {d.direction:<5} {d.size:6.1%} -> {approved:6.1%}"
+            f"  {d.risk_note or ''}".rstrip()
+        )
+    if quiet:
+        lines.append(f"  flat: {', '.join(quiet)}")
+    for o in cycle.orders:
+        filled = sum(f.qty for f in o.fills)
+        lines.append(
+            f"  order {o.symbol} {o.side} {o.qty}: {o.status}, {filled} filled"
+        )
+    return "\n".join(lines)
 
 
 def steps(
@@ -121,9 +150,16 @@ def steps(
     # The market's date, not the machine's: from Paris after 18:00 it is already tomorrow.
     today = now.astimezone(NEW_YORK).date()
     signals, forecasts = forecast_universe(trading, data, forecaster, today)
+    log.info("forecast: %d symbols", len(signals))
     equity = get_account(trading).equity
     positions = get_positions(trading)
     market_open = market_is_open(trading)
+    log.info(
+        "equity %.2f, %d positions, market %s",
+        equity,
+        len(positions),
+        "open" if market_open else "closed",
+    )
     theses = latest_theses(engine)  # this cycle is still running: it does not count
     expired = expired_symbols(theses, now, [p.symbol for p in positions])
     prompt, targets, submissions = decide_book(
@@ -142,6 +178,10 @@ def steps(
         "expired": sorted(expired),
     }
     cycle.prompt = prompt
+    log.info(
+        "decision: %s",
+        f"{len(submissions)} submission(s)" if prompt else "no symbol to show, no LLM",
+    )
     cycle.llm_output = {"submissions": [s.model_dump(mode="json") for s in submissions]}
 
     # One decision per symbol: what the LLM (or the code, for a flat) proposed, what the
@@ -167,6 +207,7 @@ def steps(
     save_cycle(engine, cycle)
 
     if market_open and verdicts:
+        log.info("planning orders, dry run" if dry_run else "sending orders")
         trades, notes = execute(
             trading,
             data,
