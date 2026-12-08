@@ -259,10 +259,11 @@ trading.
       sent
 - [x] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer;
       buffer half the spread, at least 0.05% of the price, D-034)
-- [ ] Stop orders around each trade, as `stops.py` says: cancel or shrink before (Alpaca
-      holds back the shares an open order covers, D-021), place or resize after on the
-      position Alpaca reports, a stop put back at once after a failed close
-- [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
+- [x] Stop orders at Alpaca (`orders.py`): read the resting trailing stops, then place,
+      resize or cancel one as `stops.py` says and wait until Alpaca confirms (D-035)
+- [ ] Submit orders with an idempotent `client_order_id`, the stops around each trade
+      (cancel or shrink before, D-021; place or resize after on the position Alpaca
+      reports; a stop put back at once after a failed close), record fills in the journal
 
 ### 8. `autonomous-loop` — running on its own
 - [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal

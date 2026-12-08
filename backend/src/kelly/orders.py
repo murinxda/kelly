@@ -1,0 +1,128 @@
+"""Orders at Alpaca: the trailing stops for now (D-021, D-025).
+
+`stops.py` decides what each position's stop needs; this module does it and waits for
+Alpaca to confirm. On paper, a placement, a cancel or a replace takes a moment, and the
+next order on the symbol is refused while the previous one is pending (D-021): every
+function here returns only once Alpaca reports the final state.
+"""
+
+import time
+from collections.abc import Callable
+from time import monotonic
+from typing import Literal
+from uuid import UUID
+
+from alpaca.common.exceptions import APIError
+from alpaca.trading.client import TradingClient
+from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInForce
+from alpaca.trading.models import Order
+from alpaca.trading.requests import (
+    GetOrdersRequest,
+    ReplaceOrderRequest,
+    TrailingStopOrderRequest,
+)
+
+from kelly.stops import RestingStop, StopOrder
+
+# A stop waiting for its trigger. Off hours Alpaca shows "accepted" instead of "new".
+RESTING = {"new", "accepted"}
+GONE = {"canceled", "filled", "expired"}  # a cancelled stop, or one that triggered
+WAIT_SECONDS = 60  # paper fills and cancels took up to a minute at the open
+
+
+def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:
+    """Each symbol's trailing stop resting at Alpaca. Two on one symbol would mean Kelly
+    lost track of one: the cycle stops rather than guess which protects the position."""
+    stops: dict[str, RestingStop] = {}
+    for order in client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN)):
+        assert isinstance(order, Order)
+        if order.type != OrderType.TRAILING_STOP:
+            continue
+        assert order.symbol is not None and order.symbol not in stops, (
+            f"more than one trailing stop on {order.symbol}"
+        )
+        stops[order.symbol] = resting(order)
+    return stops
+
+
+def apply_stop(
+    client: TradingClient,
+    symbol: str,
+    action: StopOrder,
+    current: RestingStop | None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> RestingStop | None:
+    """Do what `stops.py` asked for one symbol and return the stop that rests after it."""
+    if action.action == "cancel":
+        assert action.order_id is not None
+        cancel(client, UUID(action.order_id), sleep)
+        return None
+    if action.action == "resize":
+        assert action.order_id is not None and current is not None
+        # A replace is a new order with a new id: the old one ends as "replaced".
+        order = client.replace_order_by_id(
+            action.order_id, ReplaceOrderRequest(qty=action.qty)
+        )
+    else:
+        assert action.side is not None and action.trail_percent is not None
+        order = client.submit_order(
+            TrailingStopOrderRequest(
+                symbol=symbol,
+                qty=action.qty,
+                side=OrderSide(action.side),
+                time_in_force=TimeInForce.GTC,
+                trail_percent=action.trail_percent,
+            )
+        )
+    assert isinstance(order, Order)
+    final = wait_for(client, order.id, RESTING | {"rejected"}, sleep)
+    if final.status.value == "rejected":
+        raise RuntimeError(f"{symbol} stop {action.action} rejected: {final}")
+    return resting(final)
+
+
+def cancel(
+    client: TradingClient, order_id: UUID, sleep: Callable[[float], None]
+) -> None:
+    """Cancel an order and wait until it is gone. One that filled meanwhile (a stop that
+    triggered) is gone too: Alpaca then refuses the cancel, which is fine."""
+    try:
+        client.cancel_order_by_id(order_id)
+    except APIError:
+        pass  # already filled or cancelled: checked just below
+    wait_for(client, order_id, GONE, sleep)
+
+
+def wait_for(
+    client: TradingClient,
+    order_id: UUID,
+    statuses: set[str],
+    sleep: Callable[[float], None],
+) -> Order:
+    """Read the order once a second until its status is one of `statuses`. Past
+    WAIT_SECONDS the cycle stops: an order in an unknown state must not be built on
+    (D-014). The deadline is measured on the clock, not counted in reads: each read also
+    takes the time of a request."""
+    deadline = monotonic() + WAIT_SECONDS
+    while True:
+        order = client.get_order_by_id(order_id)
+        assert isinstance(order, Order)
+        status = order.status.value
+        if status in statuses:
+            return order
+        if monotonic() >= deadline:
+            raise TimeoutError(
+                f"order {order_id} still {status} after {WAIT_SECONDS} s"
+            )
+        sleep(1)
+
+
+def resting(order: Order) -> RestingStop:
+    side: Literal["buy", "sell"] = "buy" if order.side == OrderSide.BUY else "sell"
+    assert order.qty is not None and order.trail_percent is not None
+    return RestingStop(
+        order_id=str(order.id),
+        qty=int(float(order.qty)),
+        side=side,
+        trail_percent=float(order.trail_percent),
+    )

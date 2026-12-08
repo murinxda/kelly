@@ -739,3 +739,26 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   expensive ones); market orders (no cap on a fast move); a limit at the quote itself
   (misses any fill once the quote moves a cent).
 
+
+## D-035 — Stop orders: wait until Alpaca confirms, fail on anything unexpected
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`orders.py`):
+  - Every placement, resize or cancel of a trailing stop **returns only once Alpaca reports
+    the final state**: resting (`new`, or `accepted` off hours) for a placement or resize,
+    gone (`canceled`, `filled` or `expired`) for a cancel. The order is read once a second.
+  - **Past 60 seconds the cycle stops** with an error, and a **rejected stop** stops it too:
+    a position whose protection is in an unknown state must not be built on (D-014).
+  - A resize is a replace, which **gives a new order id**: the stop managed next is the new
+    one.
+  - A cancel refused because the stop **just triggered** is fine: the stop is gone either
+    way.
+  - **Two trailing stops on one symbol** stop the cycle: Kelly lost track of one, and
+    should not guess which one protects the position.
+- **Why:**
+  - On paper, cancels and replaces are not instant, and an order sent while another on the
+    same symbol is still pending is refused (D-021, D-025). Fills and cancels took up to a
+    minute at the open.
+- **Alternatives:** send and move on (the next order on the symbol would be refused); a
+  shorter timeout (paper fills at the open took up to a minute); keep the stops in the
+  journal only (Alpaca's view is the one that protects the position).
