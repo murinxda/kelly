@@ -58,7 +58,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-005 — The LLM proposes, plain code decides (risk engine)
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** every LLM proposal goes through a deterministic risk engine (position limits,
   exposure, market hours, stops, max loss per position) before any order is sent. Every change it makes
   is logged.
@@ -68,7 +68,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-006 — Fixed pipeline with one decision step, not a free-roaming agent
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** each cycle runs data → Timestral → news → LLM decision → risk → execution →
   journal. The LLM has tools to inspect the inputs, but the order of steps is fixed in code.
 - **Why:** predictable, testable, and every cycle can be replayed from the journal. That is
@@ -76,7 +76,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-007 — Our own thin agent loop on the `mistralai` SDK
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** chat completions with function calling and structured outputs, in our own loop.
 - **Why:** full control over prompts, tool calls and logging; easy to replay a cycle exactly.
 - **Alternatives:** Mistral's Agents / Conversations API (less code, but state lives on the
@@ -84,13 +84,13 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-008 — Hourly bars, about 3 decisions per trading day
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Why:** daily bars would give only 5 decisions in the week, too few to show anything.
   Hourly gives 15–20 decisions while staying far from high-frequency noise.
 
 ## D-009 — Timestral-209M run locally on CPU
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Why:** the brief says it runs free on CPU; 209M is the most accurate size and fast enough
   (around 100 ms per forecast). Can drop to 123M (almost the same accuracy) if memory on the
   server is tight.
@@ -234,7 +234,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-017 — FRED public CSV for macro past covariates
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** VIX close (`VIXCLS`) and 2- and 10-year Treasury yields (`DGS2`, `DGS10`), read
   from FRED's public CSV download, as daily **past** covariates for Timestral.
 - **Why:**
@@ -254,7 +254,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-018 — Known-future covariates: calendar, hand-kept event dates
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** for every future hourly bar, Timestral gets:
   - **session hour** and **weekday**, passed as numbers (see D-019 for why not categories);
   - **FOMC decision day** and **CPI release day** (0/1), from date lists kept by hand in
@@ -334,7 +334,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-021 — Target positions with a thesis, stops resting at the broker
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Context:** a trader usually opens a trade with a take-profit and a stop and then follows a
   fixed plan. If the plan is fixed in advance, the agent adds little. What should the agent
   manage, and what must code protect?
@@ -375,7 +375,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-022 — The agent sees the risk engine's verdict; a reflection after the close
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Context:** a common way to build a trading agent is to give an LLM a shell, scripts that
   read data and place orders, and risk rules written in its prompt (for example the
   MindStudio tutorial "build an AI trading agent with Claude Code and Alpaca"). It feels like
@@ -426,7 +426,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-023 — No long or short on a near-coin-flip forecast
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Context:** in the first real calls, Kelly opened positions on p_up between 0.47 and 0.53
   (e.g. a short on XLE at p_up 0.4716, confidence 0.48). The prompt said "only when the
   forecast gives an edge" with no number, and the model read any tilt as an edge.
@@ -464,7 +464,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-024 — How the risk engine trims a book; FINRA's intraday margin rule
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:** `risk.py` applies the limits of D-003 in a fixed order, and writes a note for
   every change (read by the agent in step 6.7, D-022):
   1. **Per position:** a size above 0.15 is cut to 0.15.
@@ -553,7 +553,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-026 — No change while the market is closed; a minimum trade size, no turnover cap
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:**
   - **Market closed** (Alpaca's clock, holidays and early closes included): every position
     is kept as it is, whatever the LLM asked, and the limits do not trim it (that would be
@@ -578,7 +578,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-027 — Horizon expiry: past its deadline, a position must re-qualify as if new
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Context:** every cycle the agent restates a kept position in full, horizon included.
   If the deadline were "this decision's time + its horizon", each keep would move it, and a
   position would expire only when cycles stop running.

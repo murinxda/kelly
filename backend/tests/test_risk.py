@@ -192,6 +192,7 @@ def test_small_opening_is_skipped() -> None:
     [spy] = limits([target("SPY", "long", 0.01)], current={}, market_open=True)
 
     assert (spy.direction, spy.approved_size) == ("flat", 0)
+    assert spy.notes == ["change below 0.02"]  # no "kept at +0.0000" for nothing held
 
 
 def test_change_of_exactly_the_minimum_goes_through() -> None:
@@ -234,7 +235,7 @@ def test_opening_without_an_edge_is_refused() -> None:
     )
 
     assert (spy.direction, spy.approved_size) == ("flat", 0)
-    assert spy.notes == ["kept at +0.0000: p_up 0.5200 gives no edge for a long"]
+    assert spy.notes == ["p_up 0.5200 gives no edge for a long"]
     assert (nvda.direction, nvda.approved_size) == ("flat", 0)
 
 
@@ -309,9 +310,7 @@ def test_expired_position_without_an_edge_is_closed() -> None:
     )
 
     assert (spy.direction, spy.approved_size) == ("flat", 0)
-    assert spy.notes == [
-        "kept at +0.0000: horizon passed, p_up 0.5200 gives no edge for a long"
-    ]
+    assert spy.notes == ["horizon passed, p_up 0.5200 gives no edge for a long"]
 
 
 def test_expired_position_is_not_closed_while_the_market_is_closed() -> None:

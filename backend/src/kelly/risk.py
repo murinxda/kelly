@@ -167,7 +167,8 @@ def signed(v: Verdict) -> float:
 
 def hold(v: Verdict, weight: float, reason: str) -> None:
     """Keep the current position: the verdict takes its side and size (D-026)."""
-    v.notes.append(f"kept at {weight:+.4f}: {reason}")
+    # Going flat, the reason alone reads best: "approved flat. market closed."
+    v.notes.append(f"kept at {weight:+.4f}: {reason}" if weight else reason)
     v.direction = "long" if weight > 0 else "short" if weight < 0 else "flat"
     v.approved_size = abs(weight)
 
