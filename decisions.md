@@ -614,7 +614,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
-## D-028 — Backend Docker image: slim Python, locked uv install, weights in a volume
+## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
 
 - **Date:** 2026-12-08 · **Status:** Proposed
 - **Choice:** `backend/Dockerfile`, two stages.

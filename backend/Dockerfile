@@ -1,4 +1,4 @@
-# Kelly backend image: the API, and the forecast and decision modules (D-028).
+# Kelly backend image: the API, and the forecast and decision modules (D-029).
 # Build from backend/:  docker build -t kelly-backend .
 
 # --- Stage 1: install the locked dependencies into /app/.venv ---

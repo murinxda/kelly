@@ -55,7 +55,7 @@ uv run python -m kelly.llm
 ```
 
 Run the backend in Docker (the image does not hold the Timestral weights: the `kelly-hf`
-volume keeps them after the first download, see `decisions.md`, D-028):
+volume keeps them after the first download, see `decisions.md`, D-029):
 
 ```bash
 cd backend
