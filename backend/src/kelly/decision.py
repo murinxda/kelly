@@ -6,10 +6,10 @@ and consistent; the limits (15% per symbol, gross and net exposure) belong to th
 engine (D-005).
 """
 
-from decimal import Decimal
-from typing import Literal, Self
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ValidationInfo, model_validator
+from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 from sqlalchemy import String
 from sqlmodel import Field, SQLModel
 
@@ -51,6 +51,21 @@ class TargetPosition(SQLModel):
         ge=1,
         description="Session hours the thesis should take to play out.",
     )
+
+    @field_validator("invalidation", "target", mode="before")
+    @classmethod
+    def round_price(cls, value: Any) -> Any:
+        """Round a price to the 4 decimals the journal keeps (D-020), instead of refusing it.
+
+        The schema sent to Mistral cannot say "at most 4 decimals", and a computed stop
+        (close x 0.985) easily has more: refusing it would fail the whole cycle.
+        """
+        if isinstance(value, Decimal | float | int | str):
+            try:
+                return Decimal(str(value)).quantize(Decimal("0.0001"))
+            except InvalidOperation:
+                return value  # not a number, like "672.10 USD": pydantic refuses it
+        return value
 
     @model_validator(mode="after")
     def check_consistent(self) -> Self:

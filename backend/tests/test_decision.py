@@ -80,6 +80,19 @@ def test_prices_are_exact_decimals() -> None:
     assert target.target == Decimal("688.0")
 
 
+def test_prices_are_rounded_to_4_decimals() -> None:
+    # A computed stop with more decimals than the journal keeps must not fail the cycle.
+    target = TargetPosition(**long_spy(invalidation=672.12346, target="688.000049"))
+
+    assert target.invalidation == Decimal("672.1235")
+    assert target.target == Decimal("688.0000")
+
+
+def test_price_that_is_not_a_number_is_refused() -> None:
+    with pytest.raises(ValidationError, match="invalidation"):
+        TargetPosition(**long_spy(invalidation="672.10 USD"))
+
+
 def test_journal_decision_is_a_target_position() -> None:
     target = TargetPosition(**long_spy())
 

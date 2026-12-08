@@ -204,6 +204,11 @@ trading.
       real call traded p_up 0.53)
 - [x] Threshold enforced in code: the LLM is shown only the symbols with an edge and those
       held; the code sets the others flat (D-023)
+- [ ] Two sections in the prompt: "your positions" (each with its thesis, invalidation,
+      target, horizon and current p_up, written in by the code: keep, reduce or close, judged
+      on the thesis) and "new opportunities" (symbols with an edge not held: open only
+      outside the band). One call and one book; `get_positions` is no longer needed every
+      cycle
 
 ### 6. `risk-engine` — the code decides
 - [ ] Limits per position, gross exposure and net exposure
@@ -214,6 +219,8 @@ trading.
       forecast range (the first real call put stops at 0.3% against a 6% range)
 - [ ] Direction check: a new long needs p_up ≥ 0.55, a new short p_up ≤ 0.45 (filtering the
       prompt cannot stop a short on p_up 0.58, D-023)
+- [ ] Horizon expiry: close a position whose horizon has passed and whose thesis was not
+      renewed with a new horizon (a mechanical exit, like the stop, not left to the LLM)
 - [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise
       at most twice; every proposal and verdict journaled (D-022)
 
