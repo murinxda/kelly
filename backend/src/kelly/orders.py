@@ -1,13 +1,14 @@
-"""Orders at Alpaca: the trailing stops for now (D-021, D-025).
+"""Orders at Alpaca: the trades (D-016, D-036) and the trailing stops (D-021, D-025).
 
-`stops.py` decides what each position's stop needs; this module does it and waits for
-Alpaca to confirm. On paper, a placement, a cancel or a replace takes a moment, and the
+`execution.py` plans the trades and `stops.py` decides what each position's stop needs;
+this module sends them and waits for Alpaca to confirm. On paper, a placement, a cancel or a replace takes a moment, and the
 next order on the symbol is refused while the previous one is pending (D-021): every
 function here returns only once Alpaca reports the final state.
 """
 
 import time
 from collections.abc import Callable
+from decimal import Decimal
 from time import monotonic
 from typing import Literal
 from uuid import UUID
@@ -18,16 +19,95 @@ from alpaca.trading.enums import OrderSide, OrderType, QueryOrderStatus, TimeInF
 from alpaca.trading.models import Order
 from alpaca.trading.requests import (
     GetOrdersRequest,
+    LimitOrderRequest,
+    MarketOrderRequest,
+    OrderRequest,
     ReplaceOrderRequest,
     TrailingStopOrderRequest,
 )
 
+from kelly.execution import PlannedOrder
+from kelly.journal import Fill, TradeOrder
 from kelly.stops import RestingStop, StopOrder
 
 # A stop waiting for its trigger. Off hours Alpaca shows "accepted" instead of "new".
 RESTING = {"new", "accepted"}
 GONE = {"canceled", "filled", "expired"}  # a cancelled stop, or one that triggered
 WAIT_SECONDS = 60  # paper fills and cancels took up to a minute at the open
+# An IOC trade has ended: filled, or cancelled for what could not fill at once (with part
+# of it filled, maybe), or refused.
+ENDED = {"filled", "canceled", "expired", "rejected"}
+
+
+def client_order_id(cycle_id: int, symbol: str, index: int) -> str:
+    """The id Kelly gives an order: the same cycle, symbol and place in the cycle's
+    orders always give the same id, so a retried cycle finds the order it already sent."""
+    return f"kelly-{cycle_id}-{symbol}-{index}"
+
+
+def send_order(
+    client: TradingClient,
+    planned: PlannedOrder,
+    limit: Decimal | None,
+    client_id: str,
+    sleep: Callable[[float], None] = time.sleep,
+) -> TradeOrder:
+    """Send one trade, wait until it ends and return it for the journal (D-036).
+
+    An IOC limit order (D-016), or an IOC market order when `limit` is None: a close with
+    no usable quote (D-034). If an order with `client_id` is already at Alpaca, a cycle
+    retried after a crash sent it: it is read back, never sent twice. A rejected order is
+    returned like any other: the position read back afterwards says what happened.
+    """
+    try:
+        order = client.get_order_by_client_id(client_id)
+    except APIError as error:
+        if error.status_code != 404:
+            raise
+        side = OrderSide(planned.side)
+        tif = TimeInForce.IOC
+        if limit is None:
+            request: OrderRequest = MarketOrderRequest(
+                symbol=planned.symbol,
+                qty=planned.qty,
+                side=side,
+                time_in_force=tif,
+                client_order_id=client_id,
+            )
+        else:
+            request = LimitOrderRequest(
+                symbol=planned.symbol,
+                qty=planned.qty,
+                side=side,
+                time_in_force=tif,
+                limit_price=float(limit),
+                client_order_id=client_id,
+            )
+        order = client.submit_order(request)
+    assert isinstance(order, Order)
+    final = wait_for(client, order.id, ENDED, sleep)
+    trade = TradeOrder(
+        client_order_id=client_id,
+        symbol=planned.symbol,
+        side=planned.side,
+        qty=planned.qty,
+        limit_price=limit,
+        alpaca_id=str(final.id),
+        status=final.status.value,
+    )
+    filled = int(float(final.filled_qty or 0))
+    if filled:
+        # One fill per order, from Alpaca's total and average price: an IOC order rarely
+        # fills in several parts, and the separate executions would cost another call.
+        assert final.filled_at is not None and final.filled_avg_price is not None
+        trade.fills = [
+            Fill(
+                filled_at=final.filled_at,
+                qty=filled,
+                price=Decimal(str(final.filled_avg_price)),
+            )
+        ]
+    return trade
 
 
 def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:

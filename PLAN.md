@@ -261,9 +261,13 @@ trading.
       buffer half the spread, at least 0.05% of the price, D-034)
 - [x] Stop orders at Alpaca (`orders.py`): read the resting trailing stops, then place,
       resize or cancel one as `stops.py` says and wait until Alpaca confirms (D-035)
-- [ ] Submit orders with an idempotent `client_order_id`, the stops around each trade
-      (cancel or shrink before, D-021; place or resize after on the position Alpaca
-      reports; a stop put back at once after a failed close), record fills in the journal
+- [x] Send one order and record it: IOC limit (market for a close with no usable quote),
+      an idempotent `client_order_id`, wait until it ends, a `TradeOrder` with its fill
+      for the journal (D-036)
+- [ ] Stops around each symbol's trades: `before_trade`, its orders (a flip's close, then
+      its opening), the position read back from Alpaca, `after_trade` (cancel or shrink
+      before, D-021; a stop put back at once after a failed close)
+- [ ] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
 
 ### 8. `autonomous-loop` — running on its own
 - [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal

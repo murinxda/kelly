@@ -762,3 +762,32 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** send and move on (the next order on the symbol would be refused); a
   shorter timeout (paper fills at the open took up to a minute); keep the stops in the
   journal only (Alpaca's view is the one that protects the position).
+
+## D-036 — Sending a trade: Kelly's own order id, wait until it ends, one fill per order
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`orders.py`, `send_order`):
+  - Every trade carries a **`client_order_id` built from the cycle, the symbol and the
+    order's place in the cycle** (`kelly-42-SPY-1`). Before sending, Kelly asks Alpaca for
+    an order under that id: if there is one, a cycle retried after a crash already sent it,
+    and it is read back instead of sent again. Only "not found" (404) leads to sending; any
+    other error stops the cycle (D-014).
+  - IOC limit order at the price of D-034; an **IOC market order** for a close with no
+    usable quote.
+  - Kelly **waits until the order ends** (filled, cancelled, expired or rejected), as for
+    the stops (D-035): the stop placed after a trade needs the position it left.
+  - The journal gets a `TradeOrder` with **one `Fill`**, from Alpaca's filled quantity and
+    average price. A rejected order is recorded like the others: the position read back
+    afterwards says what happened.
+  - **A trade that has not ended after 60 seconds stops the cycle** (D-014), like a stop:
+    Kelly does not cancel it and carry on. Known cost: the order may still fill unrecorded,
+    and a stop cancelled or shrunk before it stays so until the next cycle.
+- **Why:**
+  - An id Kelly chooses, the same on a retry, is what makes sending idempotent: Alpaca
+    refuses a second order with the same id, and Kelly can find the first.
+  - An IOC order rarely fills in several parts; each execution separately would cost
+    another call per order (Alpaca's account activities) for a detail the dashboard does
+    not need.
+- **Alternatives:** a random id (a retry could not find the order it sent); sending first
+  and reading back only on Alpaca's "id already used" error (depends on the wording of an
+  error message); one `Fill` per execution (later, if the fill rate needs it).

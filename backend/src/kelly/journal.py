@@ -88,7 +88,8 @@ class TradeOrder(SQLModel, table=True):
     symbol: str
     side: str  # buy or sell
     qty: int  # whole shares
-    limit_price: Decimal = Field(max_digits=12, decimal_places=4)
+    # None for a market order: a close sent with no usable quote (D-034).
+    limit_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
     fills: list["Fill"] = Relationship()

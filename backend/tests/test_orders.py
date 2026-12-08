@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock
 from uuid import UUID
@@ -7,9 +9,15 @@ from alpaca.common.exceptions import APIError
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import OrderSide, OrderStatus, OrderType, TimeInForce
 from alpaca.trading.models import Order
-from alpaca.trading.requests import TrailingStopOrderRequest
+from alpaca.trading.requests import (
+    LimitOrderRequest,
+    MarketOrderRequest,
+    TrailingStopOrderRequest,
+)
 
-from kelly.orders import apply_stop, get_resting_stops
+from kelly.execution import PlannedOrder
+from kelly.journal import Cycle, load_cycle, make_engine, save_cycle
+from kelly.orders import apply_stop, client_order_id, get_resting_stops, send_order
 from kelly.stops import RestingStop, StopOrder
 
 OLD = UUID(int=1)
@@ -146,3 +154,123 @@ def test_order_stuck_pending_times_out_on_the_clock(
         apply_stop(client, "SPY", action, STOP, wait)
     assert client.get_order_by_id.call_count == 21
     assert now[0] == 62
+
+
+BUY = PlannedOrder(symbol="SPY", side="buy", qty=10, opens=True)
+FILLED_AT = datetime(2026, 12, 8, 15, 21, tzinfo=UTC)
+
+
+def http_error(status: int) -> APIError:
+    return APIError(
+        '{"code":40410000,"message":"order not found"}',
+        MagicMock(response=MagicMock(status_code=status)),
+    )
+
+
+def trade(
+    status: OrderStatus, filled: str = "0", price: str | None = None
+) -> MagicMock:
+    return order(
+        status,
+        kind=OrderType.LIMIT,
+        side=OrderSide.BUY,
+        filled_qty=filled,
+        filled_avg_price=price,
+        filled_at=FILLED_AT if price else None,
+    )
+
+
+def new_order_client(*statuses: MagicMock) -> MagicMock:
+    """A client with no order under Kelly's id yet, which then reads `statuses`."""
+    client = MagicMock(spec=TradingClient)
+    client.get_order_by_client_id.side_effect = http_error(404)
+    client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
+    client.get_order_by_id.side_effect = list(statuses)
+    return client
+
+
+def test_client_order_id_is_the_same_on_a_retry() -> None:
+    assert client_order_id(42, "SPY", 1) == client_order_id(42, "SPY", 1)
+    assert client_order_id(42, "SPY", 1) == "kelly-42-SPY-1"
+
+
+def test_limit_order_is_sent_ioc_and_its_fill_recorded() -> None:
+    client = new_order_client(
+        trade(OrderStatus.PENDING_NEW), trade(OrderStatus.FILLED, "10", "680.1234")
+    )
+
+    sent = send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)
+
+    [request] = client.submit_order.call_args.args
+    assert isinstance(request, LimitOrderRequest)
+    assert request.time_in_force == TimeInForce.IOC
+    assert (request.limit_price, request.client_order_id) == (680.5, "kelly-42-SPY-1")
+    assert (sent.status, sent.limit_price, sent.alpaca_id) == (
+        "filled",
+        Decimal("680.50"),
+        str(NEW),
+    )
+    [fill] = sent.fills
+    assert (fill.qty, fill.price, fill.filled_at) == (
+        10,
+        Decimal("680.1234"),
+        FILLED_AT,
+    )
+
+
+def test_partial_fill_records_what_filled() -> None:
+    # IOC: what could not fill at once is cancelled, the rest stays filled.
+    client = new_order_client(trade(OrderStatus.CANCELED, "3", "680.10"))
+
+    sent = send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)
+
+    assert sent.status == "canceled"
+    assert [f.qty for f in sent.fills] == [3]
+
+
+def test_order_that_did_not_fill_has_no_fill() -> None:
+    client = new_order_client(trade(OrderStatus.CANCELED))
+
+    assert (
+        send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait).fills
+        == []
+    )
+
+
+def test_close_without_a_quote_goes_as_a_market_order() -> None:
+    client = new_order_client(trade(OrderStatus.FILLED, "10", "680.10"))
+    close = PlannedOrder(symbol="SPY", side="sell", qty=10, opens=False)
+
+    sent = send_order(client, close, None, "kelly-42-SPY-0", no_wait)
+
+    [request] = client.submit_order.call_args.args
+    assert isinstance(request, MarketOrderRequest)
+    assert request.time_in_force == TimeInForce.IOC
+    # The journal takes an order with no limit price.
+    engine = make_engine("sqlite://")
+    cycle_id = save_cycle(
+        engine, Cycle(started_at=FILLED_AT, status="done", orders=[sent])
+    )
+    assert load_cycle(engine, cycle_id).orders[0].limit_price is None
+
+
+def test_order_already_sent_is_read_back_not_sent_again() -> None:
+    # A cycle retried after a crash: Alpaca already has the order under Kelly's id.
+    client = MagicMock(spec=TradingClient)
+    client.get_order_by_client_id.return_value = trade(OrderStatus.PENDING_NEW)
+    client.get_order_by_id.return_value = trade(OrderStatus.FILLED, "10", "680.10")
+
+    sent = send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)
+
+    client.submit_order.assert_not_called()
+    assert sent.status == "filled"
+
+
+def test_error_reading_the_id_sends_nothing() -> None:
+    # Only "not found" means the order was never sent: any other error stops the cycle.
+    client = MagicMock(spec=TradingClient)
+    client.get_order_by_client_id.side_effect = http_error(500)
+
+    with pytest.raises(APIError):
+        send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)
+    client.submit_order.assert_not_called()
