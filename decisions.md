@@ -842,6 +842,13 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
     before execution sends no order; the next cycle starts afresh from the positions at
     Alpaca.
+  - **Trades are journaled as they are done:** each symbol's trades go into the cycle as
+    soon as `trade_symbol` returns, so an error on a later symbol keeps the earlier ones.
+    A cycle that fails **after some orders went out** ends as `failed_after_orders`, and
+    its decisions **stand as theses** like a done cycle's: the positions now follow them,
+    at least in part. A thesis for a position that did not change is harmless: theses are
+    read only for positions held, and a deadline is carried only for a real position
+    (D-027).
   - **Time limit: 20 minutes on the whole cycle**, by a **system alarm** (`SIGALRM`): past
     it, `CycleTimeout` is raised wherever the code is blocked, and the cycle fails the same
     way. A normal cycle takes a few minutes; the next one starts an hour later.

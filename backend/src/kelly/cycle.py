@@ -96,7 +96,9 @@ def run_cycle(
         cycle.status = "dry_run" if dry_run else "done"
     except (Exception, CycleTimeout) as error:
         log.exception("cycle %s failed", cycle_id)
-        cycle.status = "failed"
+        # Once orders went out, the positions follow this cycle's decisions, at least in
+        # part: they stand as theses, like a done cycle's (D-038).
+        cycle.status = "failed_after_orders" if cycle.orders else "failed"
         cycle.error = f"{type(error).__name__}: {error}"
     cycle.finished_at = datetime.now(UTC)
     save_cycle(engine, cycle)
@@ -208,7 +210,9 @@ def steps(
 
     if market_open and verdicts:
         log.info("planning orders, dry run" if dry_run else "sending orders")
-        trades, notes = execute(
+        # The trades go into the cycle as they are done: if a later symbol fails, the
+        # journal still has the ones that went out.
+        _, notes = execute(
             trading,
             data,
             cycle_id,
@@ -218,8 +222,8 @@ def steps(
             equity,
             sleep,
             dry_run=dry_run,
+            trades=cycle.orders,
         )
-        cycle.orders = trades
         # Each note starts with its symbol ("XLE: not easy to borrow, ...").
         for decision in cycle.decisions:
             mine = [n for n in notes if n.startswith(f"{decision.symbol}: ")]
@@ -266,9 +270,11 @@ def execute(
     sleep: Callable[[float], None] = time.sleep,
     *,
     dry_run: bool = False,
+    trades: list[TradeOrder] | None = None,
 ) -> tuple[list[TradeOrder], list[str]]:
     """Send the orders the verdicts ask for; return the trades and a note for every
-    target not followed.
+    target not followed. Each symbol's trades are added to `trades` as soon as they are
+    done, so a caller passing its list keeps them if a later symbol fails.
 
     The shares are sized on the price the decision read (`signals["price"]`, D-033), and
     an opening is skipped if the live quote has moved too far from it since (D-032). The
@@ -286,8 +292,9 @@ def execute(
         current=current,
         borrowable=get_borrowable(trading, symbols),
     )
+    trades = [] if trades is None else trades
     if not orders:
-        return [], notes
+        return trades, notes
     # Fresh quotes: the decision took a minute or two since the pipeline read them.
     quotes = get_latest_quotes(data, tuple(dict.fromkeys(o.symbol for o in orders)))
     orders, skipped = check_prices(
@@ -298,13 +305,12 @@ def execute(
     )
     if dry_run:
         unsent = [f"{o.symbol}: dry run, {o.side} {o.qty} not sent" for o in orders]
-        return [], notes + skipped + unsent
+        return trades, notes + skipped + unsent
     stops = get_resting_stops(trading)
     trail = {v.symbol: v.trail_percent for v in verdicts}
-    trades: list[TradeOrder] = []
     # plan_orders puts reductions first, so symbols in their first order's place do too.
     for symbol in dict.fromkeys(o.symbol for o in orders):
-        trades += trade_symbol(
+        trades += trade_symbol(  # in place: the caller's list grows symbol by symbol
             trading,
             cycle_id,
             symbol,

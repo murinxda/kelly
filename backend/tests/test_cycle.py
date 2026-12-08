@@ -207,7 +207,9 @@ def cycle_run(
     )
     calls: list[dict[str, Any]] = []
 
-    def execute(*args: Any, dry_run: bool) -> tuple[list[TradeOrder], list[str]]:
+    def execute(
+        *args: Any, dry_run: bool, trades: list[TradeOrder]
+    ) -> tuple[list[TradeOrder], list[str]]:
         _, _, cycle_id, verdicts, *_ = args
         calls.append(
             {
@@ -226,7 +228,8 @@ def cycle_run(
             status="filled",
             fills=[],
         )
-        return [sent], ["SPY: price moved +0.40% since the decision"]
+        trades.append(sent)
+        return trades, ["SPY: price moved +0.40% since the decision"]
 
     account = Account(
         equity=EQUITY, cash=EQUITY, buying_power=EQUITY, shorting_enabled=True
@@ -327,6 +330,32 @@ def test_failure_during_execution_keeps_the_decisions(
     saved = load_cycle(engine, cycle_id)
     assert saved.status == "failed"
     assert len(saved.decisions) == len(UNIVERSE)
+
+
+def test_failure_after_orders_went_out_keeps_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # SPY's order filled, then the next symbol failed: the journal keeps SPY's order, and
+    # the cycle's decisions stand as theses, since the positions now follow them.
+    def execute(*args: Any, trades: list[TradeOrder], **kwargs: Any) -> None:
+        trades.append(
+            TradeOrder(
+                client_order_id="kelly-1-SPY-0-buy-80",
+                symbol="SPY",
+                side="buy",
+                qty=80,
+                status="filled",
+                fills=[],
+            )
+        )
+        raise RuntimeError("insufficient buying power")
+
+    engine, cycle_id, _ = cycle_run(monkeypatch, execute=execute)
+
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "failed_after_orders"
+    assert [o.client_order_id for o in saved.orders] == ["kelly-1-SPY-0-buy-80"]
+    assert latest_theses(engine)["SPY"].cycle_id == cycle_id
 
 
 def test_cycle_past_its_time_limit_fails(monkeypatch: pytest.MonkeyPatch) -> None:
