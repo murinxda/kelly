@@ -83,15 +83,16 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
 | Gross exposure (sum of absolute positions) | ≤ 100% of equity |
 | Net exposure (longs − shorts) | between −50% and +50% of equity |
 | Shorts | easy-to-borrow symbols only, whole shares only |
-| Stop per position | stop order resting at Alpaca (GTC) at the invalidation level, so it works between cycles (D-021) |
-| Kill switch | flatten and pause if the daily drawdown passes a threshold |
-| Market hours | no orders outside regular hours |
-| Turnover | cap per cycle |
+| Stop per position | trailing stop resting at Alpaca (GTC), so it works between cycles and locks in profits (D-021, D-025) |
+| Max loss per position | the initial stop is at most 5% from the entry price, and beyond the forecast's noise; a position whose noise is wider is not opened (D-025) |
+| Market hours | no change while the market is closed (Alpaca's clock) |
+| Minimum trade | a change below 2% of equity is skipped, except a close; no turnover cap (D-026) |
 
 ### Execution
 
-- Alpaca paper account (margin, $100k, shorting enabled; above the $25k pattern-day-trader
-  threshold).
+- Alpaca paper account (margin, $100k, shorting enabled). The pattern-day-trader rule ended
+  on 2026-06-04; FINRA's intraday margin rule that replaced it does not bind a book with no
+  leverage (D-024).
 - Orders computed from the gap between current and target positions, with an idempotent
   `client_order_id` so a retried cycle never doubles an order.
 - IOC limit orders capped by the live IEX quote: buy at ask + buffer, sell at bid − buffer.
@@ -212,18 +213,33 @@ trading.
       has it all
 
 ### 6. `risk-engine` — the code decides
-- [ ] Limits per position, gross exposure and net exposure
-- [ ] Market hours, turnover cap, kill switch
-- [ ] Stops: a GTC stop order at Alpaca for every position, at the invalidation level
-      (bounded by the risk limits), moved or cancelled when the position changes
-- [ ] Stop distance check: refuse an invalidation level tighter than a share of the
-      forecast range (the first real call put stops at 0.3% against a 6% range)
-- [ ] Direction check: a new long needs p_up ≥ 0.55, a new short p_up ≤ 0.45 (filtering the
-      prompt cannot stop a short on p_up 0.58, D-023)
-- [ ] Horizon expiry: close a position whose horizon has passed and whose thesis was not
-      renewed with a new horizon (a mechanical exit, like the stop, not left to the LLM)
-- [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise
-      at most twice; every proposal and verdict journaled (D-022)
+- [x] Limits per position, gross exposure and net exposure
+- [x] Market clock from Alpaca: is the market open now
+- [x] Market hours (no change while closed) and minimum trade size (0.02 of equity, closes
+      excepted; no turnover cap, D-026)
+- [x] Initial stop: beyond the forecast's 80% range (noise), at most 5% from the entry price
+      (max loss per position); a position whose noise is wider than that is refused (D-025;
+      the first real call put stops at 0.3% against a 6% range). A pure function for now:
+      `submit_targets` applies it to every opening
+- [x] Trailing stops: a native `trailing_stop` order (GTC) at Alpaca for every position,
+      trailing by the initial stop distance; moved or cancelled when the position changes
+      (`stops.py`: what to do before and after a trade; execution sends it in step 7)
+- [x] Direction check: opening or adding to a long needs p_up ≥ 0.55, to a short p_up ≤ 0.45,
+      flips included (filtering the prompt cannot stop a short on p_up 0.58, D-023)
+- [x] Horizon expiry in the risk engine: past its deadline (its horizon in session hours
+      from the opening), a position must re-qualify as if new: kept only with an edge on
+      its side, closed otherwise (a mechanical exit, like the stop, not left to the LLM;
+      D-027)
+- [x] Deadline per position: stored with each decision (set at an opening, a flip or a
+      re-qualification, carried while the position is kept) and shown to the agent in the
+      prompt; the expired symbols go to the risk engine
+- [x] `review_book`: one call from the targets to the verdict. Initial stops on openings and
+      flips (a refused one goes to 0 before the limits, freeing room for the others), then
+      the limits; each verdict carries its stop price, and the whole verdict reads as text
+      for the agent
+- [x] `submit_targets` tool: the agent ends by submitting its targets and gets the verdict
+      back; it may revise at most twice, the risk engine's version of its last submission is
+      executed; every proposal and verdict returned for the journal (D-022)
 
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole shares (shorts and stop orders need them),

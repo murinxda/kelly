@@ -11,27 +11,28 @@ from mistralai.client.models import (
     ChatCompletionChoice,
     ChatCompletionResponse,
     FunctionCall,
-    TextChunk,
-    ThinkChunk,
     ToolCall,
     UsageInfo,
 )
-from pydantic import ValidationError
 
 from kelly.broker import Position
+from kelly.decision import TargetPosition
 from kelly.journal import Cycle, Decision, make_engine, save_cycle
 from kelly.llm import (
     MAX_ROUNDS,
+    MAX_SUBMISSIONS,
     MODEL,
     SYSTEM_PROMPT,
     ToolContext,
     build_prompt,
+    deadline_text,
     decide,
     decide_book,
     run_tool,
     shown_symbols,
 )
 from kelly.market_data import UNIVERSE
+from kelly.risk import Verdict
 
 
 def flat(symbol: str) -> dict[str, Any]:
@@ -58,10 +59,6 @@ LONG_SPY = flat("SPY") | {
     "target": 688.0,
     "horizon_hours": 7,
 }
-
-
-def answer(content: dict[str, Any]) -> AssistantMessage:
-    return AssistantMessage(content=json.dumps(content))
 
 
 def tool_call(name: str, arguments: dict[str, Any]) -> AssistantMessage:
@@ -110,39 +107,67 @@ def context() -> ToolContext:
         index=pd.RangeIndex(1, 8, name="step"),
         columns=[0.1, 0.5, 0.9],
     )
-    return ToolContext({"SPY": forecast}, make_engine("sqlite://"))
+    return ToolContext({"SPY": forecast}, make_engine("sqlite://"), True, set())
 
 
-def test_decide_reads_the_book(monkeypatch: pytest.MonkeyPatch) -> None:
-    client, calls = fake_client(monkeypatch, answer(book(LONG_SPY)))
+def submission(content: dict[str, Any]) -> AssistantMessage:
+    return tool_call("submit_targets", content)
 
-    targets = decide(client, "the prompt", context(), list(UNIVERSE))
 
-    [spy] = [t for t in targets.targets if t.symbol == "SPY"]
+def done() -> AssistantMessage:
+    """An answer with no tool call: the agent accepts its last verdict."""
+    return AssistantMessage(content="The verdict suits me.")
+
+
+def accept(targets: list[TargetPosition]) -> list[Verdict]:
+    """A risk engine that approves everything: these tests are about the loop."""
+    return [
+        Verdict(
+            symbol=t.symbol, direction=t.direction, size=t.size, approved_size=t.size
+        )
+        for t in targets
+    ]
+
+
+def test_decide_returns_the_submission(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, calls = fake_client(monkeypatch, submission(book(LONG_SPY)), done())
+
+    [submitted] = decide(client, "the prompt", context(), list(UNIVERSE), accept)
+
+    [spy] = [t for t in submitted.targets if t.symbol == "SPY"]
     assert spy.direction == "long"
     assert spy.invalidation == Decimal("672.1")
-    [call] = calls
-    assert call["model"] == MODEL
-    assert call["messages"][1] == {"role": "user", "content": "the prompt"}
-    assert [tool.function.name for tool in call["tools"]] == [
+    assert submitted.verdicts[0].approved_size == 0.08
+    first, second = calls
+    assert first["model"] == MODEL
+    assert first["messages"][1] == {"role": "user", "content": "the prompt"}
+    assert [tool.function.name for tool in first["tools"]] == [
         "get_forecast",
         "get_recent_decisions",
+        "submit_targets",
     ]
-    # Structured output: the schema of Targets is sent, in strict mode.
-    assert call["response_format"]["json_schema"]["name"] == "Targets"
-    assert call["response_format"]["json_schema"]["strict"] is True
+    # The schema of Targets, in strict mode; no structured final answer any more.
+    submit_tool = first["tools"][2].function
+    assert submit_tool.strict is True
+    assert "targets" in submit_tool.parameters["properties"]
+    assert "response_format" not in first
+    # The verdict goes back to Mistral, with what it may do next.
+    verdict = second["messages"][-1].content
+    assert "SPY: long 0.0800 accepted." in verdict
+    assert f"submit again ({MAX_SUBMISSIONS - 1} left)" in verdict
 
 
 def test_tool_result_goes_back_to_mistral(monkeypatch: pytest.MonkeyPatch) -> None:
     client, calls = fake_client(
         monkeypatch,
         tool_call("get_forecast", {"symbol": "SPY"}),
-        answer(book(LONG_SPY)),
+        submission(book(LONG_SPY)),
+        done(),
     )
 
-    decide(client, "the prompt", context(), list(UNIVERSE))
+    decide(client, "the prompt", context(), list(UNIVERSE), accept)
 
-    first, second = calls
+    first, second, _ = calls
     assert len(first["messages"]) == 2
     tool_reply = second["messages"][-1]
     assert tool_reply.tool_call_id == "call-get_forecast"
@@ -169,28 +194,14 @@ def test_malformed_tool_call_does_not_fail_the_cycle(
     client, calls = fake_client(
         monkeypatch,
         tool_call("get_recent_decisions", {}),
-        answer(book(LONG_SPY)),
+        submission(book(LONG_SPY)),
+        done(),
     )
 
-    targets = decide(client, "the prompt", context(), list(UNIVERSE))
+    [submitted] = decide(client, "the prompt", context(), list(UNIVERSE), accept)
 
-    assert targets.targets[0].direction == "long"
+    assert submitted.targets[0].direction == "long"
     assert "Invalid call" in calls[1]["messages"][-1].content
-
-
-def test_reasoning_chunks_are_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
-    # With tools, Large 4 answers with its reasoning first, then the JSON.
-    reply = AssistantMessage(
-        content=[
-            ThinkChunk(thinking=[TextChunk(text="SPY leans up.")]),
-            TextChunk(text=json.dumps(book(LONG_SPY))),
-        ]
-    )
-    client, _ = fake_client(monkeypatch, reply)
-
-    targets = decide(client, "the prompt", context(), list(UNIVERSE))
-
-    assert targets.targets[0].symbol == "SPY"
 
 
 def test_too_many_tool_rounds_fails(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,17 +210,98 @@ def test_too_many_tool_rounds_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     with pytest.raises(RuntimeError):
-        decide(client, "the prompt", context(), list(UNIVERSE))
+        decide(client, "the prompt", context(), list(UNIVERSE), accept)
 
 
-def test_invalid_book_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_invalid_submission_is_sent_back_and_not_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # A long with its stop above its target: refused, not traded.
-    client, _ = fake_client(
-        monkeypatch, answer(book(LONG_SPY | {"invalidation": 690.0}))
+    client, calls = fake_client(
+        monkeypatch,
+        submission(book(LONG_SPY | {"invalidation": 690.0})),
+        submission(book(LONG_SPY)),
+        done(),
     )
 
-    with pytest.raises(ValidationError):
-        decide(client, "the prompt", context(), list(UNIVERSE))
+    submissions = decide(client, "the prompt", context(), list(UNIVERSE), accept)
+
+    assert len(submissions) == 1
+    assert calls[1]["messages"][-1].content.startswith("Invalid submission")
+
+
+def test_submission_must_cover_only_the_symbols_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The LLM submits the whole universe while it was shown only SPY.
+    client, calls = fake_client(
+        monkeypatch,
+        submission(book(LONG_SPY)),
+        submission({"targets": [LONG_SPY]}),
+        done(),
+    )
+
+    [submitted] = decide(client, "the prompt", context(), ["SPY"], accept)
+
+    assert [t.symbol for t in submitted.targets] == ["SPY"]
+    assert "Invalid submission" in calls[1]["messages"][-1].content
+
+
+def test_revisions_stop_after_the_last_submission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Three submissions: the third verdict is final, Mistral is not called again.
+    client, calls = fake_client(
+        monkeypatch, *[submission(book(LONG_SPY))] * MAX_SUBMISSIONS
+    )
+
+    submissions = decide(client, "the prompt", context(), list(UNIVERSE), accept)
+
+    assert len(submissions) == len(calls) == MAX_SUBMISSIONS
+
+
+def test_extra_submission_in_the_last_round_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls_ = [
+        ToolCall(
+            id=f"call-{i}",
+            function=FunctionCall(
+                name="submit_targets", arguments=json.dumps(book(LONG_SPY))
+            ),
+        )
+        for i in range(MAX_SUBMISSIONS + 1)
+    ]
+    client, _ = fake_client(
+        monkeypatch, AssistantMessage(content="", tool_calls=calls_)
+    )
+
+    submissions = decide(client, "the prompt", context(), list(UNIVERSE), accept)
+
+    assert len(submissions) == MAX_SUBMISSIONS
+
+
+def test_answer_without_submission_gets_a_reminder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, calls = fake_client(monkeypatch, done(), submission(book(LONG_SPY)), done())
+
+    [submitted] = decide(client, "the prompt", context(), list(UNIVERSE), accept)
+
+    assert submitted.targets[0].symbol == "SPY"
+    assert calls[1]["messages"][-1] == {
+        "role": "user",
+        "content": "End by calling submit_targets.",
+    }
+
+
+def test_no_submission_after_the_reminder_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = fake_client(monkeypatch, done(), done())
+
+    with pytest.raises(ValueError, match="without submitting"):
+        decide(client, "the prompt", context(), list(UNIVERSE), accept)
 
 
 def test_prompt_has_positions_with_theses_then_new_opportunities(
@@ -221,7 +313,8 @@ def test_prompt_has_positions_with_theses_then_new_opportunities(
     ]
     tools = context()
     xle = Decision(
-        **(LONG_SPY | {"symbol": "XLE", "direction": "short", "thesis": "Oil down."})
+        **(LONG_SPY | {"symbol": "XLE", "direction": "short", "thesis": "Oil down."}),
+        expires_at=datetime(2026, 12, 9, 15, tzinfo=UTC),
     )
     save_cycle(
         tools.engine,
@@ -232,11 +325,13 @@ def test_prompt_has_positions_with_theses_then_new_opportunities(
         ),
     )
     client, _ = fake_client(
-        monkeypatch, answer({"targets": [flat("SPY"), flat("XLE"), flat("AAPL")]})
+        monkeypatch,
+        submission({"targets": [flat("SPY"), flat("XLE"), flat("AAPL")]}),
+        done(),
     )
     now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
 
-    prompt, _ = decide_book(
+    prompt, _, _ = decide_book(
         client, signals(SPY=0.58, XLE=0.44), positions, 100_000.0, now, tools
     )
 
@@ -244,6 +339,7 @@ def test_prompt_has_positions_with_theses_then_new_opportunities(
     mine, new = prompt.split("## New opportunities")
     # Each position comes with the thesis from the journal, read by the code.
     assert "XLE: short 50 shares, -0.0450 of equity. Thesis (short): Oil down." in mine
+    assert "deadline 2026-12-09T15:00+00:00." in mine
     assert "AAPL: long 10 shares, +0.0350 of equity. No thesis" in mine
     # SPY's thesis has no position (e.g. the stop was hit): not shown, SPY is judged
     # afresh as a new opportunity.
@@ -280,6 +376,10 @@ def test_prompt_states_the_edge_threshold() -> None:
     assert "short only if p_up is at most 0.45" in prompt
 
 
+def test_thesis_without_deadline_must_re_qualify() -> None:
+    assert deadline_text(Decision(**LONG_SPY)) == "no deadline: it must re-qualify now."
+
+
 def test_prompt_keeps_held_positions_in_the_band() -> None:
     # D-023: the band is about opening. Without this, a long opened at p_up 0.56 would be
     # closed at 0.54, paying the spread twice for noise.
@@ -311,10 +411,10 @@ def test_shown_symbols_have_an_edge_or_a_position() -> None:
 def test_book_shows_the_llm_only_symbols_with_an_edge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client, _ = fake_client(monkeypatch, answer({"targets": [LONG_SPY]}))
+    client, _ = fake_client(monkeypatch, submission({"targets": [LONG_SPY]}), done())
     now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
 
-    prompt, targets = decide_book(
+    prompt, targets, submissions = decide_book(
         client, signals(SPY=0.58), [], 100_000.0, now, context()
     )
 
@@ -324,6 +424,11 @@ def test_book_shows_the_llm_only_symbols_with_an_edge(
     assert by_symbol["SPY"].direction == "long"
     assert by_symbol["QQQ"].direction == "flat"
     assert by_symbol["QQQ"].rationale.startswith("Set by code: p_up 0.5000")
+    # The real risk engine reviewed it: the scripted invalidation (672.1) is above the
+    # price in these signals (100), so there is no room for a stop.
+    [verdict] = submissions[0].verdicts
+    assert verdict.approved_size == 0
+    assert verdict.notes[0].startswith("refused: stop 100.00")
 
 
 def test_book_without_edge_does_not_call_the_llm(
@@ -332,20 +437,12 @@ def test_book_without_edge_does_not_call_the_llm(
     client, calls = fake_client(monkeypatch)  # no reply scripted: a call would fail
     now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
 
-    prompt, targets = decide_book(client, signals(), [], 100_000.0, now, context())
+    prompt, targets, submissions = decide_book(
+        client, signals(), [], 100_000.0, now, context()
+    )
 
-    assert prompt is None and calls == []
+    assert prompt is None and calls == [] and submissions == []
     assert {t.direction for t in targets.targets} == {"flat"}
-
-
-def test_answer_must_cover_only_the_symbols_shown(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The LLM answers for the whole universe while it was shown only SPY.
-    client, _ = fake_client(monkeypatch, answer(book(LONG_SPY)))
-
-    with pytest.raises(ValidationError):
-        decide(client, "the prompt", context(), ["SPY"])
 
 
 def test_position_outside_the_universe_is_left_aside(
@@ -353,10 +450,10 @@ def test_position_outside_the_universe_is_left_aside(
 ) -> None:
     # A position opened by hand on a symbol Kelly does not trade.
     positions = [Position(symbol="TSLA", qty=10, side="long", market_value=4000.0)]
-    client, _ = fake_client(monkeypatch, answer({"targets": [LONG_SPY]}))
+    client, _ = fake_client(monkeypatch, submission({"targets": [LONG_SPY]}), done())
     now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
 
-    prompt, targets = decide_book(
+    prompt, targets, _ = decide_book(
         client, signals(SPY=0.58), positions, 100_000.0, now, context()
     )
 

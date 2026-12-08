@@ -1,8 +1,8 @@
 """Read-only access to the Alpaca paper account."""
 
 from alpaca.trading.client import TradingClient
+from alpaca.trading.models import Clock, TradeAccount
 from alpaca.trading.models import Position as AlpacaPosition
-from alpaca.trading.models import TradeAccount
 from pydantic import BaseModel
 
 from kelly.settings import Settings
@@ -61,8 +61,18 @@ def get_positions(client: TradingClient) -> list[Position]:
     return positions
 
 
+def market_is_open(client: TradingClient) -> bool:
+    """Whether the regular session is open now, from Alpaca's clock (holidays and early
+    closes included). The risk engine allows no change while it is closed."""
+    clock = client.get_clock()
+    # An unexpected answer stops the cycle rather than read as open or closed (D-014).
+    assert isinstance(clock, Clock) and isinstance(clock.is_open, bool)
+    return clock.is_open
+
+
 if __name__ == "__main__":
     client = make_client(Settings())
     print(get_account(client))
+    print(f"Market open: {market_is_open(client)}")
     for position in get_positions(client):
         print(position)

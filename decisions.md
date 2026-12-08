@@ -41,8 +41,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and how sure it is; the LLM checks that against news and context, then goes long or short,
     sized by conviction.
   - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
-- **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap,
-  stops and the kill switch) and, in live trading, a borrow fee and the dividends of the
+- **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap
+  and the stops, with a max loss per position, D-025) and, in live trading, a borrow fee and the dividends of the
   shorted stock (Alpaca paper trading simulates neither).
 - **Constraints this brings:** shorts only on easy-to-borrow symbols, in whole shares (Alpaca
   does not short fractional shares).
@@ -58,9 +58,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-005 — The LLM proposes, plain code decides (risk engine)
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** every LLM proposal goes through a deterministic risk engine (position limits,
-  exposure, market hours, stops, kill switch) before any order is sent. Every change it makes
+  exposure, market hours, stops, max loss per position) before any order is sent. Every change it makes
   is logged.
 - **Why:** an LLM can make mistakes; limits that protect money must not depend on it. This is
   what a client would expect, and it gives a measurable signal (how often proposals are
@@ -68,7 +68,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-006 — Fixed pipeline with one decision step, not a free-roaming agent
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** each cycle runs data → Timestral → news → LLM decision → risk → execution →
   journal. The LLM has tools to inspect the inputs, but the order of steps is fixed in code.
 - **Why:** predictable, testable, and every cycle can be replayed from the journal. That is
@@ -76,7 +76,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-007 — Our own thin agent loop on the `mistralai` SDK
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** chat completions with function calling and structured outputs, in our own loop.
 - **Why:** full control over prompts, tool calls and logging; easy to replay a cycle exactly.
 - **Alternatives:** Mistral's Agents / Conversations API (less code, but state lives on the
@@ -84,13 +84,13 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-008 — Hourly bars, about 3 decisions per trading day
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Why:** daily bars would give only 5 decisions in the week, too few to show anything.
   Hourly gives 15–20 decisions while staying far from high-frequency noise.
 
 ## D-009 — Timestral-209M run locally on CPU
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Why:** the brief says it runs free on CPU; 209M is the most accurate size and fast enough
   (around 100 ms per forecast). Can drop to 123M (almost the same accuracy) if memory on the
   server is tight.
@@ -234,7 +234,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-017 — FRED public CSV for macro past covariates
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** VIX close (`VIXCLS`) and 2- and 10-year Treasury yields (`DGS2`, `DGS10`), read
   from FRED's public CSV download, as daily **past** covariates for Timestral.
 - **Why:**
@@ -254,7 +254,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-018 — Known-future covariates: calendar, hand-kept event dates
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** for every future hourly bar, Timestral gets:
   - **session hour** and **weekday**, passed as numbers (see D-019 for why not categories);
   - **FOMC decision day** and **CPI release day** (0/1), from date lists kept by hand in
@@ -334,7 +334,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-021 — Target positions with a thesis, stops resting at the broker
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Context:** a trader usually opens a trade with a take-profit and a stop and then follows a
   fixed plan. If the plan is fixed in advance, the agent adds little. What should the agent
   manage, and what must code protect?
@@ -369,14 +369,13 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
     shorter, but a forgotten stop would vanish).
   - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
-    the next open, beyond the stop. The per-position cap and the kill switch bound that
-    loss.
+    the next open, beyond the stop. The per-position cap bounds that loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
   only job is the entry); stops checked only at each cycle (no protection between cycles).
 
 ## D-022 — The agent sees the risk engine's verdict; a reflection after the close
 
-- **Date:** 2026-12-07 · **Status:** Proposed
+- **Date:** 2026-12-07 · **Status:** Decided
 - **Context:** a common way to build a trading agent is to give an LLM a shell, scripts that
   read data and place orders, and risk rules written in its prompt (for example the
   MindStudio tutorial "build an AI trading agent with Claude Code and Alpaca"). It feels like
@@ -392,6 +391,13 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     most twice**; it is asked to explain each revision. Whatever it submits last, the risk
     engine's version is what gets executed: the loop changes what the agent knows, never the
     limits.
+  - **How the loop runs** (`llm.py`): `submit_targets` takes the schema of `Targets` in
+    Mistral's strict mode, so the final structured answer is gone. A submission is checked
+    like the answer was (one target per symbol shown, consistent levels); an invalid one is
+    sent back and not counted. Each verdict says how many revisions are left. The agent
+    accepts a verdict by ending its turn without another call; after the third submission
+    the loop stops on its own. An answer with no submission gets one reminder, then the
+    cycle fails (D-014). Every submission and its verdict is returned for the journal.
   - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
     what it did, which theses held or broke, what it would do differently. The review is saved
     in the journal and shown to the next cycles as notes, not as rules.
@@ -420,18 +426,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-023 — No long or short on a near-coin-flip forecast
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Context:** in the first real calls, Kelly opened positions on p_up between 0.47 and 0.53
   (e.g. a short on XLE at p_up 0.4716, confidence 0.48). The prompt said "only when the
   forecast gives an edge" with no number, and the model read any tilt as an edge.
 - **Choice:** a threshold: long only if p_up ≥ 0.55, short only if p_up ≤ 0.45
-  (`MIN_EDGE = 0.05` in `llm.py`). In between, flat. Enforced by code, in two places:
+  (`MIN_EDGE = 0.05` in `risk.py`). In between, flat. Enforced by code, in two places:
   - **Before the LLM:** the prompt shows only the symbols outside the band, plus those
     Kelly holds (it must be able to keep or close them: the rule is about opening). The
     code writes the flat decision of the others, with their p_up in the rationale, so every
     cycle still has one decision per symbol. With nothing to show, the LLM is not called.
-  - **After the LLM (step 6):** a new long needs p_up ≥ 0.55 and a new short p_up ≤ 0.45.
-    Filtering cannot stop a short on a symbol shown at p_up 0.58.
+  - **After the LLM (risk engine):** opening, adding to or flipping into a long needs
+    p_up ≥ 0.55, a short p_up ≤ 0.45. Filtering cannot stop a short on a symbol shown at
+    p_up 0.58 because Kelly holds it. A refused add keeps the position as it is; a refused
+    opening or flip goes flat (the agent asked to leave the side it held). Keeping,
+    reducing or closing needs no edge.
   - The prompt still states the rule, so the model knows why some symbols are missing.
 - **Why:**
   - A 7-hour forecast at p_up 0.52 is noise for practical purposes, while each trade pays
@@ -452,3 +461,156 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     To revisit if news (step 13) gives the LLM something the forecast does not have.
 - **Alternatives:** no threshold (the first calls: many trades on noise); a threshold on
   median_return instead (redundant with p_up, and in price units that differ per symbol).
+
+## D-024 — How the risk engine trims a book; FINRA's intraday margin rule
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice:** `risk.py` applies the limits of D-003 in a fixed order, and writes a note for
+  every change (read by the agent in step 6.7, D-022):
+  1. **Per position:** a size above 0.15 is cut to 0.15.
+  2. **Gross exposure** above 1.0: every position shrinks in the same proportion.
+  3. **Net exposure** outside ±0.5: only the side in excess shrinks (the longs if net is too
+     long), in the same proportion.
+  - Positions Kelly does not manage (outside the universe) count in both exposures as fixed
+    weights. If they alone break a limit, Kelly's side goes to 0, never past it.
+  - A float tolerance (1e-9) keeps a book exactly at a limit from being trimmed by a rounding
+    error.
+- **Why:**
+  - Proportional cuts keep the agent's relative convictions: if it wanted NVDA twice the
+    size of XLE, it still is. Picking which position to cut is the agent's job, through the
+    verdict of `submit_targets` (D-022): the code only knows numbers.
+  - For net exposure, shrinking only the side in excess fixes it without touching the hedge.
+    Shrinking both sides would lower gross exposure for nothing.
+  - Plain functions with no I/O: every rule is unit-tested and the same input gives the same
+    verdict, so any cycle can be replayed.
+- **FINRA check (asked before this step):** the pattern-day-trader rule ($25,000 minimum, day
+  trades counted) was replaced on 2026-06-04 by intraday margin standards under FINRA Rule
+  4210 (Regulatory Notice 26-10); Alpaca applies them in production. A call now comes from an
+  intraday margin deficit created by a customer action (a purchase, a short sale, a
+  withdrawal), not from price moves, and Alpaca's pre-trade checks reject an order that would
+  create one. A cash-collateralised book at most 100% gross stays far inside Reg T (50%
+  initial requirement), so the rule should never bind Kelly. Two things stay open: Alpaca
+  does not publish its house maintenance rate for shorts, and its pages do not say whether
+  paper accounts apply the rule. A rejected order is handled like any other (D-014, step 7).
+  Sources: FINRA Regulatory Notice 26-10; Alpaca, "The Intraday Margin Rule" and "FINRA Retires
+  the PDT Rule" (docs.alpaca.markets, alpaca.markets/blog).
+- **Alternatives:** cut only the largest positions (changes the agent's convictions more);
+  refuse the whole book when a limit breaks (one wrong size would cost a whole cycle).
+
+## D-025 — Stops per position: outside the noise, a max loss, trailing; no kill switch
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** the plan had an account-level kill switch: flatten everything and pause after
+  a daily drawdown. It closes a winning position because another one lost. Losses belong to
+  each position, and its stop is where they are handled.
+- **Choice:**
+  - **No kill switch** and no reduce-only mode at account level.
+  - **Max loss per position, as a share of the position:** the initial stop is at most 5%
+    from the entry price. A share of equity would make the stop too tight on a big position
+    and too loose on a small one; a share of the position gives every position the same risk
+    per share, whatever its size.
+  - **Initial stop outside the noise:** for a long, below the forecast's 10% quantile at the
+    position's horizon (the forecast's last hour, 7 hours ahead, if the horizon is longer);
+    for a short, above its 90% quantile. Most normal moves over the next hours then
+    stay inside the stop (see Risks for how often they do not). The agent's invalidation level is kept when it falls between that
+    noise level and the max loss; otherwise the code moves it to the nearer bound. When the
+    noise alone is wider than the max loss (NVDA's 21% range on 2026-12-07), the position is
+    not opened: a smaller size would not change the loss per share. Nor is it when the stop
+    would end up less than 0.1% from the entry price (the forecast puts almost all its
+    noise on the winning side): the next tick would hit it.
+  - **Trailing stop:** each position's stop is Alpaca's native `trailing_stop` order (GTC,
+    whole shares), trailing by the initial stop distance. It follows the best price since
+    entry and never moves back, so once the price has moved by more than that distance, the
+    stop locks in a profit without closing the trade. The trail is a percentage
+    (`trail_percent`, 2 decimals), not a dollar amount: the same distance at entry, and it
+    keeps the same risk per share as the price moves.
+  - **Around a trade** (`stops.py`): before it, the stop is cancelled on a close or a flip
+    and shrunk on a reduction, so Alpaca does not hold back the shares the trade needs
+    (D-021). After it, the stop is placed or resized to the position Alpaca reports, not
+    the target (an IOC order can fill partly); a resized stop keeps its trail. A position
+    left with no stop and no trail stops the cycle.
+  - **No unprotected position after a failed trade:** a stop cannot be sold through
+    (Alpaca rejects the sell, D-021). A reduction only shrinks the stop, so the shares kept
+    stay covered. A close or a flip has to cancel it; if the trade then fails or fills
+    partly, a new stop goes back on what is left at once, with the cancelled stop's trail.
+    It trails from the price now, so part of a profit the old stop had locked in may be
+    given back; the next cycle retries the close.
+- **Why:**
+  - A winning trade is not closed by noise (stop outside the forecast range), a losing one
+    costs at most 5% of its value, and a profit, once made, is mostly kept.
+  - A native trailing stop moves continuously, between cycles too; one moved by code would
+    move only about 3 times a day.
+- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short
+  position, and a buy that adds to a long while its sell stop rests (it may call it a
+  "potential wash trade", D-021; if so, the stop is cancelled before an add too).
+- **Risks:**
+  - A gap at the open can still go past any stop (D-021); the per-position cap bounds that
+    loss.
+  - **Noise will hit some stops.** The 10% quantile says where the price *ends* at the
+    horizon; a stop fires if the price *touches* it at any time before. For a random walk,
+    touching a level is about twice as likely as ending beyond it, so roughly 1 position in
+    5 can be stopped out by noise alone, a little more with the trail. The 80% range is one
+    choice of noise level: step 12 measures the real stop-out rate, and how often a stopped
+    position later reversed, before widening it.
+- **Alternatives:** the kill switch or a reduce-only mode (rejected: they punish winning
+  positions for a loss elsewhere); a fixed stop at the agent's level (no protection of
+  profits, and the first real calls put stops far inside the noise); a trailing stop moved
+  by code at each cycle (moves too rarely).
+
+## D-026 — No change while the market is closed; a minimum trade size, no turnover cap
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice:**
+  - **Market closed** (Alpaca's clock, holidays and early closes included): every position
+    is kept as it is, whatever the LLM asked, and the limits do not trim it (that would be
+    an order too). The limits apply again at the next cycle with the market open.
+  - **Minimum trade size:** a change smaller than 0.02 of equity is skipped and the position
+    kept as it is. A close (target flat, or cut to 0) always goes through. This runs before
+    the limits: a trim by the limits always goes through too, however small, because it
+    reduces risk. It runs again after the limits for openings and adds only: a trim can
+    leave one smaller than the minimum (0.10 cut to 0.008), which adds risk for nothing.
+    It is skipped unless skipping it would break the net exposure limit.
+  - **No turnover cap** (a limit on how much of the book one cycle can change, planned
+    before).
+- **Why:**
+  - Small resizes (0.10 to 0.11 every hour) each pay the spread and add nothing; a close must
+    never wait.
+  - The turnover cap guards against one bad answer flipping the whole book, but the
+    per-position cap, the exposure limits, the max loss per position (D-025) and the
+    direction check (D-023) already bound that. It would also slow every real move and need
+    exemptions for closes and stops.
+  - When a position is kept, its verdict takes the position's current side: the verdict is
+    what Kelly will hold, and the journal keeps what the LLM asked.
+- **Alternatives:** a turnover cap per cycle (rejected above); a minimum trade in dollars
+  (the same thing at a fixed equity, but a share of equity scales with the account).
+
+## D-027 — Horizon expiry: past its deadline, a position must re-qualify as if new
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** every cycle the agent restates a kept position in full, horizon included.
+  If the deadline were "this decision's time + its horizon", each keep would move it, and a
+  position would expire only when cycles stop running.
+- **Choice:**
+  - **The deadline is set when the position opens** (or flips): the start of its
+    `horizon_hours`-th session hour after that cycle. Session hours, like the forecast:
+    nights, weekends and holidays do not count. Keeping the position does not move it.
+  - **Past the deadline, the position must re-qualify as if new:** the direction check
+    treats it as an opening (D-023). It is kept only if p_up is still outside the band on
+    its side (≥ 0.55 for a long, ≤ 0.45 for a short); otherwise it is closed. A position
+    that re-qualifies gets a new deadline from that cycle; its trailing stop stays as it
+    is, with the profit it has locked in.
+  - Nothing happens while the market is closed (D-026): the check runs at the next cycle
+    with the market open.
+  - **A position with no thesis, or a thesis with no deadline, counts as expired.** This
+    happens when Kelly asked for flat but the position stayed (the close did not fill, or
+    the market was closed): the journal says flat, the broker says held. Without this rule
+    such a position would never expire.
+- **Why:**
+  - Every position has a time limit, and staying past it takes a fresh edge, not just the
+    agent saying "keep". A thesis written for 7 hours is not a reason to hold for a week.
+  - No close and reopen when the edge is still there: that would pay the spread twice and
+    leave the symbol unheld for a cycle.
+  - It reuses the direction check: one rule for "may Kelly hold this side now".
+- **Alternatives:** close at the deadline and let the agent reopen (a round trip for
+  nothing); renew the deadline at every keep (fires only when Kelly is down).
+

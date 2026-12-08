@@ -46,7 +46,8 @@ uv run python -m kelly.pipeline
 ```
 
 Ask Kelly for a decision: forecasts, the paper account and one call to Mistral Large 4
-(needs `MISTRAL_API_KEY`). It prints the prompt and the target positions; no order is sent:
+(needs `MISTRAL_API_KEY`). It prints the prompt, the target positions and the risk engine's
+verdict on each submission; no order is sent:
 
 ```bash
 cd backend

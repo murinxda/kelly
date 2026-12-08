@@ -6,15 +6,18 @@ Prices are exact decimals with 4 places (fills can be sub-penny); quantities are
 shares (D-021).
 """
 
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import pandas as pd
 from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, event
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, Session, SQLModel, col, create_engine, select
 
 from kelly.decision import TargetPosition
+from kelly.risk import deadline
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -69,6 +72,8 @@ class Decision(TargetPosition, table=True):
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     approved_size: float | None = None  # after the risk engine
     risk_note: str | None = None  # why the risk engine changed it, if it did
+    # When the position's horizon passes: set at its opening, kept while it is (D-027).
+    expires_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
 
 
 class TradeOrder(SQLModel, table=True):
@@ -170,3 +175,55 @@ def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
             .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
         ).all()
     return list(cycles)
+
+
+def expired_symbols(
+    theses: Mapping[str, Decision], now: datetime, held: Collection[str]
+) -> set[str]:
+    """The symbols whose thesis is past its deadline: to stay, they must re-qualify (D-027).
+
+    A thesis with no deadline counts as expired, rather than as never expiring; so does a
+    position in `held` with no thesis at all (a close that did not fill, or held while the
+    market was closed): it has lost its reason to exist.
+    """
+    past = {
+        symbol
+        for symbol, thesis in theses.items()
+        if thesis.expires_at is None or now >= thesis.expires_at
+    }
+    return past | (set(held) - set(theses))
+
+
+def set_deadline(
+    decision: Decision,
+    thesis: Decision | None,
+    weight: float,
+    expired: bool,
+    started_at: datetime,
+    session_starts: pd.DatetimeIndex,
+) -> None:
+    """Give a decision its deadline (D-027).
+
+    `thesis` is the symbol's latest thesis in the journal, and `weight` the signed weight
+    Kelly holds now (from the broker). Keeping a position on the same side carries its
+    deadline; an opening, a flip, or a position past its deadline that re-qualified gets a
+    new one, from this cycle and its horizon. The journal records proposals, not fills:
+    a thesis the risk engine refused has no position behind it, so `weight` decides
+    whether there is a position to keep, not the thesis.
+    """
+    side = 1 if decision.direction == "long" else -1
+    if decision.direction == "flat":
+        decision.expires_at = None
+    elif (
+        weight * side > 0
+        and thesis is not None
+        and thesis.direction == decision.direction
+        and thesis.expires_at is not None
+        and not expired
+    ):
+        decision.expires_at = thesis.expires_at
+    else:
+        assert decision.horizon_hours is not None  # a long or short has one (Targets)
+        decision.expires_at = deadline(
+            started_at, decision.horizon_hours, session_starts
+        )
