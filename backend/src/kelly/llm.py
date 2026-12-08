@@ -9,6 +9,7 @@ of being traded (D-014). Step 6 replaces this final answer with the `submit_targ
 """
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -30,6 +31,8 @@ from kelly.decision import TargetPosition, Targets
 from kelly.journal import Decision, latest_theses, recent_cycles
 from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
+
+log = logging.getLogger(__name__)
 
 # A dated version, not "mistral-large-latest": the model must not change under Kelly
 # during the week, or cycles could not be compared or replayed.
@@ -314,6 +317,15 @@ def decide_book(
     Returns the prompt (for the journal) and the targets. With nothing to show, the LLM is
     not called and the prompt is None.
     """
+    # A position outside the universe (opened by hand, say) has no forecast and no valid
+    # target: shown to the LLM, its answer for it would fail every cycle. Left aside, loudly.
+    for p in positions:
+        if p.symbol not in UNIVERSE:
+            log.warning(
+                "%s position is outside the universe: Kelly does not manage it",
+                p.symbol,
+            )
+    positions = [p for p in positions if p.symbol in UNIVERSE]
     shown = shown_symbols(signals, positions)
     flats = [
         no_edge(str(symbol), p_up)

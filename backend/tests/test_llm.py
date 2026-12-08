@@ -346,3 +346,20 @@ def test_answer_must_cover_only_the_symbols_shown(
 
     with pytest.raises(ValidationError):
         decide(client, "the prompt", context(), ["SPY"])
+
+
+def test_position_outside_the_universe_is_left_aside(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A position opened by hand on a symbol Kelly does not trade.
+    positions = [Position(symbol="TSLA", qty=10, side="long", market_value=4000.0)]
+    client, _ = fake_client(monkeypatch, answer({"targets": [LONG_SPY]}))
+    now = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
+
+    prompt, targets = decide_book(
+        client, signals(SPY=0.58), positions, 100_000.0, now, context()
+    )
+
+    assert prompt is not None and "TSLA" not in prompt
+    assert [t.symbol for t in targets.targets] == list(UNIVERSE)
+    assert "TSLA position is outside the universe" in caplog.text
