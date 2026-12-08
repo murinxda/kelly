@@ -791,8 +791,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     average price. A rejected order is recorded like the others: the position read back
     afterwards says what happened.
   - **An order Alpaca refuses outright** (an HTTP error such as "insufficient qty" or
-    "potential wash trade", its usual way to refuse) **stops the cycle** (D-014), but only
-    after the symbol's stop is made to match the position again: a stop cancelled for a
+    "potential wash trade", its usual way to refuse), or any other error while it is sent
+    (the cycle's time limit, D-038), **stops the cycle** (D-014), but only after the
+    symbol's stop is made to match the position again: a stop cancelled for a
     close goes back on at once. Trades of that symbol already done this cycle are not
     returned for the journal; the broker's positions stay the truth.
   - **A trade that has not ended after 60 seconds stops the cycle** (D-014), like a stop:
@@ -863,9 +864,14 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   worker is therefore a plain loop in its own process, next to the API, that runs one cycle
   after the other in its main thread. Kelly never needs two things at once: each step needs
   the previous one, and the orders are sequential on purpose (D-021).
-- **Known cost:** a timeout during execution is like any crash there: an order may be sent
-  and not recorded, and a stop freed before a stuck trade stays so until the next cycle
-  (D-036).
+- **A timeout during a trade puts the stop back first:** `trade_symbol` catches any
+  error around its orders, `CycleTimeout` included, makes the stop match the position,
+  then raises it again. After the 15:20 cycle, a stop left cancelled would stay so until
+  10:20 the next day. The alarm fires once: putting the stop back has no time limit, but
+  takes at most three calls.
+- **Known cost:** an order may be sent and not recorded, and if the trade is still pending
+  when the alarm fires, Alpaca may refuse the stop next to it: the cycle then fails on that
+  refusal, and the stop comes back at the next cycle (D-036).
 - **Alternatives:** one process per cycle, killed at the deadline (the strongest, but
   Timestral reloads every cycle and it is more code); a timeout per client (`timeout_ms`
   for Mistral, but Alpaca would need a private attribute patched, which an SDK update can

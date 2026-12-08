@@ -21,6 +21,7 @@ from alpaca.trading.requests import (
     TrailingStopOrderRequest,
 )
 
+from kelly.cycle import CycleTimeout
 from kelly.execution import PlannedOrder
 from kelly.journal import Cycle, load_cycle, make_engine, save_cycle
 from kelly.market_data import Quote
@@ -465,6 +466,23 @@ def test_close_refused_outright_puts_the_stop_back_then_fails() -> None:
     client.get_open_position.return_value = position(10)  # before and after
 
     with pytest.raises(APIError):
+        trading(client, 10, STOP, planned("sell", 10, False))
+    stop = client.submit_order.call_args.args[0]
+    assert isinstance(stop, TrailingStopOrderRequest)
+    assert (stop.side, stop.qty, stop.trail_percent) == ("sell", 10, STOP.trail_percent)
+
+
+def test_time_limit_during_a_close_puts_the_stop_back_then_fails() -> None:
+    # The cycle's alarm fires while the close waits (D-038): after the 15:20 cycle, a
+    # missing stop would stay missing until 10:20 the next day.
+    client = new_order_client(
+        order(OrderStatus.CANCELED, OLD), stop_order(OrderStatus.NEW, 10)
+    )
+    client.get_order_by_client_id.side_effect = CycleTimeout("over the time limit")
+    client.submit_order.return_value = stop_order(OrderStatus.PENDING_NEW, 10)
+    client.get_open_position.return_value = position(10)  # before and after
+
+    with pytest.raises(CycleTimeout):
         trading(client, 10, STOP, planned("sell", 10, False))
     stop = client.submit_order.call_args.args[0]
     assert isinstance(stop, TrailingStopOrderRequest)
