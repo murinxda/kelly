@@ -882,3 +882,32 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a `dry_run` column on the cycle (a schema change for what the status
   already says); stopping before the order planning (the notes would not say what would
   have been sent).
+
+## D-040 — The worker: three cycles a day at fixed New York times
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`worker.py`):
+  - Cycles at **10:20, 12:20 and 15:20 New York time**, on trading days only, from
+    Alpaca's calendar. A time at or past the close is skipped (on an early close at 13:00,
+    only 10:20 and 12:20 run).
+  - A **plain loop in its own process**: it loads Timestral once, sleeps until the next
+    cycle, runs it in its main thread (the time limit's alarm needs it, D-038), and starts
+    again. A worker started late waits for the next cycle; it does not catch up.
+  - If the calendar cannot be read, the worker logs it and retries five minutes later; a
+    cycle journals its own errors.
+  - **Dry run is a command option** (`--dry-run`), not a setting. **`--once`** runs one
+    cycle at once and stops, to test a change without waiting for the schedule; outside
+    market hours that cycle plans no order (the market is closed for the risk engine).
+- **Why:**
+  - 10:20 is the first moment the 9:00 bar is complete in the SIP feed (15 minutes
+    delayed, D-015); 15:20 leaves 40 minutes before the close for the orders; 12:20 sits
+    between them. Three cycles a day is what the stops and theses were sized for (D-021,
+    D-025).
+  - A time past the close would decide nothing (the risk engine holds every position while
+    the market is closed) and still cost an LLM call.
+  - An option keeps the switch where the worker is started (the command line, or Docker's
+    command), without a new setting to document.
+- **Alternatives:** every hour from 10:20 to 15:20 (6 LLM calls a day for a 7-hour
+  forecast horizon that moves little in an hour); a scheduling library such as APScheduler
+  (runs jobs in threads, where the alarm does not work); a `DRY_RUN` environment variable
+  (one more setting for the same switch).

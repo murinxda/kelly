@@ -282,9 +282,10 @@ trading.
 - [x] Dry-run mode (everything except sending orders, D-039)
 - [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
       shown to the next cycles (D-022)
-- [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars
-      are 15 minutes delayed); a plain loop in its own process, next to the API, running
-      the cycles in its main thread (the time limit's alarm needs it, D-038)
+- [x] Scheduler worker: cycles at 10:20, 12:20 and 15:20 New York time on trading days
+      (SIP bars are 15 minutes delayed); a plain loop in its own process, next to the API,
+      running the cycles in its main thread (the time limit's alarm needs it, D-038),
+      `--dry-run` option (D-040)
 
 ### 9. `deploy` — go live
 - [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)
