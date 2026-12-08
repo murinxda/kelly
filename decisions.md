@@ -630,7 +630,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-030 — Two paper accounts: one for tests, one for the demo
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:** two Alpaca paper accounts. The **test** account (the one used so far) takes
   the checks that place real orders (`paper_checks.py`) and the runs from a laptop. The
   **production** account belongs to the deployed Kelly only, for the demo.
@@ -647,7 +647,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-031 — From the verdict to orders: whole shares, reductions first, flips in two
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`execution.py`, `plan_orders`):
   - **Whole shares, rounded toward zero:** approved weight × equity ÷ price, truncated. A
     position is never bigger than the risk engine approved.
@@ -667,7 +667,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-032 — Live price check: an opening waits if the price moved a quarter of its range
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Context:** the agent decides on the last hourly close, about 20 minutes old when the
   cycle starts at :20 (SIP bars are 15 minutes delayed on the free plan), plus a minute or
   two for the forecast and the LLM; orders go out at the live IEX quote. If the price has
@@ -695,7 +695,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-033 — Decide on the live price, not the last close
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Context:** a cycle runs at about :20, because SIP bars are 15 minutes delayed on the
   free plan: the last hourly close is then about 20 minutes old. Measuring the signals from
   it asks "will the price end above where it was 20 minutes ago?", and orders went out at
@@ -721,7 +721,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-034 — IOC limit price: half the spread past the quote, at least 0.05%
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`execution.py`, `limit_price`):
   - A buy's limit is the ask plus a buffer, a sell's the bid minus it. The **buffer is half
     the bid-ask spread, with a floor of 0.05% of the price** (`MIN_BUFFER`).
@@ -742,7 +742,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-035 — Stop orders: wait until Alpaca confirms, fail on anything unexpected
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`orders.py`):
   - Every placement, resize or cancel of a trailing stop **returns only once Alpaca reports
     the final state**: resting (`new`, or `accepted` off hours) for a placement or resize,
@@ -770,7 +770,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-036 — Sending a trade: Kelly's own order id, wait until it ends, one fill per order
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`orders.py`, `send_order`):
   - Every trade carries a **`client_order_id` built from the cycle, the symbol, the
     order's place among the symbol's orders, its side and its quantity**
