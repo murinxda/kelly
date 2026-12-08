@@ -5,7 +5,9 @@ with a note the agent can read for every change (D-022).
 """
 
 from collections.abc import Mapping
+from typing import Literal
 
+import pandas as pd
 from pydantic import BaseModel
 
 from kelly.decision import TargetPosition
@@ -14,6 +16,9 @@ MAX_POSITION = 0.15  # per symbol, fraction of equity
 MAX_GROSS = 1.0  # sum of absolute positions: no leverage (D-003)
 MAX_NET = 0.5  # longs minus shorts, either way
 MIN_TRADE = 0.02  # a smaller change is skipped, except a close (D-026)
+MAX_LOSS = 0.05  # the initial stop is at most this far from the entry price (D-025)
+# ...and at least this far: a closer stop would be hit by the next tick.
+MIN_STOP_DISTANCE = 0.001
 # Float sums are not exact (0.1 + 0.2 gives 0.30000000000000004): a book exactly at a
 # limit must not be trimmed by a rounding error.
 TOLERANCE = 1e-9
@@ -114,3 +119,62 @@ def hold(v: Verdict, weight: float, reason: str) -> None:
 def cut(v: Verdict, size: float, reason: str) -> None:
     v.notes.append(f"cut from {v.approved_size:.4f} to {size:.4f}: {reason}")
     v.approved_size = size
+
+
+class Stop(BaseModel):
+    """Where a new position's initial stop goes; no price means the position is refused."""
+
+    price: float | None
+    note: str
+
+
+def initial_stop(
+    direction: Literal["long", "short"],
+    entry: float,
+    forecast: pd.DataFrame,
+    horizon_hours: int,
+    invalidation: float,
+) -> Stop:
+    """The initial stop of a new position: beyond the forecast's noise, within the max loss.
+
+    The noise is the forecast's 80% range at the position's horizon (the last forecast hour
+    if the horizon is longer): a long's stop goes below the 10% quantile, a short's above
+    the 90%. The agent's invalidation level is kept when it falls between the noise and
+    the max loss, and moved to the nearer bound otherwise. When the noise alone is wider
+    than the max loss, the position is refused: a smaller size would not change the loss
+    per share (D-025).
+    """
+    at_horizon = forecast.iloc[min(horizon_hours, len(forecast)) - 1]
+    if direction == "long":
+        max_loss = entry * (1 - MAX_LOSS)
+        noise = min(float(at_horizon[0.1]), entry)
+        if noise < max_loss:
+            return Stop(price=None, note=refusal(noise, entry))
+        stop = min(max(invalidation, max_loss), noise)
+    else:
+        max_loss = entry * (1 + MAX_LOSS)
+        noise = max(float(at_horizon[0.9]), entry)
+        if noise > max_loss:
+            return Stop(price=None, note=refusal(noise, entry))
+        stop = max(min(invalidation, max_loss), noise)
+    if abs(stop / entry - 1) < MIN_STOP_DISTANCE - TOLERANCE:
+        # The forecast puts almost all its noise on the winning side: no room for a stop.
+        return Stop(
+            price=None,
+            note=f"refused: stop {stop:.2f} within {MIN_STOP_DISTANCE:.1%} of the entry "
+            f"price {entry:.2f}",
+        )
+    if stop == invalidation:
+        return Stop(price=stop, note=f"stop at the agent's invalidation {stop:.2f}")
+    bound = "the forecast noise" if stop == noise else f"the max loss of {MAX_LOSS}"
+    return Stop(
+        price=stop, note=f"invalidation {invalidation:.2f} moved to {stop:.2f}: {bound}"
+    )
+
+
+def refusal(noise: float, entry: float) -> str:
+    return (
+        f"refused: the forecast noise reaches {noise:.2f}, "
+        f"{abs(noise / entry - 1):.1%} from the entry price {entry:.2f}, "
+        f"beyond the max loss of {MAX_LOSS:.0%}"
+    )

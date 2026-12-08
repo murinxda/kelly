@@ -1,11 +1,12 @@
 from decimal import Decimal
 from typing import Literal
 
+import pandas as pd
 import pytest
 
 from kelly.decision import TargetPosition
 from kelly.market_data import UNIVERSE
-from kelly.risk import MAX_GROSS, MAX_NET, Verdict, apply_limits
+from kelly.risk import MAX_GROSS, MAX_NET, Verdict, apply_limits, initial_stop
 
 
 def target(
@@ -192,3 +193,74 @@ def test_limits_still_trim_a_kept_position() -> None:
         "kept at +0.1600: change below 0.02",
         "cut from 0.1600 to 0.1500: at most 0.15 per symbol",
     ]
+
+
+def forecast(low: float, high: float) -> pd.DataFrame:
+    # Three hours ahead, 10% / 50% / 90% quantiles. The second hour is the one tested;
+    # the third is wider, to check the position's horizon is the one read.
+    return pd.DataFrame(
+        [[99.0, 100.0, 101.0], [low, 100.0, high], [80.0, 100.0, 120.0]],
+        index=[1, 2, 3],
+        columns=[0.1, 0.5, 0.9],
+    )
+
+
+def test_long_stop_at_the_agent_invalidation() -> None:
+    # Noise down to 97, max loss down to 95: an invalidation at 96 is kept.
+    stop = initial_stop("long", 100.0, forecast(97.0, 103.0), 2, invalidation=96.0)
+
+    assert stop.price == 96.0
+    assert stop.note == "stop at the agent's invalidation 96.00"
+
+
+def test_long_stop_inside_the_noise_moves_below_it() -> None:
+    # The first real call put stops at 0.3% against a much wider range.
+    stop = initial_stop("long", 100.0, forecast(97.0, 103.0), 2, invalidation=99.7)
+
+    assert stop.price == 97.0
+    assert stop.note == "invalidation 99.70 moved to 97.00: the forecast noise"
+
+
+def test_long_stop_beyond_the_max_loss_moves_up_to_it() -> None:
+    stop = initial_stop("long", 100.0, forecast(97.0, 103.0), 2, invalidation=90.0)
+
+    assert stop.price == pytest.approx(95.0)
+    assert "moved to 95.00: the max loss of 0.05" in stop.note
+
+
+def test_short_stop_mirrors_the_long() -> None:
+    def short(invalidation: float) -> float | None:
+        return initial_stop(
+            "short", 100.0, forecast(97.0, 103.0), 2, invalidation
+        ).price
+
+    assert short(104.0) == 104.0  # kept
+    assert short(100.5) == 103.0  # inside the noise: moved above it
+    assert short(110.0) == pytest.approx(105.0)  # beyond the max loss: moved to it
+
+
+def test_noise_wider_than_the_max_loss_is_refused() -> None:
+    # NVDA on 2026-12-07: an 80% range of about 21%.
+    stop = initial_stop("long", 100.0, forecast(90.0, 110.0), 2, invalidation=96.0)
+
+    assert stop.price is None
+    assert stop.note.startswith("refused: the forecast noise reaches 90.00, 10.0%")
+
+
+def test_horizon_longer_than_the_forecast_reads_its_last_hour() -> None:
+    # The last hour's range (80 to 120) is wider than the max loss.
+    assert initial_stop("long", 100.0, forecast(97.0, 103.0), 24, 96.0).price is None
+
+
+def test_stop_too_close_to_the_entry_price_is_refused() -> None:
+    # A forecast whose 10% quantile is barely below the entry leaves no room for a stop.
+    stop = initial_stop("long", 100.0, forecast(99.95, 103.0), 2, invalidation=99.99)
+
+    assert stop.price is None
+    assert stop.note == "refused: stop 99.95 within 0.1% of the entry price 100.00"
+
+
+def test_stop_at_the_minimum_distance_is_kept() -> None:
+    stop = initial_stop("long", 100.0, forecast(99.9, 103.0), 2, invalidation=99.95)
+
+    assert stop.price == 99.9

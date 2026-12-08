@@ -500,11 +500,14 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and too loose on a small one; a share of the position gives every position the same risk
     per share, whatever its size.
   - **Initial stop outside the noise:** for a long, below the forecast's 10% quantile at the
-    horizon; for a short, above its 90% quantile. A normal move over the next hours then
+    position's horizon (the forecast's last hour, 7 hours ahead, if the horizon is longer);
+    for a short, above its 90% quantile. A normal move over the next hours then
     stays inside the stop. The agent's invalidation level is kept when it falls between that
     noise level and the max loss; otherwise the code moves it to the nearer bound. When the
     noise alone is wider than the max loss (NVDA's 21% range on 2026-12-07), the position is
-    not opened: a smaller size would not change the loss per share.
+    not opened: a smaller size would not change the loss per share. Nor is it when the stop
+    would end up less than 0.1% from the entry price (the forecast puts almost all its
+    noise on the winning side): the next tick would hit it.
   - **Trailing stop:** each position's stop is Alpaca's native `trailing_stop` order (GTC,
     whole shares), trailing by the initial stop distance. It follows the best price since
     entry and never moves back, so once the price has moved by more than that distance, the

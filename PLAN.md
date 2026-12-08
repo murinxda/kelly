@@ -217,17 +217,19 @@ trading.
 - [x] Market clock from Alpaca: is the market open now
 - [x] Market hours (no change while closed) and minimum trade size (0.02 of equity, closes
       excepted; no turnover cap, D-026)
-- [ ] Initial stop: beyond the forecast's 80% range (noise), at most 5% from the entry price
+- [x] Initial stop: beyond the forecast's 80% range (noise), at most 5% from the entry price
       (max loss per position); a position whose noise is wider than that is refused (D-025;
-      the first real call put stops at 0.3% against a 6% range)
+      the first real call put stops at 0.3% against a 6% range). A pure function for now:
+      `submit_targets` applies it to every opening
 - [ ] Trailing stops: a native `trailing_stop` order (GTC) at Alpaca for every position,
       trailing by the initial stop distance; moved or cancelled when the position changes
 - [ ] Direction check: opening or adding to a long needs p_up ≥ 0.55, to a short p_up ≤ 0.45,
       flips included (filtering the prompt cannot stop a short on p_up 0.58, D-023)
 - [ ] Horizon expiry: close a position whose horizon has passed and whose thesis was not
       renewed with a new horizon (a mechanical exit, like the stop, not left to the LLM)
-- [ ] `submit_targets` tool: returns the risk engine's verdict to the agent, which may revise
-      at most twice; every proposal and verdict journaled (D-022)
+- [ ] `submit_targets` tool: applies the initial stops to openings (a refused one goes to 0
+      before the limits, freeing room for the others), returns the risk engine's verdict to
+      the agent, which may revise at most twice; every proposal and verdict journaled (D-022)
 
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole shares (shorts and stop orders need them),
