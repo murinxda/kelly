@@ -628,7 +628,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
-## D-028 — Two paper accounts: one for tests, one for the demo
+## D-030 — Two paper accounts: one for tests, one for the demo
 
 - **Date:** 2026-12-08 · **Status:** Proposed
 - **Choice:** two Alpaca paper accounts. The **test** account (the one used so far) takes
