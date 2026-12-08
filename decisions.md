@@ -811,7 +811,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-037 — One cycle in the journal: saved as running first, decisions before orders
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`cycle.py`, `run_cycle`):
   - The cycle is **saved as `running` before anything else**: its id goes in the order ids
     (D-036), and a cycle that crashes stays visible in the journal.
@@ -837,7 +837,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-038 — A failed cycle is journaled; 20-minute limit by a system alarm
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`cycle.py`, `run_cycle`, `time_limit`):
   - **Any error ends the cycle as `failed`**, with the error in the journal and in the log,
     and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
@@ -879,7 +879,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-039 — Dry run: the whole cycle but the orders, never counted as theses
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`cycle.py`, `run_cycle(dry_run=True)`):
   - A dry run does **everything but send the orders**: data, forecast, the LLM's decision,
     the risk engine, the journal, and the order planning with its checks (easy to borrow,
@@ -898,7 +898,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-040 — The worker: three cycles a day at fixed New York times
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice** (`worker.py`):
   - Cycles at **10:20, 12:20 and 15:20 New York time**, on trading days only, from
     Alpaca's calendar. A time at or past the close is skipped (on an early close at 13:00,
