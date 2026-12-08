@@ -295,8 +295,10 @@ trading.
 - [x] First orders on the test account: one cycle without `--dry-run` during a session
       (`worker --once`); check the fills, the stops resting at Alpaca, partial fills, and
       that the position read right after a fill is up to date (cycle 2, D-036)
-- [ ] Docker Compose (API, worker, Postgres): the worker's command, a Postgres driver, the
-      journal on Postgres
+- [ ] The journal on a managed Postgres in production (Neon): a Postgres driver, stale
+      connections checked before use; SQLite stays the local default (D-041)
+- [ ] Docker Compose: the API and the worker from the same image, restarted if they stop;
+      the database is the remote URL, not a container
 - [ ] Deploy to the VM with the production Alpaca account (D-030), document it in the
       README. **Kelly starts trading live.**
 
@@ -342,6 +344,8 @@ Presentation prep happens outside the repository.
       credits).
 - [x] Open an Alpaca paper account and create API keys (the test account, D-030).
 - [ ] Open the production Alpaca paper account and create its API keys (D-030).
-- [ ] Choose and create the VM that runs Docker Compose (API, worker, Postgres).
+- [ ] Choose and create the VM that runs Docker Compose (API and worker, about 4 GB of RAM
+      for Timestral).
+- [ ] Create the production database on Neon (free plan) and keep its URL for the VM.
 - [ ] Hugging Face account and token, if the Timestral weights are gated.
 - [x] Pick the project name: **Kelly**.

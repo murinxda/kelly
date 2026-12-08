@@ -109,8 +109,14 @@ class Fill(SQLModel, table=True):
 
 
 def make_engine(database_url: str) -> Engine:
-    """Connect to the database and create any missing table."""
-    engine = create_engine(database_url)
+    """Connect to the database and create any missing table.
+
+    SQLite locally (the default `DATABASE_URL`), a managed Postgres in production (D-041):
+    `postgresql+psycopg://...?sslmode=require`. A managed Postgres closes idle connections
+    (Neon's free plan suspends the database after a few idle minutes): each connection is
+    checked before use and replaced if it died, instead of failing the next cycle.
+    """
+    engine = create_engine(database_url, pool_pre_ping=True)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", enable_foreign_keys)
     SQLModel.metadata.create_all(engine)

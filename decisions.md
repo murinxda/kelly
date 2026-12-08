@@ -312,7 +312,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   query would have to quote it.
   Fixed fields (symbol, size, quantity, price) are columns; snapshots whose shape will grow
   with Kelly (inputs Kelly saw, the LLM's raw output) are JSON columns. The same code runs on
-  SQLite locally and Postgres on the server.
+  SQLite locally and Postgres on the server (a managed one, Neon: D-041).
 - **Why:**
   - A SQLModel table is also a Pydantic model, like the rest of the code: the read API
     (step 10) can return rows directly, with no second set of schemas to keep in sync.
@@ -960,3 +960,31 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   forecast horizon that moves little in an hour); a scheduling library such as APScheduler
   (runs jobs in threads, where the alarm does not work); a `DRY_RUN` environment variable
   (one more setting for the same switch).
+
+## D-041 — Production journal on a managed Postgres (Neon); Docker for the API and worker only
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:**
+  - In production the journal lives on a **managed Postgres, Neon's free plan**, reached
+    through `DATABASE_URL` (`postgresql+psycopg://...?sslmode=require`) with the **psycopg**
+    driver (`psycopg[binary]`: compiled, nothing to install in the image).
+  - **SQLite stays the local default**: a laptop's `.env` does not set `DATABASE_URL`. The
+    production URL is passed for a single command when reading the production journal
+    (`DATABASE_URL=... python -m kelly.journal`), so a laptop run on the test account never
+    writes into the demo's journal (D-030).
+  - Each pooled connection is **checked before use** (`pool_pre_ping`): Neon closes idle
+    connections when it suspends the database, and a dead connection would otherwise fail
+    the next cycle.
+  - **Docker Compose runs the API and the worker only**, from the same image (D-029); there
+    is no Postgres container.
+- **Why:**
+  - Nothing to run or back up for the database, and the journal (the demo's evidence)
+    survives the VM. It can be read from a laptop to debug.
+  - The worker still needs a machine always on with about 1.5 GB of RAM for Timestral, which
+    free container plans do not give: a small VM runs the image.
+- **Costs:** an external dependency; the free database wakes up in a fraction of a second at
+  the first query after an idle spell (three cycles a day: negligible). The free plan's
+  limits are far above a journal of a few MB.
+- **Alternatives:** a Postgres container next to the worker (a volume and backups to look
+  after); SQLite on a VM volume (works, a single writer, but the journal goes with the VM and
+  cannot be read from a laptop).

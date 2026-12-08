@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.165.2",
     "mistralai>=3.11.0",
     "pandas>=3.1.2",
+    "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "sqlmodel>=0.0.50",
     "timestral",
