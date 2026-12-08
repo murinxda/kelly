@@ -614,3 +614,32 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
+## D-028 — Backend Docker image: slim Python, locked uv install, weights in a volume
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:** `backend/Dockerfile`, two stages.
+  - **Base image:** `python:3.12-slim` (Debian). Same Python as `.python-version`; torch
+    and pandas ship Linux wheels for it (Alpine's musl would force builds from source).
+  - **Dependencies:** the build stage copies uv (pinned, 0.13.12) and runs
+    `uv sync --locked --no-dev`: exactly the versions in `uv.lock`, as in CI, without the dev
+    tools. Dependencies install first, alone, so changing the code does not reinstall them.
+    git is installed there only, for Timestral's GitHub source.
+  - **CPU-only torch:** nothing to add: `pyproject.toml` already takes torch from the
+    PyTorch CPU index on Linux.
+  - **Runtime stage:** only Python and the `.venv` (no uv, no git), run as a plain user
+    `kelly`, not root.
+  - **Timestral weights downloaded at the first forecast, not baked in:** `HF_HOME` is
+    `/data/huggingface`; mount a volume there so the download (about 840 MB) happens once.
+  - **Start:** `uvicorn kelly.main:app --host 0.0.0.0 --port 8000`. Secrets come from the
+    environment (`--env-file .env`), never from the image.
+- **Why:**
+  - Weights in a volume keep the image smaller and the build fast, and code changes never
+    ship the 840 MB again. The cost is one download at the first start on the server.
+    CI's `HF_HUB_OFFLINE=1` is unaffected: CI does not build the image.
+  - A non-root user limits what a bug in the app can do in the container.
+- **Alternatives:** bake the weights in at build time (no download at start, but an image
+  about 840 MB bigger, rebuilt with every code change); a single stage (simpler, but uv and
+  git stay in the image).
+- **Later (after step 8):** Docker Compose with the API, the worker and Postgres, using this
+  same image.
+

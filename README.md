@@ -54,6 +54,18 @@ cd backend
 uv run python -m kelly.llm
 ```
 
+Run the backend in Docker (the image does not hold the Timestral weights: the `kelly-hf`
+volume keeps them after the first download, see `decisions.md`, D-028):
+
+```bash
+cd backend
+docker build -t kelly-backend .
+docker run --rm -p 8000:8000 --env-file .env -v kelly-hf:/data/huggingface kelly-backend
+```
+
+The same image runs the modules above, for example
+`docker run --rm --env-file .env -v kelly-hf:/data/huggingface kelly-backend python -m kelly.pipeline`.
+
 Checks:
 
 ```bash

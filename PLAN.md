@@ -260,7 +260,9 @@ trading.
       are 15 minutes delayed)
 
 ### 9. `deploy` — go live
-- [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)
+- [ ] Dockerfile for the backend: API and forecast/decision modules, Timestral weights in a
+      volume (D-028)
+- [ ] Docker Compose (API, worker, Postgres), once the worker exists (step 8)
 - [ ] Deploy to the VM, document it in the README. **Kelly starts trading live.**
 
 ### 10. `read-api` — data for the dashboard
