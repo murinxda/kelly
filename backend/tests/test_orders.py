@@ -437,3 +437,22 @@ def test_stop_that_triggered_since_the_decision_skips_the_close() -> None:
     client.get_open_position.side_effect = http_error(404)
 
     assert trading(client, 10, STOP, planned("sell", 10, False)) == ["cancel stop"]
+
+
+def test_close_refused_outright_puts_the_stop_back_then_fails() -> None:
+    # Alpaca refuses most orders with an error, not a "rejected" status: the position
+    # must not be left without its stop when the cycle stops.
+    client = new_order_client(
+        order(OrderStatus.CANCELED, OLD), stop_order(OrderStatus.NEW, 10)
+    )
+    client.submit_order.side_effect = [
+        http_error(403),
+        stop_order(OrderStatus.PENDING_NEW, 10),
+    ]
+    client.get_open_position.return_value = position(10)  # before and after
+
+    with pytest.raises(APIError):
+        trading(client, 10, STOP, planned("sell", 10, False))
+    stop = client.submit_order.call_args.args[0]
+    assert isinstance(stop, TrailingStopOrderRequest)
+    assert (stop.side, stop.qty, stop.trail_percent) == ("sell", 10, STOP.trail_percent)

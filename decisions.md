@@ -784,6 +784,11 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - The journal gets a `TradeOrder` with **one `Fill`**, from Alpaca's filled quantity and
     average price. A rejected order is recorded like the others: the position read back
     afterwards says what happened.
+  - **An order Alpaca refuses outright** (an HTTP error such as "insufficient qty" or
+    "potential wash trade", its usual way to refuse) **stops the cycle** (D-014), but only
+    after the symbol's stop is made to match the position again: a stop cancelled for a
+    close goes back on at once. Trades of that symbol already done this cycle are not
+    returned for the journal; the broker's positions stay the truth.
   - **A trade that has not ended after 60 seconds stops the cycle** (D-014), like a stop:
     Kelly does not cancel it and carry on. Known cost: the order may still fill unrecorded,
     and a stop cancelled or shrunk before it stays so until the next cycle.
