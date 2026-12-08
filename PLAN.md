@@ -297,7 +297,7 @@ trading.
       that the position read right after a fill is up to date (cycle 2, D-036)
 - [ ] The journal on a managed Postgres in production (Neon): a Postgres driver, stale
       connections checked before use; SQLite stays the local default (D-041)
-- [ ] Docker Compose: the API and the worker from the same image, restarted if they stop;
+- [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
       the database is the remote URL, not a container
 - [ ] Deploy to the VM with the production Alpaca account (D-030), document it in the
       README. **Kelly starts trading live.**

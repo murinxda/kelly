@@ -1,0 +1,32 @@
+# Kelly in production: the API and the worker, from the same image (D-029, D-041).
+# The journal is the managed Postgres at DATABASE_URL: there is no database container.
+# Run from backend/, with the production keys in backend/.env:  docker compose up -d --build
+
+x-kelly: &kelly
+  build: .
+  image: kelly-backend
+  env_file: .env
+  environment:
+    # Required: without it each container would write its own SQLite file, lost at restart.
+    DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env to the production Postgres URL}
+  volumes:
+    - kelly-hf:/data/huggingface # Timestral weights, downloaded once
+  restart: unless-stopped
+  # A small init as PID 1: it passes `docker compose stop` on to Python, which would
+  # otherwise ignore it and be killed 10 seconds later.
+  init: true
+
+services:
+  api:
+    <<: *kelly
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *kelly
+    # The cycles run in the worker's main thread, where the time limit's alarm works
+    # (D-038). For a dry run: docker compose run --rm worker python -m kelly.worker --dry-run
+    command: ["python", "-m", "kelly.worker"]
+
+volumes:
+  kelly-hf:
