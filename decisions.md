@@ -833,3 +833,33 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** save the whole cycle once at the end (a crash mid-execution would lose
   the decision behind orders already sent); a separate table for execution notes (one more
   table for one line of text per symbol).
+
+## D-038 — A failed cycle is journaled; 20-minute limit by a system alarm
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`cycle.py`, `run_cycle`, `time_limit`):
+  - **Any error ends the cycle as `failed`**, with the error in the journal and in the log,
+    and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
+    before execution sends no order; the next cycle starts afresh from the positions at
+    Alpaca.
+  - **Time limit: 20 minutes on the whole cycle**, by a **system alarm** (`SIGALRM`): past
+    it, `CycleTimeout` is raised wherever the code is blocked, and the cycle fails the same
+    way. A normal cycle takes a few minutes; the next one starts an hour later.
+  - `CycleTimeout` is a **`BaseException`**, like `KeyboardInterrupt`: the libraries Kelly
+    calls catch `Exception`, and an HTTP client could take it for a request timeout and
+    retry.
+- **Why:**
+  - The Alpaca SDK sets no timeout on its requests and offers no option for one: only an
+    alarm interrupts a call that hangs there. It covers every call (Alpaca, Mistral, FRED)
+    in about 10 lines.
+- **Constraints:** the alarm works in the **main thread only**, on macOS and Linux. The
+  worker is therefore a plain loop in its own process, next to the API, that runs one cycle
+  after the other in its main thread. Kelly never needs two things at once: each step needs
+  the previous one, and the orders are sequential on purpose (D-021).
+- **Known cost:** a timeout during execution is like any crash there: an order may be sent
+  and not recorded, and a stop freed before a stuck trade stays so until the next cycle
+  (D-036).
+- **Alternatives:** one process per cycle, killed at the deadline (the strongest, but
+  Timestral reloads every cycle and it is more code); a timeout per client (`timeout_ms`
+  for Mistral, but Alpaca would need a private attribute patched, which an SDK update can
+  break).

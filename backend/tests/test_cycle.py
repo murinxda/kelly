@@ -1,3 +1,5 @@
+import signal
+import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -181,6 +183,7 @@ def cycle_run(
     *,
     market_open: bool = True,
     shown: bool = True,
+    **overrides: Any,
 ) -> tuple[Engine, int, list[dict[str, Any]]]:
     """Run run_cycle with every step faked; return the journal, the cycle id and each
     execute call, with the journal as it stood when execute was called."""
@@ -225,7 +228,7 @@ def cycle_run(
         "session_bar_starts": lambda client, start, end: SESSION,
         "execute": execute,
     }
-    for name, fake in fakes.items():
+    for name, fake in (fakes | overrides).items():
         monkeypatch.setattr(cycle, name, fake)
     cycle_id = cycle.run_cycle(
         MagicMock(spec=TradingClient),
@@ -284,3 +287,45 @@ def test_nothing_to_show_records_the_flats(monkeypatch: pytest.MonkeyPatch) -> N
     assert {(d.direction, d.approved_size, d.expires_at) for d in saved.decisions} == {
         ("flat", 0.0, None)
     }
+
+
+def fail(*args: Any) -> None:
+    raise RuntimeError("Alpaca is down")
+
+
+def test_failure_before_execution_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, cycle_id, calls = cycle_run(monkeypatch, forecast_universe=fail)
+
+    assert calls == []
+    saved = load_cycle(engine, cycle_id)
+    assert (saved.status, saved.error) == ("failed", "RuntimeError: Alpaca is down")
+    assert saved.finished_at is not None and saved.decisions == []
+
+
+def test_failure_during_execution_keeps_the_decisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, cycle_id, _ = cycle_run(monkeypatch, execute=fail)
+
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "failed"
+    assert len(saved.decisions) == len(UNIVERSE)
+
+
+def test_cycle_past_its_time_limit_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A call that hangs, as an Alpaca request can: it has no timeout of its own.
+    monkeypatch.setattr(cycle, "TIME_LIMIT", 0.05)
+
+    engine, cycle_id, calls = cycle_run(
+        monkeypatch, forecast_universe=lambda *args: time.sleep(5)
+    )
+
+    assert calls == []
+    saved = load_cycle(engine, cycle_id)
+    assert (saved.status, saved.error) == (
+        "failed",
+        "CycleTimeout: over the time limit of 0.05 s",
+    )
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)  # no alarm left behind

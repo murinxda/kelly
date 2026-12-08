@@ -6,9 +6,13 @@ symbol, with each position's stop around its trades.
 """
 
 import json
+import logging
+import signal
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import FrameType
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -43,6 +47,10 @@ from kelly.pipeline import forecast_universe
 from kelly.risk import Verdict
 
 NEW_YORK = ZoneInfo("America/New_York")
+# A normal cycle takes a few minutes; the next one starts an hour later (D-038).
+TIME_LIMIT = 20 * 60
+
+log = logging.getLogger(__name__)
 
 
 def run_cycle(
@@ -57,14 +65,43 @@ def run_cycle(
     """Run one cycle and return its id in the journal (D-037).
 
     The cycle is saved as running first: its id goes in the order ids, and a cycle that
-    crashes stays visible. Its decisions are saved before any order is sent, so an order
-    always has the decision behind it in the journal. Orders go only while the market is
-    open and the LLM submitted a book.
+    crashes stays visible. Any error, or the cycle running past TIME_LIMIT, ends it as
+    failed with the error in the journal (D-014, D-038): no order goes out if it happens
+    before execution, and the next cycle starts afresh from the positions at Alpaca.
     """
     # Empty lists, not left unset: once saved, the cycle is out of its session, where an
     # unset list could not be loaded to append to.
     cycle = Cycle(started_at=now, status="running", decisions=[], orders=[])
     cycle_id = save_cycle(engine, cycle)
+    try:
+        with time_limit(TIME_LIMIT):
+            steps(
+                cycle, cycle_id, trading, data, forecaster, mistral, engine, now, sleep
+            )
+        cycle.status = "done"
+    except (Exception, CycleTimeout) as error:
+        log.exception("cycle %s failed", cycle_id)
+        cycle.status = "failed"
+        cycle.error = f"{type(error).__name__}: {error}"
+    cycle.finished_at = datetime.now(UTC)
+    save_cycle(engine, cycle)
+    return cycle_id
+
+
+def steps(
+    cycle: Cycle,
+    cycle_id: int,
+    trading: TradingClient,
+    data: StockHistoricalDataClient,
+    forecaster: TimestralForecaster,
+    mistral: Mistral,
+    engine: Engine,
+    now: datetime,
+    sleep: Callable[[float], None],
+) -> None:
+    """The cycle's steps, recorded in `cycle` as they go. Its decisions are saved before
+    any order is sent, so an order always has the decision behind it in the journal.
+    Orders go only while the market is open and the LLM submitted a book."""
     # The market's date, not the machine's: from Paris after 18:00 it is already tomorrow.
     today = now.astimezone(NEW_YORK).date()
     signals, forecasts = forecast_universe(trading, data, forecaster, today)
@@ -124,10 +161,33 @@ def run_cycle(
             decision.risk_note = (
                 "; ".join(filter(None, [decision.risk_note, *mine])) or None
             )
-    cycle.status = "done"
-    cycle.finished_at = datetime.now(UTC)
-    save_cycle(engine, cycle)
-    return cycle_id
+
+
+class CycleTimeout(BaseException):
+    """The cycle ran past its time limit. A BaseException, like KeyboardInterrupt: the
+    libraries Kelly calls catch Exception (an HTTP client may retry on a timeout), and
+    must not swallow this one."""
+
+
+@contextmanager
+def time_limit(seconds: float) -> Iterator[None]:
+    """Raise CycleTimeout in the code running after `seconds`, wherever it is blocked.
+
+    The Alpaca SDK sets no timeout on its requests (D-014): a system alarm interrupts a
+    call that hangs. It works in the program's main thread only, on macOS and Linux: the
+    worker runs its cycles one after the other in its main thread (D-038).
+    """
+
+    def expired(signum: int, frame: FrameType | None) -> None:
+        raise CycleTimeout(f"over the time limit of {seconds:g} s")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)  # no alarm left for later code
+        signal.signal(signal.SIGALRM, previous)
 
 
 def execute(

@@ -277,13 +277,14 @@ trading.
       the order ids), data → forecast → decision → risk → execution, the inputs, prompt,
       submissions and one `Decision` per symbol (approved size, notes, deadline) in the
       journal; orders only when the market is open
-- [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
+- [x] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
 - [ ] Dry-run mode (everything except sending orders)
 - [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
       shown to the next cycles (D-022)
 - [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars
-      are 15 minutes delayed)
+      are 15 minutes delayed); a plain loop in its own process, next to the API, running
+      the cycles in its main thread (the time limit's alarm needs it, D-038)
 
 ### 9. `deploy` — go live
 - [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)
