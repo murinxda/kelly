@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -6,12 +7,15 @@ import pandas as pd
 import pytest
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
+from sqlalchemy import Engine
 
 from kelly import cycle
-from kelly.broker import Position
+from kelly.broker import Account, Position
+from kelly.decision import TargetPosition, Targets
 from kelly.execution import PlannedOrder
-from kelly.journal import TradeOrder
-from kelly.market_data import Quote
+from kelly.journal import TradeOrder, load_cycle, make_engine
+from kelly.llm import Submission, no_edge
+from kelly.market_data import UNIVERSE, Quote
 from kelly.risk import Verdict
 from kelly.stops import RestingStop
 
@@ -146,3 +150,137 @@ def test_nothing_to_send_reads_no_quote(monkeypatch: pytest.MonkeyPatch) -> None
     assert (trades, calls) == ([], [])
     assert notes == ["NVDA: not easy to borrow, no short opened or grown"]
     get_quotes.assert_not_called()
+
+
+SPY_LONG = TargetPosition(
+    symbol="SPY",
+    direction="long",
+    size=0.10,
+    confidence=0.6,
+    rationale="p_up 0.62 on the live price.",
+    thesis="Momentum into the close.",
+    invalidation=Decimal(98),
+    target=Decimal(105),
+    horizon_hours=3,
+)
+FLATS = [no_edge(s, 0.5) for s in UNIVERSE if s != "SPY"]
+SPY_VERDICT = Verdict(
+    symbol="SPY",
+    direction="long",
+    size=0.10,
+    approved_size=0.08,
+    notes=["cut to 0.08 by the net limit"],
+    trail_percent=2.0,
+)
+# Session hours from 16:00 UTC: a 3-hour horizon from NOW ends at 18:00.
+SESSION = pd.date_range("2026-12-08 16:00", periods=20, freq="h", tz="UTC")
+
+
+def cycle_run(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    market_open: bool = True,
+    shown: bool = True,
+) -> tuple[Engine, int, list[dict[str, Any]]]:
+    """Run run_cycle with every step faked; return the journal, the cycle id and each
+    execute call, with the journal as it stood when execute was called."""
+    engine = make_engine("sqlite://")
+    signals = SIGNALS.assign(p_up=[0.62, 0.5], last_bar=pd.Timestamp(NOW))
+    submissions = [Submission(targets=[SPY_LONG], verdicts=[SPY_VERDICT])]
+    book = Targets(
+        targets=[SPY_LONG, *FLATS] if shown else [no_edge("SPY", 0.5), *FLATS]
+    )
+    calls: list[dict[str, Any]] = []
+
+    def execute(*args: Any) -> tuple[list[TradeOrder], list[str]]:
+        _, _, cycle_id, verdicts, *_ = args
+        calls.append(
+            {
+                "cycle_id": cycle_id,
+                "verdicts": verdicts,
+                "journal": load_cycle(engine, cycle_id),
+            }
+        )
+        sent = TradeOrder(
+            client_order_id=f"kelly-{cycle_id}-SPY-0-buy-80",
+            symbol="SPY",
+            side="buy",
+            qty=80,
+            limit_price=Decimal("100.30"),
+            status="filled",
+        )
+        return [sent], ["SPY: price moved +0.40% since the decision"]
+
+    account = Account(
+        equity=EQUITY, cash=EQUITY, buying_power=EQUITY, shorting_enabled=True
+    )
+    fakes = {
+        "forecast_universe": lambda *args: (signals, {}),
+        "get_account": lambda client: account,
+        "get_positions": lambda client: [],
+        "market_is_open": lambda client: market_open,
+        "decide_book": lambda *args: (
+            ("the prompt", book, submissions) if shown else (None, book, [])
+        ),
+        "session_bar_starts": lambda client, start, end: SESSION,
+        "execute": execute,
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(cycle, name, fake)
+    cycle_id = cycle.run_cycle(
+        MagicMock(spec=TradingClient),
+        MagicMock(spec=StockHistoricalDataClient),
+        MagicMock(),
+        MagicMock(),
+        engine,
+        NOW,
+    )
+    return engine, cycle_id, calls
+
+
+def test_cycle_records_the_decision_before_its_orders(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, cycle_id, [call] = cycle_run(monkeypatch)
+
+    # When the orders went out, the cycle was running with its decisions saved.
+    assert call["journal"].status == "running"
+    assert len(call["journal"].decisions) == len(UNIVERSE)
+    assert (call["cycle_id"], call["verdicts"]) == (cycle_id, [SPY_VERDICT])
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "done" and saved.finished_at is not None
+    assert saved.prompt == "the prompt"
+    assert saved.inputs["signals"]["SPY"]["p_up"] == 0.62
+    assert saved.llm_output is not None
+    [submission] = saved.llm_output["submissions"]
+    assert submission["verdicts"][0]["approved_size"] == 0.08
+    spy = next(d for d in saved.decisions if d.symbol == "SPY")
+    assert (spy.size, spy.approved_size) == (0.10, 0.08)
+    assert spy.risk_note == (
+        "cut to 0.08 by the net limit; SPY: price moved +0.40% since the decision"
+    )
+    assert spy.expires_at == datetime(2026, 12, 8, 18, tzinfo=UTC)
+    [order] = saved.orders
+    assert order.client_order_id == f"kelly-{cycle_id}-SPY-0-buy-80"
+
+
+def test_market_closed_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, cycle_id, calls = cycle_run(monkeypatch, market_open=False)
+
+    assert calls == []
+    saved = load_cycle(engine, cycle_id)
+    assert (saved.status, saved.orders) == ("done", [])
+    spy = next(d for d in saved.decisions if d.symbol == "SPY")
+    assert spy.risk_note == "cut to 0.08 by the net limit"
+
+
+def test_nothing_to_show_records_the_flats(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No edge and no position: the LLM is not called, the code sets every symbol flat.
+    engine, cycle_id, calls = cycle_run(monkeypatch, shown=False)
+
+    assert calls == []
+    saved = load_cycle(engine, cycle_id)
+    assert saved.prompt is None and saved.llm_output == {"submissions": []}
+    assert {(d.direction, d.approved_size, d.expires_at) for d in saved.decisions} == {
+        ("flat", 0.0, None)
+    }

@@ -273,7 +273,7 @@ trading.
 - [x] Execution of the last verdict (`cycle.py`, `execute`): easy-to-borrow list,
       `plan_orders` on the decision's price, fresh quotes and `check_prices`, then
       `trade_symbol` per symbol, symbols with a reduction first; trades and notes returned
-- [ ] Cycle orchestrator (`run_cycle`): the cycle saved as running first (its id goes in
+- [x] Cycle orchestrator (`run_cycle`): the cycle saved as running first (its id goes in
       the order ids), data → forecast → decision → risk → execution, the inputs, prompt,
       submissions and one `Decision` per symbol (approved size, notes, deadline) in the
       journal; orders only when the market is open

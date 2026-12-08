@@ -807,3 +807,29 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a random id (a retry could not find the order it sent); sending first
   and reading back only on Alpaca's "id already used" error (depends on the wording of an
   error message); one `Fill` per execution (later, if the fill rate needs it).
+
+## D-037 — One cycle in the journal: saved as running first, decisions before orders
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`cycle.py`, `run_cycle`):
+  - The cycle is **saved as `running` before anything else**: its id goes in the order ids
+    (D-036), and a cycle that crashes stays visible in the journal.
+  - **Its decisions are saved before any order is sent**: an order always has the decision
+    behind it in the journal.
+  - The journal holds, per cycle: the **inputs** (signals as Kelly saw them, positions,
+    equity, market open, expired symbols), the **prompt**, **every submission with its
+    verdict** (`llm_output`), and **one `Decision` per symbol**: what the LLM proposed (or
+    the code, for a flat), the size the risk engine approved, its notes with the
+    execution's notes after them (price moved, not easy to borrow), and its deadline
+    (D-027).
+  - **Orders go only while the market is open** and the LLM submitted a book. With nothing
+    to show, the LLM is not called and the cycle records the code's flats.
+  - The cycle's date is New York's, not the machine's.
+- **Why:**
+  - Auditing a decision means seeing what Kelly saw, what it asked, what came back and what
+    the code kept, in one place (D-020).
+  - Saving before sending means a crash during execution leaves a cycle that says what it
+    was trying to do; the orders already sent are at Alpaca under ids that name it.
+- **Alternatives:** save the whole cycle once at the end (a crash mid-execution would lose
+  the decision behind orders already sent); a separate table for execution notes (one more
+  table for one line of text per symbol).
