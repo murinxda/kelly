@@ -298,7 +298,15 @@ def test_expired_symbols() -> None:
     theses = {"SPY": on_time, "XLE": past, "NVDA": missing}
 
     # At its deadline exactly a position is expired; with none, it counts as expired.
-    assert expired_symbols(theses, NOW) == {"XLE", "NVDA"}
+    assert expired_symbols(theses, NOW, held=["SPY", "XLE", "NVDA"]) == {"XLE", "NVDA"}
+
+
+def test_a_position_without_a_thesis_is_expired() -> None:
+    # Kelly asked for flat but the close did not fill: the journal has no thesis for XLE,
+    # yet the position is there. Without this it would never expire.
+    theses = {"SPY": held("long")}
+
+    assert expired_symbols(theses, NOW, held=["SPY", "XLE"]) == {"XLE"}
 
 
 def test_deadline_is_saved_with_the_decision() -> None:

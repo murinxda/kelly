@@ -476,7 +476,7 @@ if __name__ == "__main__":
             forecasts,
             engine,
             market_is_open(trading),
-            expired_symbols(latest_theses(engine), now),
+            expired_symbols(latest_theses(engine), now, [p.symbol for p in positions]),
         ),
     )
     print(prompt or "No symbol to show: the LLM was not called.")

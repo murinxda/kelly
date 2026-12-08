@@ -6,7 +6,7 @@ Prices are exact decimals with 4 places (fills can be sub-penny); quantities are
 shares (D-021).
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -177,14 +177,21 @@ def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
     return list(cycles)
 
 
-def expired_symbols(theses: Mapping[str, Decision], now: datetime) -> set[str]:
+def expired_symbols(
+    theses: Mapping[str, Decision], now: datetime, held: Collection[str]
+) -> set[str]:
     """The symbols whose thesis is past its deadline: to stay, they must re-qualify (D-027).
-    A thesis with no deadline counts as expired, rather than as never expiring."""
-    return {
+
+    A thesis with no deadline counts as expired, rather than as never expiring; so does a
+    position in `held` with no thesis at all (a close that did not fill, or held while the
+    market was closed): it has lost its reason to exist.
+    """
+    past = {
         symbol
         for symbol, thesis in theses.items()
         if thesis.expires_at is None or now >= thesis.expires_at
     }
+    return past | (set(held) - set(theses))
 
 
 def set_deadline(

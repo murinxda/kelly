@@ -593,6 +593,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     is, with the profit it has locked in.
   - Nothing happens while the market is closed (D-026): the check runs at the next cycle
     with the market open.
+  - **A position with no thesis, or a thesis with no deadline, counts as expired.** This
+    happens when Kelly asked for flat but the position stayed (the close did not fill, or
+    the market was closed): the journal says flat, the broker says held. Without this rule
+    such a position would never expire.
 - **Why:**
   - Every position has a time limit, and staying past it takes a fresh edge, not just the
     agent saying "keep". A thesis written for 7 hours is not a reason to hold for a week.
