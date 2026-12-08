@@ -511,13 +511,28 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **Trailing stop:** each position's stop is Alpaca's native `trailing_stop` order (GTC,
     whole shares), trailing by the initial stop distance. It follows the best price since
     entry and never moves back, so once the price has moved by more than that distance, the
-    stop locks in a profit without closing the trade.
+    stop locks in a profit without closing the trade. The trail is a percentage
+    (`trail_percent`, 2 decimals), not a dollar amount: the same distance at entry, and it
+    keeps the same risk per share as the price moves.
+  - **Around a trade** (`stops.py`): before it, the stop is cancelled on a close or a flip
+    and shrunk on a reduction, so Alpaca does not hold back the shares the trade needs
+    (D-021). After it, the stop is placed or resized to the position Alpaca reports, not
+    the target (an IOC order can fill partly); a resized stop keeps its trail. A position
+    left with no stop and no trail stops the cycle.
+  - **No unprotected position after a failed trade:** a stop cannot be sold through
+    (Alpaca rejects the sell, D-021). A reduction only shrinks the stop, so the shares kept
+    stay covered. A close or a flip has to cancel it; if the trade then fails or fills
+    partly, a new stop goes back on what is left at once, with the cancelled stop's trail.
+    It trails from the price now, so part of a profit the old stop had locked in may be
+    given back; the next cycle retries the close.
 - **Why:**
   - A winning trade is not closed by noise (stop outside the forecast range), a losing one
     costs at most 5% of its value, and a profit, once made, is mostly kept.
   - A native trailing stop moves continuously, between cycles too; one moved by code would
     move only about 3 times a day.
-- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short position.
+- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short
+  position, and a buy that adds to a long while its sell stop rests (it may call it a
+  "potential wash trade", D-021; if so, the stop is cancelled before an add too).
 - **Risks:** a gap at the open can still go past any stop (D-021); the per-position cap
   bounds that loss. The 80% range is one choice of noise level: step 12 can check how often
   stops were hit by moves that later reversed.

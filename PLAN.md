@@ -221,8 +221,9 @@ trading.
       (max loss per position); a position whose noise is wider than that is refused (D-025;
       the first real call put stops at 0.3% against a 6% range). A pure function for now:
       `submit_targets` applies it to every opening
-- [ ] Trailing stops: a native `trailing_stop` order (GTC) at Alpaca for every position,
+- [x] Trailing stops: a native `trailing_stop` order (GTC) at Alpaca for every position,
       trailing by the initial stop distance; moved or cancelled when the position changes
+      (`stops.py`: what to do before and after a trade; execution sends it in step 7)
 - [ ] Direction check: opening or adding to a long needs p_up ≥ 0.55, to a short p_up ≤ 0.45,
       flips included (filtering the prompt cannot stop a short on p_up 0.58, D-023)
 - [ ] Horizon expiry: close a position whose horizon has passed and whose thesis was not
