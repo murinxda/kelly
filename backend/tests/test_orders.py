@@ -206,8 +206,11 @@ def new_order_client(*statuses: MagicMock) -> MagicMock:
 
 
 def test_client_order_id_is_the_same_on_a_retry() -> None:
-    assert client_order_id(42, "SPY", 1) == client_order_id(42, "SPY", 1)
-    assert client_order_id(42, "SPY", 1) == "kelly-42-SPY-1"
+    assert client_order_id(42, 1, BUY) == client_order_id(42, 1, BUY)
+    assert client_order_id(42, 1, BUY) == "kelly-42-SPY-1-buy-10"
+    # A retry after a flip's close filled plans only the opening, now at place 0.
+    close = PlannedOrder(symbol="SPY", side="sell", qty=10, opens=False)
+    assert client_order_id(42, 0, BUY) != client_order_id(42, 0, close)
 
 
 def test_limit_order_is_sent_ioc_and_its_fill_recorded() -> None:
@@ -280,6 +283,16 @@ def test_order_already_sent_is_read_back_not_sent_again() -> None:
 
     client.submit_order.assert_not_called()
     assert sent.status == "filled"
+
+
+def test_order_read_back_that_is_not_the_planned_one_fails() -> None:
+    # Never record another order's fill as this one's (D-014).
+    client = MagicMock(spec=TradingClient)
+    client.get_order_by_client_id.return_value = trade(OrderStatus.FILLED, side=SELL)
+
+    with pytest.raises(RuntimeError, match="kelly-42-SPY-1 at Alpaca is"):
+        send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)
+    client.submit_order.assert_not_called()
 
 
 def test_error_reading_the_id_sends_nothing() -> None:
@@ -388,7 +401,7 @@ def test_flip_cancels_the_stop_then_closes_then_opens() -> None:
 
     assert sent == ["cancel stop", "trade sell 10", "trade sell 50", "stop buy 50"]
     ids = [c.args[0].client_order_id for c in client.submit_order.call_args_list[:2]]
-    assert ids == ["kelly-42-SPY-0", "kelly-42-SPY-1"]
+    assert ids == ["kelly-42-SPY-0-sell-10", "kelly-42-SPY-1-sell-50"]
 
 
 def test_failed_close_puts_the_stop_back_and_opens_nothing() -> None:

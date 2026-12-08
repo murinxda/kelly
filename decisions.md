@@ -772,11 +772,17 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 - **Date:** 2026-12-08 · **Status:** Proposed
 - **Choice** (`orders.py`, `send_order`):
-  - Every trade carries a **`client_order_id` built from the cycle, the symbol and the
-    order's place in the cycle** (`kelly-42-SPY-1`). Before sending, Kelly asks Alpaca for
-    an order under that id: if there is one, a cycle retried after a crash already sent it,
-    and it is read back instead of sent again. Only "not found" (404) leads to sending; any
-    other error stops the cycle (D-014).
+  - Every trade carries a **`client_order_id` built from the cycle, the symbol, the
+    order's place among the symbol's orders, its side and its quantity**
+    (`kelly-42-SPY-1-buy-10`). Before sending, Kelly asks Alpaca for an order under that
+    id: if there is one, a cycle retried after a crash already sent it, and it is read
+    back instead of sent again. Only "not found" (404) leads to sending; any other error
+    stops the cycle (D-014).
+  - **The side and quantity are in the id** because a retry plans again from the position
+    then: once a flip's close has filled, its opening is the symbol's first order, at the
+    close's old place. With the place alone, Kelly would read the close back, record its
+    fill as the opening's and never send the opening. An order read back that is not the
+    planned symbol, side and quantity stops the cycle.
   - IOC limit order at the price of D-034; an **IOC market order** for a close with no
     usable quote.
   - Kelly **waits until the order ends** (filled, cancelled, expired or rejected), as for

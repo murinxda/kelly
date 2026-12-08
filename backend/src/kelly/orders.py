@@ -49,10 +49,13 @@ log = logging.getLogger(__name__)
 ENDED = {"filled", "canceled", "expired", "rejected"}
 
 
-def client_order_id(cycle_id: int, symbol: str, index: int) -> str:
-    """The id Kelly gives an order: the same cycle, symbol and place in the cycle's
-    orders always give the same id, so a retried cycle finds the order it already sent."""
-    return f"kelly-{cycle_id}-{symbol}-{index}"
+def client_order_id(cycle_id: int, index: int, planned: PlannedOrder) -> str:
+    """The id Kelly gives an order: the same cycle, place among the symbol's orders, side
+    and quantity always give the same id, so a retried cycle finds the order it already
+    sent. The side and quantity are in it because a retry plans again from the position
+    then: the order at the same place can be a different one (a flip's opening, once its
+    close has filled), which must be sent, not mistaken for the old one."""
+    return f"kelly-{cycle_id}-{planned.symbol}-{index}-{planned.side}-{planned.qty}"
 
 
 def send_order(
@@ -94,6 +97,13 @@ def send_order(
                 client_order_id=client_id,
             )
         order = client.submit_order(request)
+    else:
+        # Already sent: it must be this very order, or its fill would be recorded as
+        # another's (D-014).
+        assert isinstance(order, Order)
+        sent = (order.symbol, OrderSide(order.side).value, int(float(order.qty or 0)))
+        if sent != (planned.symbol, planned.side, planned.qty):
+            raise RuntimeError(f"order {client_id} at Alpaca is {sent}, not {planned}")
     assert isinstance(order, Order)
     final = wait_for(client, order.id, ENDED, sleep)
     trade = TradeOrder(
@@ -268,7 +278,7 @@ def trade_symbol(
         limit = limit_price(planned.side, quote) if quote is not None else None
         try:
             trade = send_order(
-                client, planned, limit, client_order_id(cycle_id, symbol, index), sleep
+                client, planned, limit, client_order_id(cycle_id, index, planned), sleep
             )
         except APIError as error:
             # Alpaca refused the order outright (insufficient qty, wash trade...): the
