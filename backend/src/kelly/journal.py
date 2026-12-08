@@ -196,26 +196,32 @@ def expired_symbols(
 
 def set_deadline(
     decision: Decision,
-    held: Decision | None,
+    thesis: Decision | None,
+    weight: float,
     expired: bool,
     started_at: datetime,
     session_starts: pd.DatetimeIndex,
 ) -> None:
     """Give a decision its deadline (D-027).
 
-    `held` is the thesis of the position Kelly holds now on this symbol, if any. Keeping
-    that position on the same side carries its deadline; an opening, a flip, or a position
-    past its deadline that re-qualified gets a new one, from this cycle and its horizon.
+    `thesis` is the symbol's latest thesis in the journal, and `weight` the signed weight
+    Kelly holds now (from the broker). Keeping a position on the same side carries its
+    deadline; an opening, a flip, or a position past its deadline that re-qualified gets a
+    new one, from this cycle and its horizon. The journal records proposals, not fills:
+    a thesis the risk engine refused has no position behind it, so `weight` decides
+    whether there is a position to keep, not the thesis.
     """
+    side = 1 if decision.direction == "long" else -1
     if decision.direction == "flat":
         decision.expires_at = None
     elif (
-        held is not None
-        and held.direction == decision.direction
-        and held.expires_at is not None
+        weight * side > 0
+        and thesis is not None
+        and thesis.direction == decision.direction
+        and thesis.expires_at is not None
         and not expired
     ):
-        decision.expires_at = held.expires_at
+        decision.expires_at = thesis.expires_at
     else:
         assert decision.horizon_hours is not None  # a long or short has one (Targets)
         decision.expires_at = deadline(

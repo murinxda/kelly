@@ -252,7 +252,7 @@ def held(direction: Literal["long", "short"]) -> Decision:
 def test_an_opening_gets_a_deadline_from_its_horizon() -> None:
     spy = decision("SPY", "long", "new")
 
-    set_deadline(spy, None, False, NOW, SESSIONS)
+    set_deadline(spy, None, 0.0, False, NOW, SESSIONS)
 
     # Horizon 7 h: the 7th session hour after 15:20 starts at 22:00.
     assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
@@ -261,7 +261,7 @@ def test_an_opening_gets_a_deadline_from_its_horizon() -> None:
 def test_keeping_a_position_carries_its_deadline() -> None:
     spy = decision("SPY", "long", "restated")
 
-    set_deadline(spy, held("long"), False, NOW, SESSIONS)
+    set_deadline(spy, held("long"), 0.10, False, NOW, SESSIONS)
 
     assert spy.expires_at == LATER
 
@@ -269,7 +269,7 @@ def test_keeping_a_position_carries_its_deadline() -> None:
 def test_a_flip_gets_a_new_deadline() -> None:
     spy = decision("SPY", "short", "flipped")
 
-    set_deadline(spy, held("long"), False, NOW, SESSIONS)
+    set_deadline(spy, held("long"), 0.10, False, NOW, SESSIONS)
 
     assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
 
@@ -277,7 +277,17 @@ def test_a_flip_gets_a_new_deadline() -> None:
 def test_a_position_that_re_qualified_gets_a_new_deadline() -> None:
     spy = decision("SPY", "long", "still an edge")
 
-    set_deadline(spy, held("long"), True, NOW, SESSIONS)
+    set_deadline(spy, held("long"), 0.10, True, NOW, SESSIONS)
+
+    assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
+
+
+def test_an_opening_after_a_refused_proposal_gets_its_own_deadline() -> None:
+    # Last cycle Kelly proposed SPY long and the risk engine refused it: the journal has
+    # that thesis, with its deadline, but there is no position. Opening now is new.
+    spy = decision("SPY", "long", "new")
+
+    set_deadline(spy, held("long"), 0.0, False, NOW, SESSIONS)
 
     assert spy.expires_at == datetime(2026, 12, 8, 22, tzinfo=UTC)
 
@@ -285,7 +295,7 @@ def test_a_position_that_re_qualified_gets_a_new_deadline() -> None:
 def test_flat_has_no_deadline() -> None:
     spy = decision("SPY", "flat")
 
-    set_deadline(spy, held("long"), False, NOW, SESSIONS)
+    set_deadline(spy, held("long"), 0.10, False, NOW, SESSIONS)
 
     assert spy.expires_at is None
 
