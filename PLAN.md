@@ -267,7 +267,7 @@ trading.
 - [x] Stops around each symbol's trades: `before_trade`, its orders (a flip's close, then
       its opening), the position read back from Alpaca, `after_trade` (cancel or shrink
       before, D-021; a stop put back at once after a failed close)
-- [ ] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
+- [x] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
 
 ### 8. `autonomous-loop` — running on its own
 - [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
