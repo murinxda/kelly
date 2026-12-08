@@ -242,7 +242,7 @@ trading.
       executed; every proposal and verdict returned for the journal (D-022)
 
 ### 7. `execution` — orders out
-- [ ] Checks on paper first, since their answers change how orders are built: a GTC
+- [x] Checks on paper first, since their answers change how orders are built: a GTC
       trailing stop on a short; a buy that adds to a long while its sell stop rests ("wash
       trade"?); a flip in one order or a close then an open (D-021, D-025). Answers recorded
       in the decisions

@@ -365,9 +365,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     position, a sell IOC to reduce it is rejected ("insufficient qty available"). Execution
     (step 7) must cancel or resize the stop *before* changing the position, then place it
     again for the new quantity.
-  - To check on paper in step 7: whether Alpaca refuses an order on the opposite side of an
-    open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
-    shorter, but a forgotten stop would vanish).
+  - **Checked on the test paper account (2026-12-08, `paper_checks.py`):**
+    - A buy that adds to a long is **accepted** while its sell trailing stop rests: the
+      stop is not cancelled before an add.
+    - An order is **rejected while a market order on the opposite side is still open**
+      ("cannot open a long buy while a short sell order is open", "potential wash trade
+      detected": a stop sent before its entry order had filled). A resting stop on the
+      opposite side does not block (above). So a stop is placed only once its trade has
+      filled or been cancelled.
+    - **A flip in one order is rejected** (selling 4 on a long of 2: "insufficient qty
+      available"). A flip is a close, then, once it has filled, an open.
+    - On paper, market fills took 10 to 60 seconds after the open, and cancels and
+      replaces are not instant; Alpaca's list of open orders lags about a second. Execution
+      waits for each order's final state before the next.
+  - GTC orders expire after 90 days (Kelly's horizon is shorter, but a forgotten stop would
+    vanish).
   - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
     the next open, beyond the stop. The per-position cap bounds that loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
@@ -540,9 +552,11 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     costs at most 5% of its value, and a profit, once made, is mostly kept.
   - A native trailing stop moves continuously, between cycles too; one moved by code would
     move only about 3 times a day.
-- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short
-  position, and a buy that adds to a long while its sell stop rests (it may call it a
-  "potential wash trade", D-021; if so, the stop is cancelled before an add too).
+- **Checked on the test paper account (2026-12-08):** Alpaca accepts a GTC trailing stop
+  on a short (it tracked the lowest price and kept the stop 3% above it). Shrinking a
+  resting stop with a replace (3 shares to 2), then selling the freed share, works: the
+  "shrink before a reduction" rule of `stops.py` holds. A replace gives the stop a new
+  order id, which execution must keep. An add under a resting stop is accepted (D-021).
 - **Risks:**
   - A gap at the open can still go past any stop (D-021); the per-position cap bounds that
     loss.
@@ -613,4 +627,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - It reuses the direction check: one rule for "may Kelly hold this side now".
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
+
+## D-028 — Two paper accounts: one for tests, one for the demo
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:** two Alpaca paper accounts. The **test** account (the one used so far) takes
+  the checks that place real orders (`paper_checks.py`) and the runs from a laptop. The
+  **production** account belongs to the deployed Kelly only, for the demo.
+  - Same variable names in both environments (`ALPACA_API_KEY`, `ALPACA_SECRET_KEY`), each
+    with its own `.env`: the code does not know which account it runs on.
+- **Why:**
+  - The demo's track record must come from Kelly's decisions alone. A test order, a stop
+    left behind or a manual check on the same account would show up in its positions and
+    its performance.
+  - Kelly treats any position it did not open (outside the universe) as fixed weight: test
+    positions on the demo account would shrink its room.
+- **Alternatives:** one account, with test orders cleaned up by hand (the demo's history
+  would still show them).
 
