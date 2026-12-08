@@ -1,7 +1,8 @@
 """Read-only access to the Alpaca paper account."""
 
 from alpaca.trading.client import TradingClient
-from alpaca.trading.models import Clock, TradeAccount
+from alpaca.trading.enums import AssetBorrowStatus
+from alpaca.trading.models import Asset, Clock, TradeAccount
 from alpaca.trading.models import Position as AlpacaPosition
 from pydantic import BaseModel
 
@@ -68,6 +69,21 @@ def market_is_open(client: TradingClient) -> bool:
     # An unexpected answer stops the cycle rather than read as open or closed (D-014).
     assert isinstance(clock, Clock) and isinstance(clock.is_open, bool)
     return clock.is_open
+
+
+def get_borrowable(client: TradingClient, symbols: tuple[str, ...]) -> set[str]:
+    """The symbols Kelly may open or grow a short on: shortable and easy to borrow (D-031).
+
+    Read each cycle: a symbol can become hard to borrow from one day to the next. Alpaca's
+    `easy_to_borrow` flag is deprecated; `borrow_status` replaces it.
+    """
+    borrowable = set()
+    for symbol in symbols:
+        asset = client.get_asset(symbol)
+        assert isinstance(asset, Asset)
+        if asset.shortable and asset.borrow_status == AssetBorrowStatus.EASY_TO_BORROW:
+            borrowable.add(symbol)
+    return borrowable
 
 
 if __name__ == "__main__":

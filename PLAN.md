@@ -242,12 +242,32 @@ trading.
       executed; every proposal and verdict returned for the journal (D-022)
 
 ### 7. `execution` — orders out
-- [ ] From target positions to orders: whole shares (shorts and stop orders need them),
-      easy-to-borrow check; cancel or resize a position's stop before changing it (Alpaca
-      holds back the shares an open order covers, D-021)
-- [ ] Live price check: skip a symbol whose price moved too far since the decision
-- [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
-- [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
+- [x] Checks on paper first, since their answers change how orders are built: a GTC
+      trailing stop on a short; a buy that adds to a long while its sell stop rests ("wash
+      trade"?); a flip in one order or a close then an open (D-021, D-025). Answers recorded
+      in the decisions
+- [x] From the verdict to orders: approved weight × equity ÷ price in whole shares (shorts
+      and stop orders need them), the gap with the current position, a flip split if Alpaca
+      needs it, easy-to-borrow check for shorts (`execution.py`, pure; the easy-to-borrow
+      list is read from Alpaca when orders are sent)
+- [x] Live price check: skip a symbol whose price moved too far since the decision
+      (an opening only, beyond a quarter of its forecast range; closes always go, D-032)
+- [x] Decide on the live price, in the pipeline: signals measured from the live IEX mid
+      instead of the last close (about 20 minutes old at :20), D-033
+- [x] Decide on the live price, in the decision: the prompt's wording and the initial stop
+      use it; the sizes and the price check read the same `price` column when orders are
+      sent
+- [x] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer;
+      buffer half the spread, at least 0.05% of the price, D-034)
+- [x] Stop orders at Alpaca (`orders.py`): read the resting trailing stops, then place,
+      resize or cancel one as `stops.py` says and wait until Alpaca confirms (D-035)
+- [x] Send one order and record it: IOC limit (market for a close with no usable quote),
+      an idempotent `client_order_id`, wait until it ends, a `TradeOrder` with its fill
+      for the journal (D-036)
+- [x] Stops around each symbol's trades: `before_trade`, its orders (a flip's close, then
+      its opening), the position read back from Alpaca, `after_trade` (cancel or shrink
+      before, D-021; a stop put back at once after a failed close)
+- [x] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
 
 ### 8. `autonomous-loop` — running on its own
 - [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
