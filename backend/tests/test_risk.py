@@ -155,6 +155,47 @@ def test_fixed_positions_alone_above_the_limit_take_kelly_to_zero() -> None:
     assert spy.approved_size == 0  # never negative: Kelly does not flip to compensate
 
 
+def test_opening_trimmed_below_the_minimum_is_skipped() -> None:
+    # Positions outside the universe take 0.99 gross: the 0.10 opening is cut to 0.01.
+    [spy] = limits(
+        [target("SPY", "long", 0.10)],
+        current={},
+        market_open=True,
+        fixed={"TSLA": 0.495, "GME": -0.495},
+    )
+
+    assert (spy.direction, spy.approved_size) == ("flat", 0)
+    assert spy.notes[-1] == "change below 0.02 after the limits"
+
+
+def test_add_trimmed_below_the_minimum_keeps_the_position() -> None:
+    # Asked 0.10 to 0.15; the gross trim leaves 0.11: an add of 0.01, skipped.
+    [spy] = limits(
+        [target("SPY", "long", 0.15)],
+        current={"SPY": 0.10},
+        market_open=True,
+        fixed={"TSLA": 0.445, "GME": -0.445},
+    )
+
+    assert spy.approved_size == pytest.approx(0.10)
+    assert spy.notes[-1] == "kept at +0.1000: change below 0.02 after the limits"
+
+
+def test_small_opening_after_the_limits_is_kept_if_skipping_breaks_net() -> None:
+    # Net is -0.495 with the fixed positions. Skipping SPY's 0.01 long would take it to
+    # -0.505: the limit wins and SPY's trade goes through. Skipping XLE's 0.01 short
+    # brings net back toward 0: skipped.
+    spy, xle = limits(
+        [target("SPY", "long", 0.10), target("XLE", "short", 0.10)],
+        current={},
+        market_open=True,
+        fixed={"TSLA": -0.7375, "GME": 0.2425},
+    )
+
+    assert spy.approved_size == pytest.approx(0.01)
+    assert (xle.direction, xle.approved_size) == ("flat", 0)
+
+
 def test_rounding_error_at_a_limit_is_not_trimmed() -> None:
     # A book at exactly 1.0 gross, off by a float rounding error.
     targets = [target(s, "long", 0.15) for s in UNIVERSE[:3]] + [

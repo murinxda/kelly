@@ -125,6 +125,18 @@ def apply_limits(
                         v.approved_size * factor,
                         f"net exposure {net:+.4f} outside ±{MAX_NET}",
                     )
+
+    # The trims can leave an opening or an add smaller than the minimum trade (0.10 cut to
+    # 0.008): skipped too. Not a trim's reduction, which lowers risk (D-026). Skipping
+    # lowers gross exposure but moves net: only if net stays within its limit.
+    for v in verdicts:
+        now = current.get(v.symbol, 0.0)
+        target = signed(v)
+        adds = abs(target) > abs(now) and target * now >= 0
+        if adds and abs(target - now) < MIN_TRADE - TOLERANCE:
+            net = sum(signed(x) for x in verdicts) + sum(fixed.values())
+            if abs(net - target + now) <= MAX_NET + TOLERANCE:
+                hold(v, now, f"change below {MIN_TRADE} after the limits")
     return verdicts
 
 

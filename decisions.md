@@ -561,7 +561,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **Minimum trade size:** a change smaller than 0.02 of equity is skipped and the position
     kept as it is. A close (target flat, or cut to 0) always goes through. This runs before
     the limits: a trim by the limits always goes through too, however small, because it
-    reduces risk.
+    reduces risk. It runs again after the limits for openings and adds only: a trim can
+    leave one smaller than the minimum (0.10 cut to 0.008), which adds risk for nothing.
+    It is skipped unless skipping it would break the net exposure limit.
   - **No turnover cap** (a limit on how much of the book one cycle can change, planned
     before).
 - **Why:**
