@@ -349,7 +349,7 @@ def test_opening_gets_its_stop_after_the_fill() -> None:
         trade(OrderStatus.PENDING_NEW),
         stop_order(OrderStatus.PENDING_NEW, 100),
     ]
-    client.get_open_position.return_value = position(100)
+    client.get_open_position.side_effect = [position(0), position(100)]
 
     sent = trading(client, 0, None, planned("buy", 100, True))
 
@@ -364,7 +364,7 @@ def test_reduction_shrinks_the_stop_first() -> None:
     )
     client.replace_order_by_id.return_value = stop_order(OrderStatus.PENDING_NEW, 60)
     client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
-    client.get_open_position.return_value = position(60)
+    client.get_open_position.side_effect = [position(100), position(60)]
     held = STOP.model_copy(update={"qty": 100})
 
     sent = trading(client, 100, held, planned("sell", 40, False))
@@ -380,7 +380,7 @@ def test_flip_cancels_the_stop_then_closes_then_opens() -> None:
         stop_order(OrderStatus.NEW, 50, OrderSide.BUY),
     )
     client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
-    client.get_open_position.return_value = position(-50)
+    client.get_open_position.side_effect = [position(10), position(-50)]
 
     sent = trading(
         client, 10, STOP, planned("sell", 10, False), planned("sell", 50, True)
@@ -399,7 +399,7 @@ def test_failed_close_puts_the_stop_back_and_opens_nothing() -> None:
         stop_order(OrderStatus.NEW, 10),
     )
     client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
-    client.get_open_position.return_value = position(10)
+    client.get_open_position.return_value = position(10)  # before and after
 
     sent = trading(
         client,
@@ -420,9 +420,20 @@ def test_full_close_leaves_no_stop() -> None:
         trade(OrderStatus.FILLED, "10", "100.00", SELL),
     )
     client.submit_order.return_value = trade(OrderStatus.PENDING_NEW)
-    client.get_open_position.side_effect = http_error(404)
+    client.get_open_position.side_effect = [position(10), http_error(404)]
 
     assert trading(client, 10, STOP, planned("sell", 10, False)) == [
         "cancel stop",
         "trade sell 10",
     ]
+
+
+def test_stop_that_triggered_since_the_decision_skips_the_close() -> None:
+    # The stop sold the 10 shares while the LLM was deciding: selling 10 more would
+    # open a short with no stop. The cancel finds the stop filled; nothing is sent.
+    client = MagicMock(spec=TradingClient)
+    client.cancel_order_by_id.side_effect = http_error(422)
+    client.get_order_by_id.return_value = order(OrderStatus.FILLED, OLD)
+    client.get_open_position.side_effect = http_error(404)
+
+    assert trading(client, 10, STOP, planned("sell", 10, False)) == ["cancel stop"]

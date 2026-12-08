@@ -6,6 +6,7 @@ next order on the symbol is refused while the previous one is pending (D-021): e
 function here returns only once Alpaca reports the final state.
 """
 
+import logging
 import time
 from collections.abc import Callable
 from decimal import Decimal
@@ -41,6 +42,8 @@ from kelly.stops import RestingStop, StopOrder, after_trade, before_trade
 RESTING = {"new", "accepted"}
 GONE = {"canceled", "filled", "expired"}  # a cancelled stop, or one that triggered
 WAIT_SECONDS = 60  # paper fills and cancels took up to a minute at the open
+log = logging.getLogger(__name__)
+
 # An IOC trade has ended: filled, or cancelled for what could not fill at once (with part
 # of it filled, maybe), or refused.
 ENDED = {"filled", "canceled", "expired", "rejected"}
@@ -234,7 +237,10 @@ def trade_symbol(
     position that has no stop yet.
 
     1. Free the shares the trades need: cancel the stop on a close or a flip, shrink it on
-       a reduction.
+       a reduction. Then check the position is still `current`: a stop that triggered
+       since the positions were read (during the LLM's minute or two, or the cancel
+       itself) has changed it, and the planned close would open a short. The trades are
+       skipped; the next cycle decides afresh.
     2. Send the orders in turn. One that does not fill in full ends the symbol's trades: a
        flip's opening goes only once its close has filled (D-021).
     3. Read the position back from Alpaca (an IOC order can fill partly) and make the stop
@@ -246,6 +252,15 @@ def trade_symbol(
     if action is not None:
         cancelled = stop if action.action == "cancel" else None
         stop = apply_stop(client, symbol, action, stop, sleep)
+    held = get_position(client, symbol)
+    if held != current:
+        log.warning(
+            "%s: position is %d shares, not %d (a stop triggered?): trades skipped",
+            symbol,
+            held,
+            current,
+        )
+        orders = []
     trades: list[TradeOrder] = []
     for index, planned in enumerate(orders):
         limit = limit_price(planned.side, quote) if quote is not None else None

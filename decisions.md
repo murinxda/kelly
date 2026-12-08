@@ -755,6 +755,11 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     way.
   - **Two trailing stops on one symbol** stop the cycle: Kelly lost track of one, and
     should not guess which one protects the position.
+  - **The position is read again once the stop is freed, before the trades:** if it is no
+    longer the one the decision saw, a stop triggered meanwhile (during the LLM's minute
+    or two, or the cancel itself), and the planned close would open a short. The symbol's
+    trades are skipped and the stop made to match what is held; the next cycle decides
+    afresh.
 - **Why:**
   - On paper, cancels and replaces are not instant, and an order sent while another on the
     same symbol is still pending is refused (D-021, D-025). Fills and cancels took up to a
