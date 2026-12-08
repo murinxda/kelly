@@ -1,6 +1,8 @@
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
-from kelly.execution import PlannedOrder, plan_orders, target_shares
+from kelly.execution import PlannedOrder, check_prices, plan_orders, target_shares
+from kelly.market_data import Quote
 from kelly.risk import Verdict
 
 EQUITY = 100_000.0
@@ -101,3 +103,62 @@ def test_hard_to_borrow_short_held_can_still_shrink() -> None:
 
 def test_position_already_on_target_sends_nothing() -> None:
     assert plan(verdict("SPY", 0.10), current={"SPY": 100}) == ([], [])
+
+
+def quote(symbol: str, bid: float, ask: float) -> Quote:
+    return Quote(
+        symbol=symbol, bid=bid, ask=ask, timestamp=datetime(2026, 12, 8, 15, tzinfo=UTC)
+    )
+
+
+def checked(
+    orders: list[PlannedOrder], *quotes: Quote
+) -> tuple[list[PlannedOrder], list[str]]:
+    # Decided at 100, forecast range 4%: a move beyond 1% skips an opening.
+    symbols = {o.symbol for o in orders}
+    return check_prices(
+        orders,
+        decided={s: 100.0 for s in symbols},
+        quotes={q.symbol: q for q in quotes},
+        range_width={s: 0.04 for s in symbols},
+    )
+
+
+def test_opening_goes_when_the_price_barely_moved() -> None:
+    assert checked([buy("SPY", 100)], quote("SPY", 100.4, 100.6)) == (
+        [buy("SPY", 100)],
+        [],
+    )
+
+
+def test_opening_is_skipped_when_the_price_moved_too_far() -> None:
+    # Mid 101.5: +1.5%, beyond a quarter of the 4% range. Down as much would skip too.
+    kept, notes = checked([buy("SPY", 100)], quote("SPY", 101.4, 101.6))
+
+    assert kept == []
+    [note] = notes
+    assert note == (
+        "SPY: price moved +1.50% since the decision, beyond 1.00% (0.25 of its"
+        " forecast range), opening skipped"
+    )
+    assert checked([buy("SPY", 100)], quote("SPY", 98.4, 98.6))[0] == []
+
+
+def test_a_close_goes_whatever_the_price() -> None:
+    # A flip: the close goes, the opening on the other side waits.
+    orders = [sell("SPY", 80, opens=False), sell("SPY", 50)]
+
+    kept, _ = checked(orders, quote("SPY", 90.0, 90.2))
+
+    assert kept == [sell("SPY", 80, opens=False)]
+
+
+def test_opening_without_a_usable_quote_is_skipped() -> None:
+    # IEX can show no order on one side: a bid or ask of 0.
+    kept, notes = checked([buy("SPY", 100), buy("NVDA", 10)], quote("SPY", 0.0, 100.5))
+
+    assert kept == []
+    assert notes == [
+        "SPY: no usable live quote, opening skipped",
+        "NVDA: no usable live quote, opening skipped",
+    ]

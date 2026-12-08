@@ -665,3 +665,31 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** rounding to the nearest share (can break a limit by one share);
   fractional shares (refused for what Kelly needs).
 
+## D-032 — Live price check: an opening waits if the price moved a quarter of its range
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Context:** the agent decides on the last hourly close, about 20 minutes old when the
+  cycle starts at :20 (SIP bars are 15 minutes delayed on the free plan), plus a minute or
+  two for the forecast and the LLM; orders go out at the live IEX quote. If the price has
+  moved a lot in between, the forecast, the stop and the size were judged for a different
+  trade. The next step decides on the live price instead, which shrinks this gap to the
+  LLM's minute or two: the check stays as a safety net.
+- **Choice** (`execution.py`, `check_prices`):
+  - An **opening or add is skipped** when the live mid price has moved, either way, by
+    more than **a quarter of the symbol's 80% forecast range** (`MAX_MOVE = 0.25` of
+    `range_width`) since the decision. It waits for the next cycle, which decides afresh.
+  - **Reductions and closes always go,** whatever the price: they lower the risk.
+  - An opening with **no usable quote** (IEX shows a bid or ask of 0) is skipped too.
+- **Why:**
+  - A threshold in units of the symbol's own noise, like the stops (D-025): a 1% move is
+    noise for NVDA and a real move for XLV.
+  - A quarter of the 80% range is a move the forecast gives roughly even odds over a whole
+    horizon of 7 hours, happening in 20 minutes: large enough to matter, small enough that
+    ordinary drift passes.
+  - Either way: a move in the trade's favour leaves less of the expected gain; against it,
+    the entry is closer to the stop.
+- **Alternatives:** a fixed percentage (wrong for symbols with different noise); no check
+  (trades on a stale price); recomputing the stop and size at the live price (more code,
+  and the agent never judged that trade).
+- **To revisit:** step 12 can count how often openings are skipped and tune the share.
+

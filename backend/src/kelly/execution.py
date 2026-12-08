@@ -10,7 +10,12 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from kelly.market_data import Quote
 from kelly.risk import MIN_TRADE, Verdict, signed
+
+# How far the live price may have moved since the decision, as a share of the symbol's
+# 80% forecast range, before an opening is skipped (D-032).
+MAX_MOVE = 0.25
 
 
 class PlannedOrder(BaseModel):
@@ -73,3 +78,41 @@ def order(symbol: str, shares: int, opens: bool) -> PlannedOrder:
     """An order for a signed number of shares: positive buys, negative sells."""
     side: Literal["buy", "sell"] = "buy" if shares > 0 else "sell"
     return PlannedOrder(symbol=symbol, side=side, qty=abs(shares), opens=opens)
+
+
+def check_prices(
+    orders: list[PlannedOrder],
+    *,
+    decided: Mapping[str, float],
+    quotes: Mapping[str, Quote],
+    range_width: Mapping[str, float],
+) -> tuple[list[PlannedOrder], list[str]]:
+    """Skip an opening whose price moved too far since the decision (D-032).
+
+    The decision read a price (`decided`) a few minutes to 20 minutes old; orders go out
+    at the live quote. If the price has moved by more than MAX_MOVE of the symbol's 80%
+    forecast range, either way, the forecast the agent judged no longer describes the
+    trade: the opening waits for the next cycle. Reductions and closes always go: they
+    lower the risk, whatever the price. An opening with no usable quote is skipped too.
+    """
+    kept: list[PlannedOrder] = []
+    notes: list[str] = []
+    for o in orders:
+        if not o.opens:
+            kept.append(o)
+            continue
+        quote = quotes.get(o.symbol)
+        if quote is None or quote.bid <= 0 or quote.ask <= 0:
+            notes.append(f"{o.symbol}: no usable live quote, opening skipped")
+            continue
+        live = (quote.bid + quote.ask) / 2
+        move = live / decided[o.symbol] - 1
+        limit = MAX_MOVE * range_width[o.symbol]
+        if abs(move) > limit:
+            notes.append(
+                f"{o.symbol}: price moved {move:+.2%} since the decision, beyond"
+                f" {limit:.2%} ({MAX_MOVE} of its forecast range), opening skipped"
+            )
+            continue
+        kept.append(o)
+    return kept, notes
