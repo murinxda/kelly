@@ -6,6 +6,7 @@ take the current position there. Sending them comes in the next steps.
 
 import math
 from collections.abc import Collection, Mapping
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Literal
 
 from pydantic import BaseModel
@@ -16,6 +17,10 @@ from kelly.risk import MIN_TRADE, Verdict, signed
 # How far the live price may have moved since the decision, as a share of the symbol's
 # 80% forecast range, before an opening is skipped (D-032).
 MAX_MOVE = 0.25
+# How far past the quote an IOC limit order may fill: half the bid-ask spread, and at
+# least this share of the price (D-034).
+MIN_BUFFER = 0.0005
+CENT = Decimal("0.01")
 
 
 class PlannedOrder(BaseModel):
@@ -116,3 +121,29 @@ def check_prices(
             continue
         kept.append(o)
     return kept, notes
+
+
+def limit_price(side: Literal["buy", "sell"], quote: Quote) -> Decimal | None:
+    """The limit of an IOC order: past the live quote by a small buffer (D-034).
+
+    A buy may pay up to the ask plus the buffer, a sell receive down to the bid minus it.
+    Alpaca fills at the best price across exchanges (NBBO), so the limit is a cap, not the
+    price paid; what cannot fill at once is cancelled, never chased (D-016). The buffer is
+    half the spread, so it scales with each symbol's liquidity, with a floor of MIN_BUFFER
+    of the price for a one-cent spread. Rounded to the cent, away from the quote.
+
+    None when IEX shows no bid or no ask: only a close gets here then (an opening is
+    skipped, D-032), and it goes as a market order, since it lowers the risk.
+    """
+    if quote.bid <= 0 or quote.ask <= 0:
+        return None
+    # In Decimal: quotes are exact cents, and in floats 100.05 + 0.05 is
+    # 100.10000000000001, which would round up to 100.11.
+    bid, ask = Decimal(str(quote.bid)), Decimal(str(quote.ask))
+    mid = (bid + ask) / 2
+    # Prices of $1 and more take cents at Alpaca; every symbol Kelly trades is far above.
+    assert mid >= 1, f"{quote.symbol} at {mid}: sub-dollar prices need 4 decimals"
+    buffer = max((ask - bid) / 2, Decimal(str(MIN_BUFFER)) * mid)
+    if side == "buy":
+        return (ask + buffer).quantize(CENT, rounding=ROUND_CEILING)
+    return (bid - buffer).quantize(CENT, rounding=ROUND_FLOOR)

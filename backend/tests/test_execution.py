@@ -1,7 +1,14 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from decimal import Decimal
 
-from kelly.execution import PlannedOrder, check_prices, plan_orders, target_shares
+from kelly.execution import (
+    PlannedOrder,
+    check_prices,
+    limit_price,
+    plan_orders,
+    target_shares,
+)
 from kelly.market_data import Quote
 from kelly.risk import Verdict
 
@@ -162,3 +169,29 @@ def test_opening_without_a_usable_quote_is_skipped() -> None:
         "SPY: no usable live quote, opening skipped",
         "NVDA: no usable live quote, opening skipped",
     ]
+
+
+def test_limit_is_past_the_quote_by_half_the_spread() -> None:
+    # A 20-cent spread: half of it (10 cents) is above the 0.05% floor (5 cents).
+    q = quote("SPY", 100.00, 100.20)
+
+    assert limit_price("buy", q) == Decimal("100.30")
+    assert limit_price("sell", q) == Decimal("99.90")
+
+
+def test_one_cent_spread_gets_the_minimum_buffer() -> None:
+    # Half a cent is less than 0.05% of 600 (30 cents): the floor applies, rounded away
+    # from the quote.
+    q = quote("SPY", 600.00, 600.01)
+
+    assert limit_price("buy", q) == Decimal("600.32")
+    assert limit_price("sell", q) == Decimal("599.69")
+
+
+def test_limit_has_no_float_rounding_error() -> None:
+    # In floats, 100.05 + 0.05 is 100.10000000000001: rounded up, 100.11.
+    assert limit_price("buy", quote("SPY", 99.95, 100.05)) == Decimal("100.10")
+
+
+def test_no_usable_quote_means_a_market_order() -> None:
+    assert limit_price("sell", quote("SPY", 0.0, 100.05)) is None

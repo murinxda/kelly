@@ -719,3 +719,23 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     the forecast reads last would be of a different nature from the 900 before it.
   - Real-time SIP ($99/month): not needed for an hourly horizon.
 
+## D-034 — IOC limit price: half the spread past the quote, at least 0.05%
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice** (`execution.py`, `limit_price`):
+  - A buy's limit is the ask plus a buffer, a sell's the bid minus it. The **buffer is half
+    the bid-ask spread, with a floor of 0.05% of the price** (`MIN_BUFFER`).
+  - Rounded to the cent, away from the quote (up for a buy, down for a sell), in Decimal:
+    quotes are exact cents, and float sums can land a cent off.
+  - **No usable quote** (IEX shows no bid or no ask): only a close gets there, since an
+    opening is skipped (D-032); it goes as a market order, because it lowers the risk.
+- **Why:**
+  - The limit is a cap, not the price paid: Alpaca fills at the best price across
+    exchanges (NBBO). The buffer only covers a quote that moved in the second between
+    reading it and sending the order; what cannot fill at once is cancelled (D-016).
+  - Half the spread scales with each symbol's liquidity. The floor covers the one-cent
+    spreads of the most liquid symbols, where half a cent would leave no room.
+- **Alternatives:** a fixed buffer in cents (too wide on cheap symbols, too tight on
+  expensive ones); market orders (no cap on a fast move); a limit at the quote itself
+  (misses any fill once the quote moves a cent).
+

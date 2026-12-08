@@ -257,7 +257,8 @@ trading.
 - [x] Decide on the live price, in the decision: the prompt's wording and the initial stop
       use it; the sizes and the price check read the same `price` column when orders are
       sent
-- [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
+- [x] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer;
+      buffer half the spread, at least 0.05% of the price, D-034)
 - [ ] Stop orders around each trade, as `stops.py` says: cancel or shrink before (Alpaca
       holds back the shares an open order covers, D-021), place or resize after on the
       position Alpaca reports, a stop put back at once after a failed close
