@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from decimal import Decimal
 from typing import Literal
 
@@ -30,6 +31,26 @@ def target(
     )
 
 
+def limits(
+    targets: list[TargetPosition],
+    *,
+    current: Mapping[str, float],
+    market_open: bool,
+    p_up: Mapping[str, float] | None = None,
+    fixed: Mapping[str, float] | None = None,
+) -> list[Verdict]:
+    """apply_limits where every target has the forecast on its side, unless `p_up` says
+    otherwise: the tests of the limits are not about the direction check."""
+    edges = {t.symbol: 0.4 if t.direction == "short" else 0.6 for t in targets}
+    return apply_limits(
+        targets,
+        current=current,
+        market_open=market_open,
+        p_up={**edges, **(p_up or {})},
+        fixed=fixed,
+    )
+
+
 def by_symbol(verdicts: list[Verdict]) -> dict[str, Verdict]:
     return {v.symbol: v for v in verdicts}
 
@@ -46,7 +67,7 @@ def net(verdicts: list[Verdict]) -> float:
 
 
 def test_book_within_limits_is_unchanged() -> None:
-    verdicts = apply_limits(
+    verdicts = limits(
         [
             target("SPY", "long", 0.10),
             target("XLE", "short", 0.05),
@@ -64,7 +85,7 @@ def test_book_within_limits_is_unchanged() -> None:
 
 
 def test_position_capped_at_15_percent() -> None:
-    [nvda] = apply_limits([target("NVDA", "short", 0.25)], current={}, market_open=True)
+    [nvda] = limits([target("NVDA", "short", 0.25)], current={}, market_open=True)
 
     assert nvda.approved_size == 0.15
     assert nvda.notes == ["cut from 0.2500 to 0.1500: at most 0.15 per symbol"]
@@ -76,7 +97,7 @@ def test_gross_exposure_shrinks_every_position_alike() -> None:
         target(s, "short", 0.15) for s in UNIVERSE[5:8]
     ]
 
-    verdicts = apply_limits(targets, current={}, market_open=True)
+    verdicts = limits(targets, current={}, market_open=True)
 
     assert gross(verdicts) == pytest.approx(MAX_GROSS)
     assert {round(v.approved_size, 6) for v in verdicts} == {0.125}
@@ -89,7 +110,7 @@ def test_net_exposure_shrinks_only_the_side_in_excess() -> None:
         target("NVDA", "short", 0.05)
     ]
 
-    verdicts = by_symbol(apply_limits(targets, current={}, market_open=True))
+    verdicts = by_symbol(limits(targets, current={}, market_open=True))
 
     assert net(list(verdicts.values())) == pytest.approx(MAX_NET)
     assert verdicts["SPY"].approved_size == pytest.approx(0.1375)
@@ -99,7 +120,7 @@ def test_net_exposure_shrinks_only_the_side_in_excess() -> None:
 
 def test_positions_outside_the_universe_count() -> None:
     # Kelly cannot change a TSLA long at 0.45 of equity, but it uses net exposure.
-    verdicts = apply_limits(
+    verdicts = limits(
         [target("SPY", "long", 0.10)],
         current={},
         market_open=True,
@@ -112,7 +133,7 @@ def test_positions_outside_the_universe_count() -> None:
 
 
 def test_fixed_positions_alone_above_the_limit_take_kelly_to_zero() -> None:
-    [spy] = apply_limits(
+    [spy] = limits(
         [target("SPY", "long", 0.10)],
         current={},
         market_open=True,
@@ -129,14 +150,12 @@ def test_rounding_error_at_a_limit_is_not_trimmed() -> None:
     ]
     targets.append(target(UNIVERSE[6], "long", 0.1 + 1e-12))
 
-    assert all(
-        v.notes == [] for v in apply_limits(targets, current={}, market_open=True)
-    )
+    assert all(v.notes == [] for v in limits(targets, current={}, market_open=True))
 
 
 def test_market_closed_keeps_every_position() -> None:
     # Even a book above the limits is not trimmed: a trim is an order too.
-    verdicts = apply_limits(
+    verdicts = limits(
         [target("SPY", "long", 0.25), target("NVDA", "flat", 0)],
         current={"SPY": 0.05, "NVDA": -0.10},
         market_open=False,
@@ -149,7 +168,7 @@ def test_market_closed_keeps_every_position() -> None:
 
 
 def test_small_change_is_skipped() -> None:
-    [spy] = apply_limits(
+    [spy] = limits(
         [target("SPY", "long", 0.11)], current={"SPY": 0.10}, market_open=True
     )
 
@@ -158,14 +177,14 @@ def test_small_change_is_skipped() -> None:
 
 
 def test_small_opening_is_skipped() -> None:
-    [spy] = apply_limits([target("SPY", "long", 0.01)], current={}, market_open=True)
+    [spy] = limits([target("SPY", "long", 0.01)], current={}, market_open=True)
 
     assert (spy.direction, spy.approved_size) == ("flat", 0)
 
 
 def test_change_of_exactly_the_minimum_goes_through() -> None:
     # 0.12 - 0.10 is 0.019999999999999997 in floats.
-    [spy] = apply_limits(
+    [spy] = limits(
         [target("SPY", "long", 0.12)], current={"SPY": 0.10}, market_open=True
     )
 
@@ -174,9 +193,7 @@ def test_change_of_exactly_the_minimum_goes_through() -> None:
 
 
 def test_small_close_goes_through() -> None:
-    [spy] = apply_limits(
-        [target("SPY", "flat", 0)], current={"SPY": 0.01}, market_open=True
-    )
+    [spy] = limits([target("SPY", "flat", 0)], current={"SPY": 0.01}, market_open=True)
 
     assert spy.approved_size == 0
     assert spy.notes == []
@@ -184,7 +201,7 @@ def test_small_close_goes_through() -> None:
 
 def test_limits_still_trim_a_kept_position() -> None:
     # SPY is kept at 0.16 (change 0.01), then the per-position cap cuts it to 0.15.
-    [spy] = apply_limits(
+    [spy] = limits(
         [target("SPY", "long", 0.15)], current={"SPY": 0.16}, market_open=True
     )
 
@@ -193,6 +210,67 @@ def test_limits_still_trim_a_kept_position() -> None:
         "kept at +0.1600: change below 0.02",
         "cut from 0.1600 to 0.1500: at most 0.15 per symbol",
     ]
+
+
+def test_opening_without_an_edge_is_refused() -> None:
+    # The LLM saw NVDA because it holds it, then asked to short it at p_up 0.58.
+    [spy, nvda] = limits(
+        [target("SPY", "long", 0.10), target("NVDA", "short", 0.10)],
+        current={},
+        market_open=True,
+        p_up={"SPY": 0.52, "NVDA": 0.58},
+    )
+
+    assert (spy.direction, spy.approved_size) == ("flat", 0)
+    assert spy.notes == ["kept at +0.0000: p_up 0.5200 gives no edge for a long"]
+    assert (nvda.direction, nvda.approved_size) == ("flat", 0)
+
+
+def test_add_without_an_edge_keeps_the_position() -> None:
+    [spy] = limits(
+        [target("SPY", "long", 0.12)],
+        current={"SPY": 0.05},
+        market_open=True,
+        p_up={"SPY": 0.53},
+    )
+
+    assert (spy.direction, spy.approved_size) == ("long", 0.05)
+
+
+def test_flip_without_an_edge_closes() -> None:
+    # Long 0.10 asked to go short at p_up 0.48: the long is closed, no short opened.
+    [spy] = limits(
+        [target("SPY", "short", 0.10)],
+        current={"SPY": 0.10},
+        market_open=True,
+        p_up={"SPY": 0.48},
+    )
+
+    assert (spy.direction, spy.approved_size) == ("flat", 0)
+
+
+def test_keeping_or_reducing_needs_no_edge() -> None:
+    [spy, nvda] = limits(
+        [target("SPY", "long", 0.10), target("NVDA", "short", 0.05)],
+        current={"SPY": 0.10, "NVDA": -0.10},
+        market_open=True,
+        p_up={"SPY": 0.50, "NVDA": 0.50},
+    )
+
+    assert spy.approved_size == 0.10
+    assert nvda.approved_size == 0.05
+    assert spy.notes == nvda.notes == []
+
+
+def test_edge_at_the_threshold_is_enough() -> None:
+    [spy, nvda] = limits(
+        [target("SPY", "long", 0.10), target("NVDA", "short", 0.10)],
+        current={},
+        market_open=True,
+        p_up={"SPY": 0.55, "NVDA": 0.45},
+    )
+
+    assert spy.approved_size == nvda.approved_size == 0.10
 
 
 def forecast(low: float, high: float) -> pd.DataFrame:

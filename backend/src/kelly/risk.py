@@ -16,6 +16,9 @@ MAX_POSITION = 0.15  # per symbol, fraction of equity
 MAX_GROSS = 1.0  # sum of absolute positions: no leverage (D-003)
 MAX_NET = 0.5  # longs minus shorts, either way
 MIN_TRADE = 0.02  # a smaller change is skipped, except a close (D-026)
+# How far p_up must be from 0.5 to open or add to a long or a short (D-023). In between,
+# the forecast is close to a coin flip: the first real calls traded p_up 0.47 to 0.53.
+MIN_EDGE = 0.05
 MAX_LOSS = 0.05  # the initial stop is at most this far from the entry price (D-025)
 # ...and at least this far: a closer stop would be hit by the next tick.
 MIN_STOP_DISTANCE = 0.001
@@ -39,12 +42,15 @@ def apply_limits(
     *,
     current: Mapping[str, float],
     market_open: bool,
+    p_up: Mapping[str, float],
     fixed: Mapping[str, float] | None = None,
 ) -> list[Verdict]:
-    """Market hours and minimum trade, then per-position cap, gross and net exposure.
+    """Market hours, direction and minimum trade, then per-position cap, gross and net
+    exposure.
 
     `current` holds the signed weights (market value / equity) of Kelly's positions now.
-    While the market is closed every position is kept as it is (D-026).
+    While the market is closed every position is kept as it is (D-026). Opening, adding
+    to or flipping into a position needs the forecast on its side (D-023).
     `fixed` holds the signed weights (market value / equity) of positions Kelly does not
     manage, outside the universe: they cannot be changed, but they count in the exposures.
     When gross exposure is too high, every position shrinks in the same proportion; when
@@ -64,9 +70,12 @@ def apply_limits(
         return verdicts
 
     for v in verdicts:
+        check_direction(v, current.get(v.symbol, 0.0), p_up)
+
+    for v in verdicts:
         now = current.get(v.symbol, 0.0)
         # A close always goes through; the limits below can still trim a kept position.
-        if signed(v) != 0 and abs(signed(v) - now) < MIN_TRADE - TOLERANCE:
+        if signed(v) != 0 and 0 < abs(signed(v) - now) < MIN_TRADE - TOLERANCE:
             hold(v, now, f"change below {MIN_TRADE}")
 
     for v in verdicts:
@@ -103,6 +112,29 @@ def apply_limits(
                         f"net exposure {net:+.4f} outside ±{MAX_NET}",
                     )
     return verdicts
+
+
+def check_direction(v: Verdict, now: float, p_up: Mapping[str, float]) -> None:
+    """Refuse what opens, adds to or flips into a side the forecast does not favour.
+
+    Keeping or reducing a position needs no edge: the band is about opening (D-023). A
+    refused add keeps the position as it is; a refused opening or flip goes flat, since
+    the agent asked to leave the side it held.
+    """
+    target = signed(v)
+    if abs(target) <= abs(now) and target * now >= 0:
+        return  # kept, reduced or closed
+    edge = p_up[v.symbol]
+    if (target > 0 and edge >= 0.5 + MIN_EDGE) or (
+        target < 0 and edge <= 0.5 - MIN_EDGE
+    ):
+        return
+    side_now = target * now > 0
+    hold(
+        v,
+        now if side_now else 0.0,
+        f"p_up {edge:.4f} gives no edge for a {v.direction}",
+    )
 
 
 def signed(v: Verdict) -> float:

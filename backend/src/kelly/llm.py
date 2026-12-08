@@ -31,7 +31,7 @@ from kelly.decision import TargetPosition, Targets
 from kelly.journal import Decision, latest_theses, recent_cycles
 from kelly.market_data import UNIVERSE
 from kelly.pipeline import HORIZON
-from kelly.risk import MAX_GROSS, MAX_NET, MAX_POSITION
+from kelly.risk import MAX_GROSS, MAX_NET, MAX_POSITION, MIN_EDGE
 
 log = logging.getLogger(__name__)
 
@@ -45,9 +45,6 @@ TEMPERATURE = 0.3
 MAX_ROUNDS = 5
 # The most cycles the recent-decisions tool returns: enough context, bounded cost.
 MAX_RECENT_CYCLES = 5
-# How far p_up must be from 0.5 for a long or a short (D-023). In between, the forecast is
-# close to a coin flip: the first real calls traded p_up 0.47 to 0.53.
-MIN_EDGE = 0.05
 
 SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.

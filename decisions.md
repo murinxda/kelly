@@ -424,13 +424,16 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   (e.g. a short on XLE at p_up 0.4716, confidence 0.48). The prompt said "only when the
   forecast gives an edge" with no number, and the model read any tilt as an edge.
 - **Choice:** a threshold: long only if p_up ≥ 0.55, short only if p_up ≤ 0.45
-  (`MIN_EDGE = 0.05` in `llm.py`). In between, flat. Enforced by code, in two places:
+  (`MIN_EDGE = 0.05` in `risk.py`). In between, flat. Enforced by code, in two places:
   - **Before the LLM:** the prompt shows only the symbols outside the band, plus those
     Kelly holds (it must be able to keep or close them: the rule is about opening). The
     code writes the flat decision of the others, with their p_up in the rationale, so every
     cycle still has one decision per symbol. With nothing to show, the LLM is not called.
-  - **After the LLM (step 6):** a new long needs p_up ≥ 0.55 and a new short p_up ≤ 0.45.
-    Filtering cannot stop a short on a symbol shown at p_up 0.58.
+  - **After the LLM (risk engine):** opening, adding to or flipping into a long needs
+    p_up ≥ 0.55, a short p_up ≤ 0.45. Filtering cannot stop a short on a symbol shown at
+    p_up 0.58 because Kelly holds it. A refused add keeps the position as it is; a refused
+    opening or flip goes flat (the agent asked to leave the side it held). Keeping,
+    reducing or closing needs no edge.
   - The prompt still states the rule, so the model knows why some symbols are missing.
 - **Why:**
   - A 7-hour forecast at p_up 0.52 is noise for practical purposes, while each trade pays
