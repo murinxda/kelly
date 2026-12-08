@@ -270,7 +270,13 @@ trading.
 - [x] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
 
 ### 8. `autonomous-loop` — running on its own
-- [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
+- [x] Execution of the last verdict (`cycle.py`, `execute`): easy-to-borrow list,
+      `plan_orders` on the decision's price, fresh quotes and `check_prices`, then
+      `trade_symbol` per symbol, symbols with a reduction first; trades and notes returned
+- [ ] Cycle orchestrator (`run_cycle`): the cycle saved as running first (its id goes in
+      the order ids), data → forecast → decision → risk → execution, the inputs, prompt,
+      submissions and one `Decision` per symbol (approved size, notes, deadline) in the
+      journal; orders only when the market is open
 - [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
 - [ ] Dry-run mode (everything except sending orders)
