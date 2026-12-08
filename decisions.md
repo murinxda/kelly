@@ -413,6 +413,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
     what it did, which theses held or broke, what it would do differently. The review is saved
     in the journal and shown to the next cycles as notes, not as rules.
+    *Update 2026-12-08 (Proposed): postponed and optional, with the news (step 13).
+    Trading live comes first: the reflection needs days of track record to say anything,
+    and a review of the day reads best with the day's news.*
   - **No order tool.** The agent never places orders itself: execution stays in code (D-016),
     with idempotent `client_order_id`s and the stops of D-021.
 - **Why:**

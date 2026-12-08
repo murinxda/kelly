@@ -282,18 +282,23 @@ trading.
 - [x] Dry-run mode (everything except sending orders, D-039)
 - [x] Logs: each step of a cycle, and a summary at its end (each decision with its approved
       size and notes, each order sent), so a run in the terminal shows what Kelly did
-- [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
-      shown to the next cycles (D-022)
 - [x] Scheduler worker: cycles at 10:20, 12:20 and 15:20 New York time on trading days
       (SIP bars are 15 minutes delayed); a plain loop in its own process, next to the API,
       running the cycles in its main thread (the time limit's alarm needs it, D-038),
       `--dry-run` option (D-040)
 
 ### 9. `deploy` — go live
-- [ ] Dockerfile for the backend: API and forecast/decision modules, Timestral weights in a
+- [x] Dockerfile for the backend: API and forecast/decision modules, Timestral weights in a
       volume (D-029)
-- [ ] Docker Compose (API, worker, Postgres), once the worker exists (step 8)
-- [ ] Deploy to the VM, document it in the README. **Kelly starts trading live.**
+- [ ] Journal inspection: `python -m kelly.journal <id>` prints one cycle (inputs, prompt,
+      submissions with their verdicts, decisions, orders and fills), to debug without SQL
+- [ ] First orders on the test account: one cycle without `--dry-run` during a session
+      (`worker --once`); check the fills, the stops resting at Alpaca, partial fills, and
+      that the position read right after a fill is up to date
+- [ ] Docker Compose (API, worker, Postgres): the worker's command, a Postgres driver, the
+      journal on Postgres
+- [ ] Deploy to the VM with the production Alpaca account (D-030), document it in the
+      README. **Kelly starts trading live.**
 
 ### 10. `read-api` — data for the dashboard
 - [ ] Endpoints: equity, exposure, open positions
@@ -316,11 +321,13 @@ trading.
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
 - [ ] Evaluation page in the dashboard
 
-### 13. `news-covariates` — bonus
+### 13. `news-and-reflection` — bonus, optional
 - [ ] Fetch news (Alpaca news API, GDELT)
 - [ ] Mistral Small 4 extracts sentiment and events per symbol (structured output)
 - [ ] Sentiment as a past covariate, scheduled events as known-future covariates
 - [ ] News shown in the cycle detail
+- [ ] End-of-day reflection: after the close, Kelly reviews its day (and the day's news);
+      saved in the journal and shown to the next cycles (D-022)
 
 ### 14. `hardening` — ready to hand over
 - [ ] Retries and error alerts for the worker
@@ -333,6 +340,8 @@ Presentation prep happens outside the repository.
 
 - [ ] Create the Mistral AI Studio account and send the organisation ID to Mistral (for the $20
       credits).
-- [ ] Open an Alpaca paper account and create API keys.
+- [x] Open an Alpaca paper account and create API keys (the test account, D-030).
+- [ ] Open the production Alpaca paper account and create its API keys (D-030).
+- [ ] Choose and create the VM that runs Docker Compose (API, worker, Postgres).
 - [ ] Hugging Face account and token, if the Timestral weights are gated.
 - [x] Pick the project name: **Kelly**.
