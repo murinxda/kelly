@@ -511,8 +511,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     per share, whatever its size.
   - **Initial stop outside the noise:** for a long, below the forecast's 10% quantile at the
     position's horizon (the forecast's last hour, 7 hours ahead, if the horizon is longer);
-    for a short, above its 90% quantile. A normal move over the next hours then
-    stays inside the stop. The agent's invalidation level is kept when it falls between that
+    for a short, above its 90% quantile. Most normal moves over the next hours then
+    stay inside the stop (see Risks for how often they do not). The agent's invalidation level is kept when it falls between that
     noise level and the max loss; otherwise the code moves it to the nearer bound. When the
     noise alone is wider than the max loss (NVDA's 21% range on 2026-12-07), the position is
     not opened: a smaller size would not change the loss per share. Nor is it when the stop
@@ -543,9 +543,15 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short
   position, and a buy that adds to a long while its sell stop rests (it may call it a
   "potential wash trade", D-021; if so, the stop is cancelled before an add too).
-- **Risks:** a gap at the open can still go past any stop (D-021); the per-position cap
-  bounds that loss. The 80% range is one choice of noise level: step 12 can check how often
-  stops were hit by moves that later reversed.
+- **Risks:**
+  - A gap at the open can still go past any stop (D-021); the per-position cap bounds that
+    loss.
+  - **Noise will hit some stops.** The 10% quantile says where the price *ends* at the
+    horizon; a stop fires if the price *touches* it at any time before. For a random walk,
+    touching a level is about twice as likely as ending beyond it, so roughly 1 position in
+    5 can be stopped out by noise alone, a little more with the trail. The 80% range is one
+    choice of noise level: step 12 measures the real stop-out rate, and how often a stopped
+    position later reversed, before widening it.
 - **Alternatives:** the kill switch or a reduce-only mode (rejected: they punish winning
   positions for a loss elsewhere); a fixed stop at the agent's level (no protection of
   profits, and the first real calls put stops far inside the noise); a trailing stop moved
