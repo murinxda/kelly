@@ -36,6 +36,9 @@ class Verdict(BaseModel):
     size: float  # proposed
     approved_size: float
     notes: list[str] = []
+    stop_price: float | None = (
+        None  # the initial stop, when the verdict opens a position
+    )
 
 
 def apply_limits(
@@ -231,3 +234,81 @@ def refusal(noise: float, entry: float) -> str:
         f"{abs(noise / entry - 1):.1%} from the entry price {entry:.2f}, "
         f"beyond the max loss of {MAX_LOSS:.0%}"
     )
+
+
+def review_book(
+    targets: list[TargetPosition],
+    *,
+    current: Mapping[str, float],
+    market_open: bool,
+    p_up: Mapping[str, float],
+    expired: Collection[str],
+    entries: Mapping[str, float],
+    forecasts: Mapping[str, pd.DataFrame],
+    fixed: Mapping[str, float] | None = None,
+) -> list[Verdict]:
+    """The risk engine's whole verdict on a book: initial stops, then the limits.
+
+    An opening or a flip gets its initial stop first (`entries` holds each symbol's last
+    price). One the stop refuses goes to 0 before the limits, so the room it would have
+    taken goes to the others; on a flip, that closes the position held. An add keeps the
+    trailing stop it has (D-025).
+    """
+    stops: dict[str, Stop] = {}
+    sized = []
+    for t in targets:
+        now = current.get(t.symbol, 0.0)
+        side = 1 if t.direction == "long" else -1
+        # An opening or a flip: nothing held on the target's side yet.
+        if market_open and t.direction != "flat" and now * side <= 0:
+            assert t.horizon_hours is not None and t.invalidation is not None
+            stops[t.symbol] = initial_stop(
+                t.direction,
+                entries[t.symbol],
+                forecasts[t.symbol],
+                t.horizon_hours,
+                float(t.invalidation),
+            )
+            if stops[t.symbol].price is None:
+                t = t.model_copy(update={"size": 0.0})
+        sized.append(t)
+
+    verdicts = apply_limits(
+        sized,
+        current=current,
+        market_open=market_open,
+        p_up=p_up,
+        expired=expired,
+        fixed=fixed,
+    )
+    for t, v in zip(targets, verdicts, strict=True):
+        stop = stops.get(t.symbol)
+        if stop is None:
+            continue
+        if stop.price is None:
+            v.size = t.size  # what the agent asked, before the refusal
+            v.direction = "flat"
+            v.notes.insert(0, stop.note)
+        elif v.approved_size > 0 and v.direction == t.direction:
+            v.stop_price = stop.price
+            v.notes.append(stop.note)
+    return verdicts
+
+
+def verdict_text(targets: list[TargetPosition], verdicts: list[Verdict]) -> str:
+    """The verdict as the agent reads it: one line per symbol, what it asked, what was
+    approved and why (D-022)."""
+    lines = []
+    for t, v in zip(targets, verdicts, strict=True):
+        asked = f"{t.direction} {t.size:.4f}" if t.direction != "flat" else "flat"
+        approved = (
+            f"{v.direction} {v.approved_size:.4f}" if v.direction != "flat" else "flat"
+        )
+        if approved == asked:
+            line = f"{t.symbol}: {asked} accepted."
+        else:
+            line = f"{t.symbol}: asked {asked}, approved {approved}."
+        if v.notes:
+            line += " " + "; ".join(v.notes) + "."
+        lines.append(line)
+    return "\n".join(lines)

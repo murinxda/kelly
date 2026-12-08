@@ -15,6 +15,8 @@ from kelly.risk import (
     apply_limits,
     deadline,
     initial_stop,
+    review_book,
+    verdict_text,
 )
 
 
@@ -416,3 +418,105 @@ def test_stop_at_the_minimum_distance_is_kept() -> None:
     stop = initial_stop("long", 100.0, forecast(99.9, 103.0), 2, invalidation=99.95)
 
     assert stop.price == 99.9
+
+
+def noise(low: float, high: float) -> pd.DataFrame:
+    """A one-hour forecast: its 10% and 90% quantiles are the noise around 100."""
+    return pd.DataFrame([[low, 100.0, high]], index=[1], columns=[0.1, 0.5, 0.9])
+
+
+def review(
+    targets: list[TargetPosition],
+    current: Mapping[str, float] | None = None,
+    wide: Collection[str] = (),
+    p_up: Mapping[str, float] | None = None,
+    market_open: bool = True,
+) -> list[Verdict]:
+    """review_book with every price at 100 and a 97-103 forecast, except the `wide`
+    symbols (90-110: noise beyond the max loss)."""
+    edges = {t.symbol: 0.4 if t.direction == "short" else 0.6 for t in targets}
+    return review_book(
+        targets,
+        current=current or {},
+        market_open=market_open,
+        p_up={**edges, **(p_up or {})},
+        expired=(),
+        entries={t.symbol: 100.0 for t in targets},
+        forecasts={
+            t.symbol: noise(90.0, 110.0) if t.symbol in wide else noise(97.0, 103.0)
+            for t in targets
+        },
+    )
+
+
+def test_an_opening_gets_its_initial_stop() -> None:
+    # The agent's invalidation at 90 is beyond the max loss: moved up to 95.
+    [spy] = review([target("SPY", "long", 0.10)])
+
+    assert spy.approved_size == 0.10
+    assert spy.stop_price == pytest.approx(95.0)
+    assert spy.notes == ["invalidation 90.00 moved to 95.00: the max loss of 0.05"]
+
+
+def test_a_refused_opening_frees_room_for_the_others() -> None:
+    # Gross 1.05 asked; NVDA is refused, so the others fit without being cut.
+    targets = [target(s, "long", 0.15) for s in UNIVERSE[:4]] + [
+        target(s, "short", 0.15) for s in UNIVERSE[4:7]
+    ]
+    refused = UNIVERSE[0]
+
+    verdicts = by_symbol(review(targets, wide={refused}))
+
+    assert verdicts[refused].approved_size == 0
+    assert verdicts[refused].direction == "flat"
+    assert verdicts[refused].size == 0.15  # what the agent asked
+    assert verdicts[refused].notes[0].startswith("refused: the forecast noise")
+    assert all(v.approved_size == 0.15 for s, v in verdicts.items() if s != refused)
+
+
+def test_a_refused_flip_closes_the_position() -> None:
+    [spy] = review([target("SPY", "long", 0.10)], current={"SPY": -0.10}, wide={"SPY"})
+
+    assert (spy.direction, spy.approved_size, spy.stop_price) == ("flat", 0, None)
+
+
+def test_an_add_keeps_its_trailing_stop() -> None:
+    [spy] = review([target("SPY", "long", 0.10)], current={"SPY": 0.05})
+
+    assert spy.approved_size == 0.10
+    assert spy.stop_price is None
+    assert spy.notes == []
+
+
+def test_no_stop_for_an_opening_the_direction_check_refuses() -> None:
+    [spy] = review([target("SPY", "long", 0.10)], p_up={"SPY": 0.52})
+
+    assert (spy.approved_size, spy.stop_price) == (0, None)
+
+
+def test_no_stop_while_the_market_is_closed() -> None:
+    [spy] = review([target("SPY", "long", 0.10)], market_open=False)
+
+    assert (spy.approved_size, spy.stop_price) == (0, None)
+
+
+def test_verdict_reads_as_text() -> None:
+    targets = [
+        target("SPY", "long", 0.10),
+        target("NVDA", "short", 0.25),
+        target("XLV", "flat", 0),
+    ]
+
+    text = verdict_text(targets, review(targets))
+
+    spy, nvda, xlv = text.splitlines()
+    assert spy == (
+        "SPY: long 0.1000 accepted. invalidation 90.00 moved to 95.00: the max loss of"
+        " 0.05."
+    )
+    assert nvda == (
+        "NVDA: asked short 0.2500, approved short 0.1500. cut from 0.2500 to 0.1500: at"
+        " most 0.15 per symbol; invalidation 110.00 moved to 105.00: the max loss of"
+        " 0.05."
+    )
+    assert xlv == "XLV: flat accepted."

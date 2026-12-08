@@ -233,9 +233,13 @@ trading.
 - [x] Deadline per position: stored with each decision (set at an opening, a flip or a
       re-qualification, carried while the position is kept) and shown to the agent in the
       prompt; the expired symbols go to the risk engine
-- [ ] `submit_targets` tool: applies the initial stops to openings (a refused one goes to 0
-      before the limits, freeing room for the others), returns the risk engine's verdict to
-      the agent, which may revise at most twice; every proposal and verdict journaled (D-022)
+- [x] `review_book`: one call from the targets to the verdict. Initial stops on openings and
+      flips (a refused one goes to 0 before the limits, freeing room for the others), then
+      the limits; each verdict carries its stop price, and the whole verdict reads as text
+      for the agent
+- [ ] `submit_targets` tool: the agent ends by submitting its targets and gets the verdict
+      back; it may revise at most twice, the risk engine's version of its last submission is
+      executed; every proposal and verdict returned for the journal (D-022)
 
 ### 7. `execution` — orders out
 - [ ] From target positions to orders: whole shares (shorts and stop orders need them),
