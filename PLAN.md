@@ -242,11 +242,18 @@ trading.
       executed; every proposal and verdict returned for the journal (D-022)
 
 ### 7. `execution` — orders out
-- [ ] From target positions to orders: whole shares (shorts and stop orders need them),
-      easy-to-borrow check; cancel or resize a position's stop before changing it (Alpaca
-      holds back the shares an open order covers, D-021)
+- [ ] Checks on paper first, since their answers change how orders are built: a GTC
+      trailing stop on a short; a buy that adds to a long while its sell stop rests ("wash
+      trade"?); a flip in one order or a close then an open (D-021, D-025). Answers recorded
+      in the decisions
+- [ ] From the verdict to orders: approved weight × equity ÷ price in whole shares (shorts
+      and stop orders need them), the gap with the current position, a flip split if Alpaca
+      needs it, easy-to-borrow check for shorts
 - [ ] Live price check: skip a symbol whose price moved too far since the decision
 - [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
+- [ ] Stop orders around each trade, as `stops.py` says: cancel or shrink before (Alpaca
+      holds back the shares an open order covers, D-021), place or resize after on the
+      position Alpaca reports, a stop put back at once after a failed close
 - [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
 
 ### 8. `autonomous-loop` — running on its own
