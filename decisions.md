@@ -693,3 +693,29 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   and the agent never judged that trade).
 - **To revisit:** step 12 can count how often openings are skipped and tune the share.
 
+## D-033 — Decide on the live price, not the last close
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Context:** a cycle runs at about :20, because SIP bars are 15 minutes delayed on the
+  free plan: the last hourly close is then about 20 minutes old. Measuring the signals from
+  it asks "will the price end above where it was 20 minutes ago?", and orders went out at
+  a price the agent never saw (D-032).
+- **Choice:**
+  - The forecast still reads the closed SIP bars only: the distribution of the price 7
+    session hours ahead.
+  - The **signals are measured from the live price,** the mid of the real-time IEX quote:
+    p_up is the chance the price ends above where it is now, median_return the move from
+    now. The signals table keeps the last close next to the live price, for the journal.
+  - When IEX shows no bid or no ask, the last close stands in, with a warning; execution
+    skips any opening on that symbol anyway (D-032).
+  - The prompt, the initial stop and the sizes switch to the live price in the next step.
+- **Why:**
+  - The decision is about the trade Kelly can make now. With the live price, the gap to
+    the order is the LLM's minute or two, and the price check of D-032 becomes a safety
+    net.
+- **Alternatives:**
+  - Run 1-2 minutes after each close: the SIP bar is not out until 15 minutes later.
+  - Build the last bar from IEX: a single exchange, about 2-3% of the volume, so the bar
+    the forecast reads last would be of a different nature from the 900 before it.
+  - Real-time SIP ($99/month): not needed for an hourly horizon.
+

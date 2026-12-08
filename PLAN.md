@@ -252,9 +252,10 @@ trading.
       list is read from Alpaca when orders are sent)
 - [x] Live price check: skip a symbol whose price moved too far since the decision
       (an opening only, beyond a quarter of its forecast range; closes always go, D-032)
-- [ ] Decide on the live price: signals, prompt, initial stop and sizes at the live IEX mid
-      instead of the last close (about 20 minutes old at :20); the price check then compares
-      decision time with order time
+- [x] Decide on the live price, in the pipeline: signals measured from the live IEX mid
+      instead of the last close (about 20 minutes old at :20), D-033
+- [ ] Decide on the live price, in the decision: the prompt's wording, the initial stop and
+      the sizes use it; the price check then compares decision time with order time
 - [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
 - [ ] Stop orders around each trade, as `stops.py` says: cancel or shrink before (Alpaca
       holds back the shares an open order covers, D-021), place or resize after on the
