@@ -204,14 +204,30 @@ def recent_decisions_text(context: ToolContext, cycles: int) -> str:
 
 
 def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -> str:
-    args = json.loads(arguments) if isinstance(arguments, str) else arguments
+    """Run one tool call and return its result as text.
+
+    A malformed call (unknown tool, missing or bad arguments) gets an error text back, so
+    the model can correct it: a tool call sends no order, failing the cycle protects
+    nothing. Errors inside the tools themselves (the journal, say) still raise.
+    """
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+        if name == "get_forecast":
+            symbol = str(args["symbol"])
+        elif name == "get_recent_decisions":
+            cycles = int(args["cycles"])
+        elif name != "get_positions":
+            raise ValueError(f"unknown tool {name}")
+    except (ValueError, KeyError, TypeError) as error:
+        return (
+            f"Invalid call to {name}: {error!r}. The tools are get_forecast(symbol),"
+            " get_positions() and get_recent_decisions(cycles)."
+        )
     if name == "get_forecast":
-        return forecast_text(context, args["symbol"])
-    if name == "get_positions":
-        return positions_text(context)
+        return forecast_text(context, symbol)
     if name == "get_recent_decisions":
-        return recent_decisions_text(context, int(args["cycles"]))
-    raise ValueError(f"Mistral called an unknown tool: {name}")
+        return recent_decisions_text(context, cycles)
+    return positions_text(context)
 
 
 def answer_text(content: Any) -> str:

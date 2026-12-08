@@ -150,6 +150,35 @@ def test_tool_result_goes_back_to_mistral(monkeypatch: pytest.MonkeyPatch) -> No
     assert "+7h" in tool_reply.content and "687.00" in tool_reply.content
 
 
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("get_recent_decisions", "{}"),  # missing argument
+        ("get_recent_decisions", '{"cycles": "a few"}'),  # not a number
+        ("get_forecast", "not json"),
+        ("get_news", "{}"),  # unknown tool
+    ],
+)
+def test_malformed_tool_call_gets_an_error_back(name: str, arguments: str) -> None:
+    # A tool call sends no order: the model gets a chance to correct it.
+    assert run_tool(context(), name, arguments).startswith(f"Invalid call to {name}")
+
+
+def test_malformed_tool_call_does_not_fail_the_cycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, calls = fake_client(
+        monkeypatch,
+        tool_call("get_recent_decisions", {}),
+        answer(book(LONG_SPY)),
+    )
+
+    targets = decide(client, "the prompt", context(), list(UNIVERSE))
+
+    assert targets.targets[0].direction == "long"
+    assert "Invalid call" in calls[1]["messages"][-1].content
+
+
 def test_reasoning_chunks_are_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     # With tools, Large 4 answers with its reasoning first, then the JSON.
     reply = AssistantMessage(
