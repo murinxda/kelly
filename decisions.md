@@ -522,3 +522,28 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   positions for a loss elsewhere); a fixed stop at the agent's level (no protection of
   profits, and the first real calls put stops far inside the noise); a trailing stop moved
   by code at each cycle (moves too rarely).
+
+## D-026 — No change while the market is closed; a minimum trade size, no turnover cap
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:**
+  - **Market closed** (Alpaca's clock, holidays and early closes included): every position
+    is kept as it is, whatever the LLM asked, and the limits do not trim it (that would be
+    an order too). The limits apply again at the next cycle with the market open.
+  - **Minimum trade size:** a change smaller than 0.02 of equity is skipped and the position
+    kept as it is. A close (target flat, or cut to 0) always goes through. This runs before
+    the limits: a trim by the limits always goes through too, however small, because it
+    reduces risk.
+  - **No turnover cap** (a limit on how much of the book one cycle can change, planned
+    before).
+- **Why:**
+  - Small resizes (0.10 to 0.11 every hour) each pay the spread and add nothing; a close must
+    never wait.
+  - The turnover cap guards against one bad answer flipping the whole book, but the
+    per-position cap, the exposure limits, the max loss per position (D-025) and the
+    direction check (D-023) already bound that. It would also slow every real move and need
+    exemptions for closes and stops.
+  - When a position is kept, its verdict takes the position's current side: the verdict is
+    what Kelly will hold, and the journal keeps what the LLM asked.
+- **Alternatives:** a turnover cap per cycle (rejected above); a minimum trade in dollars
+  (the same thing at a fixed equity, but a share of equity scales with the account).

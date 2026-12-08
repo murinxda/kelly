@@ -85,8 +85,8 @@ Long/short book, cash-collateralised (margin used only to allow shorts, never fo
 | Shorts | easy-to-borrow symbols only, whole shares only |
 | Stop per position | trailing stop resting at Alpaca (GTC), so it works between cycles and locks in profits (D-021, D-025) |
 | Max loss per position | the initial stop is at most 5% from the entry price, and beyond the forecast's noise; a position whose noise is wider is not opened (D-025) |
-| Market hours | no orders outside regular hours |
-| Turnover | cap per cycle |
+| Market hours | no change while the market is closed (Alpaca's clock) |
+| Minimum trade | a change below 2% of equity is skipped, except a close; no turnover cap (D-026) |
 
 ### Execution
 
@@ -215,7 +215,8 @@ trading.
 ### 6. `risk-engine` — the code decides
 - [x] Limits per position, gross exposure and net exposure
 - [x] Market clock from Alpaca: is the market open now
-- [ ] Market hours (no change while closed) and turnover cap per cycle
+- [x] Market hours (no change while closed) and minimum trade size (0.02 of equity, closes
+      excepted; no turnover cap, D-026)
 - [ ] Initial stop: beyond the forecast's 80% range (noise), at most 5% from the entry price
       (max loss per position); a position whose noise is wider than that is refused (D-025;
       the first real call put stops at 0.3% against a 6% range)
