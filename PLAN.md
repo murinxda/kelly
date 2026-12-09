@@ -324,7 +324,7 @@ trading.
       in CI: the pydantic models are the one definition
 - [x] The cycles list carries SPY's price and the gross and net exposure each cycle found,
       from the journal's inputs: what the charts need, nothing new recorded
-- [ ] Equity with SPY as the market's reference (both indexed to 100 at the first cycle: one
+- [x] Equity with SPY as the market's reference (both indexed to 100 at the first cycle: one
       axis; not a benchmark, SPY is always 100% long), gross and net exposure against the
       risk engine's limits; each ends at the book now
 - [ ] Open positions table
@@ -339,6 +339,8 @@ trading.
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
+- [ ] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
+      cycles; the gap is what its picks and sides added (noise over a few days: say so)
 - [ ] Evaluation page in the dashboard
 
 ### 13. `news-and-reflection` — bonus, optional
