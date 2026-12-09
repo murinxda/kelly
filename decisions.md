@@ -1194,3 +1194,25 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   the firewall (they are not fixed on the free plan); a tunnel (Cloudflare, Tailscale:
   one more account and agent for the same result).
 
+
+## D-050 — The risk engine's notes in plain words, translated by the dashboard
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - The journal keeps the risk engine's notes as the backend writes them, terse for logs
+    ("kept at +0.0546: change below 0.02"). The dashboard turns each into a sentence for a
+    visitor ("Kept at long 5.5%: the change was under 2 points, too small to trade"), in
+    `frontend/src/lib/riskNotes.ts`. A note in a format it does not know is shown as
+    written.
+  - The dashboard's first tests: **Node's own test runner** (`node --test`, which reads
+    TypeScript since Node 22), run by `npm test` and in CI. No new dependency.
+- **Why:** the notes are the risk engine's reasons, the part of a decision a reviewer
+  questions first; as written, they read as code. Translating them on display covers the
+  cycles already in the journal, with nothing to migrate.
+- **Costs:** the note formats live in the backend and their reading in the frontend: a
+  format changed in the backend falls back to its raw text until `riskNotes.ts` follows.
+  The tests import `riskNotes.ts` with its extension, as Node needs: `tsconfig.json`
+  allows it.
+- **Alternatives:** the API sends a plain sentence with each note, tested with pytest next
+  to the code that writes them (one place for both, but the API schema and generated
+  types change); Vitest (more familiar, one more dependency).

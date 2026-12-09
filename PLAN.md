@@ -363,6 +363,18 @@ trading.
       published
 - [x] Deploy, 3/3: the dashboard on Vercel
 
+### 11b. `cycle-page` — one cycle, read symbol by symbol
+- [x] Header: the cycle's date as its title, then its number, status and duration; key
+      figures in tiles (equity, market, the book's exposure before and after the cycle)
+- [x] One card per symbol: its fan chart beside Timestral's numbers (P(up), median return,
+      range width); replaces the signals table and the grid of fans
+- [x] The risk engine's notes in plain words ("kept at +0.0546: change below 0.02" →
+      "Kept at long 5.5%: the change was under 2 points, too small to trade"), tested
+      with Node's own test runner, run in CI (D-050)
+- [x] In each card, the position before → after in its header, with those reasons; a
+      panel opens to the reasoning, levels, raw notes and the orders; a symbol flat before
+      and after starts closed
+
 ### 12. `evaluation` — are the decisions sound?
 - [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage
 - [ ] Live calibration: compare past forecasts with what happened

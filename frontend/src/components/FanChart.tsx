@@ -28,6 +28,7 @@ type Props = {
   record: ForecastRecord;
   target?: number | null; // the agent's, when it took a position
   invalidation?: number | null;
+  caption?: boolean; // false where the symbol is already named, as in a card's header
 };
 
 const WIDTH = 360;
@@ -41,7 +42,7 @@ const RANGES = [
   { name: "50%", low: "q25", high: "q75", opacity: 0.4 },
 ] as const;
 
-export default function FanChart({ symbol, record, target, invalidation }: Props) {
+export default function FanChart({ symbol, record, target, invalidation, caption = true }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const inBrowser = useInBrowser();
   const { closes, forecast } = record;
@@ -104,7 +105,7 @@ export default function FanChart({ symbol, record, target, invalidation }: Props
             --series-1: #338ced; }
         }
       `}</style>
-      <figcaption className="mb-1 text-sm font-medium">{symbol}</figcaption>
+      {caption && <figcaption className="mb-1 text-sm font-medium">{symbol}</figcaption>}
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="w-full"

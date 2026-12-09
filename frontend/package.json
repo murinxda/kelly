@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test \"src/**/*.test.ts\"",
     "api-types": "uv run --quiet --directory ../backend python -c \"import json; from kelly.main import app; print(json.dumps(app.openapi()))\" | openapi-typescript --root-types --root-types-no-schema-prefix -o src/lib/api-types.ts"
   },
   "dependencies": {

@@ -80,7 +80,7 @@ export default function KeyFigures({ cycles, now }: { cycles: CycleSummary[]; no
 }
 
 // tone: the sign colors the value (with its + or −, so not by color alone).
-function Figure({
+export function Figure({
   label,
   value,
   detail,

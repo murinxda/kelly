@@ -47,4 +47,5 @@ jobs:
       - run: npm run api-types
       - run: git diff --exit-code src/lib/api-types.ts
       - run: npm run lint
+      - run: npm test
       - run: npm run build
