@@ -331,7 +331,9 @@ trading.
       cached server pages show UTC until then), New York's market time on hover
 - [x] Fix seen in the first production cycle: an invalidation within half a cent of the
       noise or max-loss bound is the agent's own level, not "moved from 717.45 to 717.45"
-- [ ] Open positions table
+- [x] Open positions table: side, weight, unrealized P&L and the stop resting at Alpaca;
+      each row opens to the thesis Kelly holds it for (reasoning, target, invalidation,
+      horizon, the risk engine's note)
 - [ ] Decision timeline
 - [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
 - [ ] Deploy on Vercel

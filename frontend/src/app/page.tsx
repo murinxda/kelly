@@ -1,5 +1,6 @@
 import LineChart from "@/components/LineChart";
 import LocalTime from "@/components/LocalTime";
+import PositionsTable from "@/components/PositionsTable";
 import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/lib/api";
 
 // The overview: Kelly's book now and its last cycles. Each section is filled in by the
@@ -24,9 +25,9 @@ export default async function Home() {
           <Unavailable error={cycles.ok ? (portfolio.ok ? "" : portfolio.error) : cycles.error} />
         )}
       </Section>
-      <Section title="Open positions">
+      <Section title="Open positions" wide>
         {portfolio.ok ? (
-          <p>{portfolio.data.positions.length} open</p>
+          <PositionsTable positions={portfolio.data.positions} equity={portfolio.data.equity} />
         ) : (
           <Unavailable error={portfolio.error} />
         )}
