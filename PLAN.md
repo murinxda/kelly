@@ -374,7 +374,6 @@ trading.
 - [x] In each card, the position before → after in its header, with those reasons; a
       panel opens to the reasoning, levels, raw notes and the orders; a symbol flat before
       and after starts closed
-- [ ] The book at a glance above the cards (one line per symbol)
 
 ### 12. `evaluation` — are the decisions sound?
 - [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage
