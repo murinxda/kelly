@@ -316,14 +316,20 @@ def decide(
     context: ToolContext,
     symbols: list[str],
     review: Callable[[list[TargetPosition]], list[Verdict]],
+    messages: list[Any] | None = None,
 ) -> list[Submission]:
     """Let Mistral Large 4 call tools until it submits its targets and accepts a verdict.
 
     Returns every submission with its verdict; the last one is executed. An answer with
     no submission gets one reminder. Raises if it still has not submitted, or if it is
     still calling tools after MAX_ROUNDS rounds.
+
+    `messages`, if given, is filled with the conversation, for the journal (D-047): the
+    caller keeps it, `transcript` turns it into JSON.
     """
-    messages: list[Any] = [
+    if messages is None:
+        messages = []
+    messages += [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
     ]
@@ -337,12 +343,12 @@ def decide(
         if message is None:
             raise ValueError(f"Mistral returned no message: {response}")
         if not message.tool_calls:
+            messages.append(AssistantMessage(content=message.content))
             if submissions:
                 return submissions  # it accepts the last verdict
             if reminded:
                 raise ValueError("Mistral ended without submitting its targets")
             reminded = True
-            messages.append(AssistantMessage(content=message.content))
             messages.append(
                 {"role": "user", "content": "End by calling submit_targets."}
             )
@@ -363,6 +369,14 @@ def decide(
         if len(submissions) == MAX_SUBMISSIONS:
             return submissions  # no revision left: nothing more to ask
     raise RuntimeError(f"Mistral still calling tools after {MAX_ROUNDS} rounds")
+
+
+def transcript(messages: list[Any]) -> list[dict[str, Any]]:
+    """The conversation as the journal keeps it (D-047): every message after the system
+    prompt and the cycle's prompt, which the journal already has, as Mistral's JSON."""
+    return [
+        m if isinstance(m, dict) else m.model_dump(mode="json") for m in messages[2:]
+    ]
 
 
 def shown_symbols(signals: pd.DataFrame, positions: list[Position]) -> list[str]:
@@ -395,6 +409,7 @@ def decide_book(
     equity: float,
     now: datetime,
     context: ToolContext,
+    messages: list[Any] | None = None,
 ) -> tuple[str | None, Targets, list[Submission]]:
     """The whole book: the LLM decides the symbols shown, the code sets the rest flat.
 
@@ -442,7 +457,7 @@ def decide_book(
 
     theses = latest_theses(context.engine)
     prompt = build_prompt(signals.loc[shown], positions, theses, equity, now)
-    submissions = decide(client, prompt, context, shown, review)
+    submissions = decide(client, prompt, context, shown, review, messages)
     # Validated against the whole universe: one target per symbol, none missing. In the
     # universe's order, so the journal reads the same way every cycle.
     last = submissions[-1].targets

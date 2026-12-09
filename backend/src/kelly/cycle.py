@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import FrameType
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -41,7 +42,7 @@ from kelly.journal import (
     set_deadline,
 )
 from kelly.known_future import session_bar_starts
-from kelly.llm import ToolContext, decide_book
+from kelly.llm import ToolContext, decide_book, transcript
 from kelly.market_data import get_latest_quotes
 from kelly.orders import get_resting_stops, trade_symbol
 from kelly.pipeline import forecast_record, forecast_universe
@@ -163,14 +164,7 @@ def steps(
     )
     theses = latest_theses(engine)  # this cycle is still running: it does not count
     expired = expired_symbols(theses, now, [p.symbol for p in positions])
-    prompt, targets, submissions = decide_book(
-        mistral,
-        signals,
-        positions,
-        equity,
-        now,
-        ToolContext(forecasts, engine, market_open, expired),
-    )
+    # What Kelly saw, kept before the decision: a cycle whose decision fails keeps it too.
     cycle.inputs = {
         "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
         "positions": [p.model_dump() for p in positions],
@@ -179,12 +173,33 @@ def steps(
         "expired": sorted(expired),
         "forecasts": forecast_record(forecasts),
     }
+    messages: list[Any] = []  # the LLM conversation, for the journal (D-047)
+    try:
+        prompt, targets, submissions = decide_book(
+            mistral,
+            signals,
+            positions,
+            equity,
+            now,
+            ToolContext(forecasts, engine, market_open, expired),
+            messages,
+        )
+    except BaseException:
+        # A failed decision is when the conversation helps most: the prompt and what the
+        # agent did go into the journal with the error (D-047). The prompt is the second
+        # message, after the system prompt.
+        if messages:
+            cycle.prompt = messages[1]["content"]
+            cycle.llm_output = {"submissions": [], "transcript": transcript(messages)}
+        raise
     cycle.prompt = prompt
     log.info(
         "decision: %s",
         f"{len(submissions)} submission(s)" if prompt else "no symbol to show, no LLM",
     )
     cycle.llm_output = {"submissions": [s.model_dump(mode="json") for s in submissions]}
+    if messages:  # with nothing to show, the LLM is not called: no conversation
+        cycle.llm_output["transcript"] = transcript(messages)
 
     # One decision per symbol: what the LLM (or the code, for a flat) proposed, what the
     # risk engine kept of it, and its deadline.

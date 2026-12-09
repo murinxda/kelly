@@ -30,6 +30,7 @@ from kelly.llm import (
     decide_book,
     run_tool,
     shown_symbols,
+    transcript,
 )
 from kelly.market_data import UNIVERSE
 from kelly.risk import Verdict
@@ -127,6 +128,35 @@ def accept(targets: list[TargetPosition]) -> list[Verdict]:
         )
         for t in targets
     ]
+
+
+def test_decide_records_the_conversation(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = fake_client(
+        monkeypatch,
+        tool_call("get_forecast", {"symbol": "SPY"}),
+        submission(book(LONG_SPY)),
+        done(),
+    )
+    messages: list[Any] = []
+
+    decide(client, "the prompt", context(), list(UNIVERSE), accept, messages)
+    journal = transcript(messages)
+
+    # After the system prompt and the prompt: each of the agent's turns, each tool's
+    # answer, and the final answer that accepts the verdict.
+    assert [m["role"] for m in journal] == [
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+    ]
+    assert journal[0]["tool_calls"][0]["function"]["name"] == "get_forecast"
+    assert journal[1]["name"] == "get_forecast"
+    assert "SPY, price quantiles per hour ahead" in journal[1]["content"]
+    assert journal[3]["name"] == "submit_targets"  # the risk engine's verdict
+    assert journal[4]["content"] == "The verdict suits me."
+    json.dumps(journal)  # the journal stores it as JSON
 
 
 def test_decide_returns_the_submission(monkeypatch: pytest.MonkeyPatch) -> None:

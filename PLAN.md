@@ -345,6 +345,15 @@ trading.
 - [x] Forecast fan charts on the cycle page, for the cycles that kept their forecasts:
       per symbol, the last 24 closes, the median and the 50/80/90% ranges for the 7 hours
       ahead, and the agent's target and invalidation where it took a position
+- [x] Positions and cycles on their own pages; the overview keeps the charts
+- [x] Sidebar with icons, contrasted titles and cards
+- [x] Key figures on the overview: P&L since the start against SPY, unrealized P&L,
+      exposure, last cycle
+- [x] Decision timeline as a chat with the agent: one message from Kelly per cycle, the
+      risk engine's reply when it bounded or changed something, a heading per day
+- [x] The journal keeps each cycle's LLM conversation: the agent's messages, its tool
+      calls and their answers, the risk engine's verdicts (D-047)
+- [x] The cycle page shows the whole loop as a chat: reasoning, tool calls, verdicts
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?

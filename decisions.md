@@ -1114,3 +1114,32 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   view: too slow and costly); keep all 21 quantiles (three times the size for detail the
   charts do not show).
 
+## D-047 — The journal keeps each cycle's LLM conversation
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - Each cycle's `llm_output` gains `transcript`: the conversation after the prompt, turn
+    by turn. The agent's messages (its text, and the tool calls it makes with their
+    arguments), each tool's answer (forecast tables, past decisions, the risk engine's
+    verdict on a submission, a validation error), and the reminder to submit.
+  - It is the loop's own `messages` list, the one sent to Mistral, not a copy: `decide`
+    and `decide_book` take it as an optional argument (their return values do not change),
+    and `transcript` turns it into Mistral's JSON, without the system prompt (in the code)
+    and the cycle's prompt (already journaled). A cycle that does not call the LLM keeps
+    no transcript.
+  - **A decision that fails keeps its conversation too** (Mistral never submits, too many
+    rounds, the time limit): the prompt and the transcript so far go into the journal
+    with the error. That is when they help most.
+  - Mistral's format is kept as it is: the agent's thinking stays apart from its text, and
+    the tool arguments are JSON text. The dashboard reads it.
+- **Why:** the dashboard shows each cycle's whole loop, as an LLM thinks, calls tools and
+  answers the verdicts. Before, only the submissions and verdicts were kept: how the
+  agent got there (which forecasts it read, what it wrote, a rejected submission) was lost.
+  It also helps debugging: the first real transcript shows a submission rejected for a
+  "null" written as a string.
+- **Costs:** 25 to 35 KB a cycle (measured, mostly the forecast tables the tools return),
+  some 3 MB a month. Cycles saved before this have no transcript.
+- **Alternatives:** keep only the agent's text and the tool names (smaller, but the page
+  could not show what the agent read); log the conversation to a file on the VM (not
+  readable by the dashboard).
+

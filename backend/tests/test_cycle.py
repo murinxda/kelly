@@ -358,6 +358,31 @@ def test_failure_after_orders_went_out_keeps_them(
     assert latest_theses(engine)["SPY"].cycle_id == cycle_id
 
 
+def test_failed_decision_keeps_its_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Mistral never submitted: the journal keeps the prompt and what it wrote (D-047).
+    def decide_book(*args: Any) -> None:
+        messages = args[-1]
+        messages += [
+            {"role": "system", "content": "the system prompt"},
+            {"role": "user", "content": "the prompt"},
+            {"role": "assistant", "content": "SPY looks good."},
+        ]
+        raise ValueError("Mistral ended without submitting its targets")
+
+    engine, cycle_id, calls = cycle_run(monkeypatch, decide_book=decide_book)
+
+    assert calls == []
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "failed" and saved.prompt == "the prompt"
+    assert saved.inputs["signals"]["SPY"]["p_up"] == 0.62  # what Kelly saw, kept too
+    assert saved.llm_output == {
+        "submissions": [],
+        "transcript": [{"role": "assistant", "content": "SPY looks good."}],
+    }
+
+
 def test_cycle_past_its_time_limit_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     # A call that hangs, as an Alpaca request can: it has no timeout of its own.
     monkeypatch.setattr(cycle, "TIME_LIMIT", 0.05)
