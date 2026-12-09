@@ -337,7 +337,12 @@ trading.
 - [x] Decision timeline: the last ten cycles, newest first, each with its status and
       equity, what the LLM proposed and what the risk engine kept, with its note; flat
       symbols folded into one line; failures dimmed, dry runs one dimmed line
-- [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
+- [x] The journal keeps each cycle's forecasts: 7 quantiles per hour ahead and the last 24
+      closes per symbol (about 20 KB a cycle), for the fan charts and live calibration
+      (D-046)
+- [ ] Cycle page: signals, the LLM's reasoning and submissions with the risk engine's
+      verdicts, orders and fills; the timeline links to it
+- [ ] Forecast fan charts on the cycle page, for the cycles that kept their forecasts
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
