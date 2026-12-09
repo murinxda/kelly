@@ -6,7 +6,8 @@ import { Suspense } from "react";
 import Conversation from "@/components/Conversation";
 import { Change, STATUS } from "@/components/DecisionTimeline";
 import FanChart, { FanLegend, type ForecastRecord } from "@/components/FanChart";
-import LocalTime from "@/components/LocalTime";
+import { Figure } from "@/components/KeyFigures";
+import { LocalDateTime } from "@/components/LocalTime";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycle, type CycleDetail } from "@/lib/api";
 
@@ -65,22 +66,17 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
         <Link href="/cycles" className="text-sm text-zinc-500 hover:underline">
           ← All cycles
         </Link>
-        <h2 className="text-xl font-semibold">Cycle {cycle.id}</h2>
-        <p className="flex flex-wrap gap-x-3 text-sm text-zinc-500">
-          <LocalTime iso={cycle.started_at} />
-          <span>{STATUS[cycle.status] ?? cycle.status}</span>
-          {cycle.finished_at && <span>{duration(cycle.started_at, cycle.finished_at)}</span>}
-          {inputs.market_open !== undefined && (
-            <span>market {inputs.market_open ? "open" : "closed"}</span>
-          )}
-          {inputs.equity !== undefined && (
-            <span className="tabular-nums">
-              equity {inputs.equity.toLocaleString("en-US", { style: "currency", currency: "USD" })}
-            </span>
-          )}
+        <h2 className="text-2xl font-semibold tracking-tight">
+          Cycle {cycle.id} · <LocalDateTime iso={cycle.started_at} />
+        </h2>
+        <p className="text-sm text-zinc-500">
+          Status: {STATUS[cycle.status] ?? cycle.status}
+          {cycle.finished_at && <> · Duration: {duration(cycle.started_at, cycle.finished_at)}</>}
         </p>
         {cycle.error && <p className="text-sm text-amber-600">{cycle.error}</p>}
       </header>
+
+      <Figures inputs={inputs} decisions={decisions} orders={orders} />
 
       <Section title="What Timestral saw">
         {inputs.signals ? <Signals signals={inputs.signals} /> : <Empty>No forecast.</Empty>}
@@ -125,6 +121,70 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
           <pre className="mt-3 overflow-x-auto text-xs leading-relaxed">{cycle.prompt}</pre>
         </details>
       )}
+    </div>
+  );
+}
+
+// The cycle in four numbers: what Kelly had, whether it could trade, how exposed the book
+// was before and after, and what reached Alpaca.
+function Figures({
+  inputs,
+  decisions,
+  orders,
+}: {
+  inputs: { equity?: number; market_open?: boolean; positions?: { market_value: number }[] };
+  decisions: CycleDetail["decisions"];
+  orders: CycleDetail["orders"];
+}) {
+  const { equity, positions } = inputs;
+  // Before: the book the cycle found, as the cycles list measures it (timeline.py).
+  // market_value is signed: negative for a short.
+  const before =
+    equity && positions ? positions.map((p) => p.market_value / equity) : null;
+  // After: the weights the risk engine approved, the targets the orders aimed at.
+  const after = decisions.map((d) => {
+    const direction = d.approved_direction ?? d.direction;
+    const size = d.approved_size ?? 0;
+    return direction === "short" ? -size : direction === "long" ? size : 0;
+  });
+  const gross = (w: number[]) => w.reduce((t, x) => t + Math.abs(x), 0);
+  const net = (w: number[]) => w.reduce((t, x) => t + x, 0);
+  const filled = orders.filter(({ fills }) => fills.length > 0).length;
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <Figure
+        label="Equity"
+        value={
+          equity === undefined
+            ? "–"
+            : equity.toLocaleString("en-US", { style: "currency", currency: "USD" })
+        }
+        detail="as the cycle read it"
+      />
+      <Figure
+        label="Market"
+        value={inputs.market_open === undefined ? "–" : inputs.market_open ? "Open" : "Closed"}
+        detail={inputs.market_open === false ? "positions kept as they are" : "Kelly could trade"}
+      />
+      <Figure
+        label="Gross exposure"
+        value={
+          before && decisions.length > 0
+            ? `${percent(gross(before), 0)} → ${percent(gross(after), 0)}`
+            : "–"
+        }
+        detail={
+          before && decisions.length > 0
+            ? `net ${signed(net(before))} → ${signed(net(after))} (before → after)`
+            : "no book recorded"
+        }
+      />
+      <Figure
+        label="Orders"
+        value={orders.length}
+        detail={orders.length === 0 ? "nothing sent" : `${filled} filled, ${orders.length - filled} not`}
+      />
     </div>
   );
 }
@@ -312,6 +372,11 @@ function percent(value: number, digits: number): string {
   return `${(value * 100).toFixed(digits)}%`;
 }
 
+function signed(value: number): string {
+  const rounded = Math.round(value * 100); // no "−0%"
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded)}%`;
+}
+
 // Decimal prices arrive as text from the API.
 function price(value: string | null | undefined): string {
   return value ? Number(value).toFixed(2) : "–";
@@ -319,5 +384,8 @@ function price(value: string | null | undefined): string {
 
 function duration(start: string, end: string): string {
   const seconds = Math.round((Date.parse(end) - Date.parse(start)) / 1000);
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  // "42s", "1m30"
+  return seconds < 60
+    ? `${seconds}s`
+    : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}`;
 }

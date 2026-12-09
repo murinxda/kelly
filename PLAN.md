@@ -363,6 +363,16 @@ trading.
       published
 - [x] Deploy, 3/3: the dashboard on Vercel
 
+### 11b. `cycle-page` — one cycle, read symbol by symbol
+- [x] Header: the cycle's date as its title, then its number, status and duration; key
+      figures in tiles (equity, market, the book's exposure before and after the cycle)
+- [ ] One card per symbol: its fan chart beside Timestral's numbers (P(up), median return,
+      range width); replaces the signals table and the grid of fans
+- [ ] In each card, the weight before → after with the risk engine's reasons in plain
+      words; a panel opens to the thesis, reasoning, levels, raw notes and the orders
+- [ ] The book at a glance above the cards (one line per symbol); symbols left flat with
+      no position folded into one block
+
 ### 12. `evaluation` — are the decisions sound?
 - [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage
 - [ ] Live calibration: compare past forecasts with what happened
