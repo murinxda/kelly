@@ -165,15 +165,24 @@ def steps(
     theses = latest_theses(engine)  # this cycle is still running: it does not count
     expired = expired_symbols(theses, now, [p.symbol for p in positions])
     messages: list[Any] = []  # the LLM conversation, for the journal (D-047)
-    prompt, targets, submissions = decide_book(
-        mistral,
-        signals,
-        positions,
-        equity,
-        now,
-        ToolContext(forecasts, engine, market_open, expired),
-        messages,
-    )
+    try:
+        prompt, targets, submissions = decide_book(
+            mistral,
+            signals,
+            positions,
+            equity,
+            now,
+            ToolContext(forecasts, engine, market_open, expired),
+            messages,
+        )
+    except BaseException:
+        # A failed decision is when the conversation helps most: the prompt and what the
+        # agent did go into the journal with the error (D-047). The prompt is the second
+        # message, after the system prompt.
+        if messages:
+            cycle.prompt = messages[1]["content"]
+            cycle.llm_output = {"submissions": [], "transcript": transcript(messages)}
+        raise
     cycle.inputs = {
         "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
         "positions": [p.model_dump() for p in positions],

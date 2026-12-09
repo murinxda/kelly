@@ -1127,6 +1127,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and `transcript` turns it into Mistral's JSON, without the system prompt (in the code)
     and the cycle's prompt (already journaled). A cycle that does not call the LLM keeps
     no transcript.
+  - **A decision that fails keeps its conversation too** (Mistral never submits, too many
+    rounds, the time limit): the prompt and the transcript so far go into the journal
+    with the error. That is when they help most.
   - Mistral's format is kept as it is: the agent's thinking stays apart from its text, and
     the tool arguments are JSON text. The dashboard reads it.
 - **Why:** the dashboard shows each cycle's whole loop, as an LLM thinks, calls tools and
