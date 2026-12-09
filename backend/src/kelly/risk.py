@@ -238,8 +238,14 @@ def initial_stop(
             note=f"refused: stop {stop:.2f} within {MIN_STOP_DISTANCE:.1%} of the entry "
             f"price {entry:.2f}",
         )
-    if stop == invalidation:
-        return Stop(price=stop, note=f"stop at the agent's invalidation {stop:.2f}")
+    # The agent sees prices to the cent: an invalidation within half a cent of a bound is
+    # the agent placing it on that bound, not a level to move (and "moved from 717.45 to
+    # 717.45" would read as nonsense).
+    if abs(stop - invalidation) < 0.005:
+        return Stop(
+            price=invalidation,
+            note=f"stop at the agent's invalidation {invalidation:.2f}",
+        )
     bound = "the forecast noise" if stop == noise else f"the max loss of {MAX_LOSS}"
     return Stop(
         price=stop, note=f"invalidation {invalidation:.2f} moved to {stop:.2f}: {bound}"

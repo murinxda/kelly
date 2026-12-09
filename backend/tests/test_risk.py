@@ -415,6 +415,15 @@ def test_long_stop_inside_the_noise_moves_below_it() -> None:
     assert stop.note == "invalidation 99.70 moved to 97.00: the forecast noise"
 
 
+def test_invalidation_on_the_noise_to_the_cent_is_the_agent_s() -> None:
+    # Cycle 2 in production: the noise ended at 717.448 and the agent wrote 717.45, the
+    # bound as the prompt shows it. Not "invalidation 717.45 moved to 717.45".
+    stop = initial_stop("long", 100.0, forecast(96.998, 103.0), 2, invalidation=97.0)
+
+    assert stop.price == 97.0
+    assert stop.note == "stop at the agent's invalidation 97.00"
+
+
 def test_long_stop_beyond_the_max_loss_moves_up_to_it() -> None:
     stop = initial_stop("long", 100.0, forecast(97.0, 103.0), 2, invalidation=90.0)
 

@@ -1,0 +1,57 @@
+# Kelly in production: the API and the worker, from the same image (D-029, D-041), and
+# Caddy, the API's HTTPS door for the dashboard on Vercel (D-049).
+# The journal is the managed Postgres at DATABASE_URL: there is no database container.
+# Run from backend/, with the production keys in backend/.env:  docker compose up -d --build
+
+x-kelly: &kelly
+  build: .
+  image: kelly-backend
+  env_file: .env
+  environment:
+    # Required: without it each container would write its own SQLite file, lost at restart.
+    DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env to the production Postgres URL}
+    # Required too: behind Caddy the API is on the internet, and without a token it would
+    # be open to anyone (D-049).
+    KELLY_API_TOKEN: ${KELLY_API_TOKEN:?set KELLY_API_TOKEN in .env, see .env.example}
+  volumes:
+    - kelly-hf:/data/huggingface # Timestral weights, downloaded once
+  restart: unless-stopped
+  # A small init as PID 1: it passes `docker compose stop` on to Python, which would
+  # otherwise ignore it and be killed 10 seconds later.
+  init: true
+
+services:
+  api:
+    <<: *kelly
+    # Not published: only Caddy reaches it, on the Compose network.
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    # HTTPS for KELLY_API_HOST, its certificate from Let's Encrypt (checked on port 443
+    # alone, so port 80 stays closed), relayed to the API. The API checks the token.
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - ${KELLY_API_HOST:?set KELLY_API_HOST in .env to the API's public name}
+      - --to
+      - api:8000
+    ports:
+      - "443:443"
+    volumes:
+      - caddy-data:/data # the certificate, kept across restarts (Let's Encrypt limits)
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  worker:
+    <<: *kelly
+    # The cycles run in the worker's main thread, where the time limit's alarm works
+    # (D-038). For a dry run: docker compose run --rm worker python -m kelly.worker --dry-run
+    command: ["python", "-m", "kelly.worker"]
+
+volumes:
+  kelly-hf:
+  caddy-data:

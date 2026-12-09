@@ -312,7 +312,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   query would have to quote it.
   Fixed fields (symbol, size, quantity, price) are columns; snapshots whose shape will grow
   with Kelly (inputs Kelly saw, the LLM's raw output) are JSON columns. The same code runs on
-  SQLite locally and Postgres on the server.
+  SQLite locally and Postgres on the server (a managed one, Neon: D-041).
 - **Why:**
   - A SQLModel table is also a Pydantic model, like the rest of the code: the read API
     (step 10) can return rows directly, with no second set of schemas to keep in sync.
@@ -365,9 +365,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     position, a sell IOC to reduce it is rejected ("insufficient qty available"). Execution
     (step 7) must cancel or resize the stop *before* changing the position, then place it
     again for the new quantity.
-  - To check on paper in step 7: whether Alpaca refuses an order on the opposite side of an
-    open stop ("potential wash trade"); GTC orders expire after 90 days (Kelly's horizon is
-    shorter, but a forgotten stop would vanish).
+  - **Checked on the test paper account (2026-12-08, `paper_checks.py`):**
+    - A buy that adds to a long is **accepted** while its sell trailing stop rests: the
+      stop is not cancelled before an add.
+    - An order is **rejected while a market order on the opposite side is still open**
+      ("cannot open a long buy while a short sell order is open", "potential wash trade
+      detected": a stop sent before its entry order had filled). A resting stop on the
+      opposite side does not block (above). So a stop is placed only once its trade has
+      filled or been cancelled.
+    - **A flip in one order is rejected** (selling 4 on a long of 2: "insufficient qty
+      available"). A flip is a close, then, once it has filled, an open.
+    - On paper, market fills took 10 to 60 seconds after the open, and cancels and
+      replaces are not instant; Alpaca's list of open orders lags about a second. Execution
+      waits for each order's final state before the next.
+  - GTC orders expire after 90 days (Kelly's horizon is shorter, but a forgotten stop would
+    vanish).
   - Stops trigger only in the regular session: a gap overnight or over a weekend fills at
     the next open, beyond the stop. The per-position cap bounds that loss.
 - **Alternatives:** bracket orders with a fixed take-profit and stop at entry (the agent's
@@ -401,6 +413,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
     what it did, which theses held or broke, what it would do differently. The review is saved
     in the journal and shown to the next cycles as notes, not as rules.
+    *Update 2026-12-08 (Proposed): postponed and optional, with the news (step 13).
+    Trading live comes first: the reflection needs days of track record to say anything,
+    and a review of the day reads best with the day's news.*
   - **No order tool.** The agent never places orders itself: execution stays in code (D-016),
     with idempotent `client_order_id`s and the stops of D-021.
 - **Why:**
@@ -540,9 +555,11 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     costs at most 5% of its value, and a profit, once made, is mostly kept.
   - A native trailing stop moves continuously, between cycles too; one moved by code would
     move only about 3 times a day.
-- **To check on paper (step 7):** that Alpaca accepts a GTC trailing stop on a short
-  position, and a buy that adds to a long while its sell stop rests (it may call it a
-  "potential wash trade", D-021; if so, the stop is cancelled before an add too).
+- **Checked on the test paper account (2026-12-08):** Alpaca accepts a GTC trailing stop
+  on a short (it tracked the lowest price and kept the stop 3% above it). Shrinking a
+  resting stop with a replace (3 shares to 2), then selling the freed share, works: the
+  "shrink before a reduction" rule of `stops.py` holds. A replace gives the stop a new
+  order id, which execution must keep. An add under a resting stop is accepted (D-021).
 - **Risks:**
   - A gap at the open can still go past any stop (D-021); the per-position cap bounds that
     loss.
@@ -614,7 +631,6 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
-
 ## D-028 — Rolling backtest: how Timestral's forecasts are scored
 
 - **Date:** 2026-12-08 · **Status:** Proposed
@@ -668,3 +684,567 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   window (more sessions) costs about 5 s per origin.
 - **Consequences to discuss:** D-023's 0.55 threshold is not supported by this window
   (raise it, or treat p_up as a weak tilt); re-run before tuning, on more sessions.
+
+## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:** `backend/Dockerfile`, two stages.
+  - **Base image:** `python:3.12-slim` (Debian). Same Python as `.python-version`; torch
+    and pandas ship Linux wheels for it (Alpine's musl would force builds from source).
+  - **Dependencies:** the build stage copies uv (pinned, 0.13.12) and runs
+    `uv sync --locked --no-dev`: exactly the versions in `uv.lock`, as in CI, without the dev
+    tools. Dependencies install first, alone, so changing the code does not reinstall them.
+    git is installed there only, for Timestral's GitHub source.
+  - **CPU-only torch:** nothing to add: `pyproject.toml` already takes torch from the
+    PyTorch CPU index on Linux.
+  - **Runtime stage:** only Python and the `.venv` (no uv, no git), run as a plain user
+    `kelly`, not root.
+  - **Timestral weights downloaded at the first forecast, not baked in:** `HF_HOME` is
+    `/data/huggingface`; mount a volume there so the download (about 840 MB) happens once.
+  - **Start:** `uvicorn kelly.main:app --host 0.0.0.0 --port 8000`. Secrets come from the
+    environment (`--env-file .env`), never from the image.
+- **Why:**
+  - Weights in a volume keep the image smaller and the build fast, and code changes never
+    ship the 840 MB again. The cost is one download at the first start on the server.
+    CI's `HF_HUB_OFFLINE=1` is unaffected: CI does not build the image.
+  - A non-root user limits what a bug in the app can do in the container.
+- **Alternatives:** bake the weights in at build time (no download at start, but an image
+  about 840 MB bigger, rebuilt with every code change); a single stage (simpler, but uv and
+  git stay in the image).
+- **Later (after step 8):** Docker Compose with the API, the worker and Postgres, using this
+  same image.
+
+## D-030 — Two paper accounts: one for tests, one for the demo
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice:** two Alpaca paper accounts. The **test** account (the one used so far) takes
+  the checks that place real orders (`paper_checks.py`) and the runs from a laptop. The
+  **production** account belongs to the deployed Kelly only, for the demo.
+  - Same variable names in both environments (`ALPACA_API_KEY`, `ALPACA_SECRET_KEY`), each
+    with its own `.env`: the code does not know which account it runs on.
+- **Why:**
+  - The demo's track record must come from Kelly's decisions alone. A test order, a stop
+    left behind or a manual check on the same account would show up in its positions and
+    its performance.
+  - Kelly treats any position it did not open (outside the universe) as fixed weight: test
+    positions on the demo account would shrink its room.
+- **Alternatives:** one account, with test orders cleaned up by hand (the demo's history
+  would still show them).
+
+## D-031 — From the verdict to orders: whole shares, reductions first, flips in two
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`execution.py`, `plan_orders`):
+  - **Whole shares, rounded toward zero:** approved weight × equity ÷ price, truncated. A
+    position is never bigger than the risk engine approved.
+  - **Reductions and closes go first,** openings and adds after. A **flip is two orders**,
+    a close then an open, and the open waits for the close to fill: Alpaca refuses one
+    order that crosses zero, and an order next to an opposite open market order (D-021).
+  - **No short opened or grown on a symbol that is not easy to borrow.** A short already
+    held may still shrink or close; a long asked to flip into such a short only closes.
+  - **The minimum trade (D-026) again, in shares:** a change worth less than 0.02 of equity
+    is skipped unless it closes the position. The risk engine checks it on weights; here
+    it also absorbs share rounding and the price moving since the position was valued, so
+    a held position does not get a one-share order every cycle.
+- **Why:** the verdict is in weights; Alpaca takes whole shares (shorts, GTC stops and IOC
+  orders refuse fractions). Rounding down keeps every limit true after rounding.
+- **Alternatives:** rounding to the nearest share (can break a limit by one share);
+  fractional shares (refused for what Kelly needs).
+
+## D-032 — Live price check: an opening waits if the price moved a quarter of its range
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** the agent decides on the last hourly close, about 20 minutes old when the
+  cycle starts at :20 (SIP bars are 15 minutes delayed on the free plan), plus a minute or
+  two for the forecast and the LLM; orders go out at the live IEX quote. If the price has
+  moved a lot in between, the forecast, the stop and the size were judged for a different
+  trade. The next step decides on the live price instead, which shrinks this gap to the
+  LLM's minute or two: the check stays as a safety net.
+- **Choice** (`execution.py`, `check_prices`):
+  - An **opening or add is skipped** when the live mid price has moved, either way, by
+    more than **a quarter of the symbol's 80% forecast range** (`MAX_MOVE = 0.25` of
+    `range_width`) since the decision. It waits for the next cycle, which decides afresh.
+  - **Reductions and closes always go,** whatever the price: they lower the risk.
+  - An opening with **no usable quote** (IEX shows a bid or ask of 0) is skipped too.
+- **Why:**
+  - A threshold in units of the symbol's own noise, like the stops (D-025): a 1% move is
+    noise for NVDA and a real move for XLV.
+  - A quarter of the 80% range is a move the forecast gives roughly even odds over a whole
+    horizon of 7 hours, happening in 20 minutes: large enough to matter, small enough that
+    ordinary drift passes.
+  - Either way: a move in the trade's favour leaves less of the expected gain; against it,
+    the entry is closer to the stop.
+- **Alternatives:** a fixed percentage (wrong for symbols with different noise); no check
+  (trades on a stale price); recomputing the stop and size at the live price (more code,
+  and the agent never judged that trade).
+- **To revisit:** step 12 can count how often openings are skipped and tune the share.
+
+## D-033 — Decide on the live price, not the last close
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Context:** a cycle runs at about :20, because SIP bars are 15 minutes delayed on the
+  free plan: the last hourly close is then about 20 minutes old. Measuring the signals from
+  it asks "will the price end above where it was 20 minutes ago?", and orders went out at
+  a price the agent never saw (D-032).
+- **Choice:**
+  - The forecast still reads the closed SIP bars only: the distribution of the price 7
+    session hours ahead.
+  - The **signals are measured from the live price,** the mid of the real-time IEX quote:
+    p_up is the chance the price ends above where it is now, median_return the move from
+    now. The signals table keeps the last close next to the live price, for the journal.
+  - When IEX shows no bid or no ask, the last close stands in, with a warning; execution
+    skips any opening on that symbol anyway (D-032).
+  - The prompt, the initial stop and the sizes switch to the live price in the next step.
+- **Why:**
+  - The decision is about the trade Kelly can make now. With the live price, the gap to
+    the order is the LLM's minute or two, and the price check of D-032 becomes a safety
+    net.
+- **Alternatives:**
+  - Run 1-2 minutes after each close: the SIP bar is not out until 15 minutes later.
+  - Build the last bar from IEX: a single exchange, about 2-3% of the volume, so the bar
+    the forecast reads last would be of a different nature from the 900 before it.
+  - Real-time SIP ($99/month): not needed for an hourly horizon.
+
+## D-034 — IOC limit price: half the spread past the quote, at least 0.05%
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`execution.py`, `limit_price`):
+  - A buy's limit is the ask plus a buffer, a sell's the bid minus it. The **buffer is half
+    the bid-ask spread, with a floor of 0.05% of the price** (`MIN_BUFFER`).
+  - Rounded to the cent, away from the quote (up for a buy, down for a sell), in Decimal:
+    quotes are exact cents, and float sums can land a cent off.
+  - **No usable quote** (IEX shows no bid or no ask): only a close gets there, since an
+    opening is skipped (D-032); it goes as a market order, because it lowers the risk.
+- **Why:**
+  - The limit is a cap, not the price paid: Alpaca fills at the best price across
+    exchanges (NBBO). The buffer only covers a quote that moved in the second between
+    reading it and sending the order; what cannot fill at once is cancelled (D-016).
+  - Half the spread scales with each symbol's liquidity. The floor covers the one-cent
+    spreads of the most liquid symbols, where half a cent would leave no room.
+- **Alternatives:** a fixed buffer in cents (too wide on cheap symbols, too tight on
+  expensive ones); market orders (no cap on a fast move); a limit at the quote itself
+  (misses any fill once the quote moves a cent).
+
+
+## D-035 — Stop orders: wait until Alpaca confirms, fail on anything unexpected
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`orders.py`):
+  - Every placement, resize or cancel of a trailing stop **returns only once Alpaca reports
+    the final state**: resting (`new`, or `accepted` off hours) for a placement or resize,
+    gone (`canceled`, `filled` or `expired`) for a cancel. The order is read once a second.
+  - **Past 60 seconds the cycle stops** with an error, and a **rejected stop** stops it too:
+    a position whose protection is in an unknown state must not be built on (D-014).
+  - A resize is a replace, which **gives a new order id**: the stop managed next is the new
+    one.
+  - A cancel refused because the stop **just triggered** is fine: the stop is gone either
+    way.
+  - **Two trailing stops on one symbol** stop the cycle: Kelly lost track of one, and
+    should not guess which one protects the position.
+  - **The position is read again once the stop is freed, before the trades:** if it is no
+    longer the one the decision saw, a stop triggered meanwhile (during the LLM's minute
+    or two, or the cancel itself), and the planned close would open a short. The symbol's
+    trades are skipped and the stop made to match what is held; the next cycle decides
+    afresh.
+- **Why:**
+  - On paper, cancels and replaces are not instant, and an order sent while another on the
+    same symbol is still pending is refused (D-021, D-025). Fills and cancels took up to a
+    minute at the open.
+- **Alternatives:** send and move on (the next order on the symbol would be refused); a
+  shorter timeout (paper fills at the open took up to a minute); keep the stops in the
+  journal only (Alpaca's view is the one that protects the position).
+
+## D-036 — Sending a trade: Kelly's own order id, wait until it ends, one fill per order
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`orders.py`, `send_order`):
+  - Every trade carries a **`client_order_id` built from the cycle, the symbol, the
+    order's place among the symbol's orders, its side and its quantity**
+    (`kelly-42-SPY-1-buy-10`). Before sending, Kelly asks Alpaca for an order under that
+    id: if there is one, a cycle retried after a crash already sent it, and it is read
+    back instead of sent again. Only "not found" (404) leads to sending; any other error
+    stops the cycle (D-014).
+  - **The side and quantity are in the id** because a retry plans again from the position
+    then: once a flip's close has filled, its opening is the symbol's first order, at the
+    close's old place. With the place alone, Kelly would read the close back, record its
+    fill as the opening's and never send the opening. An order read back that is not the
+    planned symbol, side and quantity stops the cycle.
+  - IOC limit order at the price of D-034; an **IOC market order** for a close with no
+    usable quote.
+  - Kelly **waits until the order ends** (filled, cancelled, expired or rejected), as for
+    the stops (D-035): the stop placed after a trade needs the position it left.
+  - The journal gets a `TradeOrder` with **one `Fill`**, from Alpaca's filled quantity and
+    average price. A rejected order is recorded like the others: the position read back
+    afterwards says what happened.
+  - **An order Alpaca refuses outright** (an HTTP error such as "insufficient qty" or
+    "potential wash trade", its usual way to refuse), or any other error while it is sent
+    (the cycle's time limit, D-038), **stops the cycle** (D-014), but only after the
+    symbol's stop is made to match the position again: a stop cancelled for a
+    close goes back on at once. Trades of that symbol already done this cycle are not
+    returned for the journal; the broker's positions stay the truth.
+  - **A trade that has not ended after 60 seconds stops the cycle** (D-014), like a stop:
+    Kelly does not cancel it and carry on. Known cost: the order may still fill unrecorded,
+    and a stop cancelled or shrunk before it stays so until the next cycle.
+- **Why:**
+  - An id Kelly chooses, the same on a retry, is what makes sending idempotent: Alpaca
+    refuses a second order with the same id, and Kelly can find the first.
+  - An IOC order rarely fills in several parts; each execution separately would cost
+    another call per order (Alpaca's account activities) for a detail the dashboard does
+    not need.
+- **Alternatives:** a random id (a retry could not find the order it sent); sending first
+  and reading back only on Alpaca's "id already used" error (depends on the wording of an
+  error message); one `Fill` per execution (later, if the fill rate needs it).
+- **Checked on the test account (2026-12-08, cycle 2):** two IOC orders, both partly
+  filled (51 of 79 XLE sold short, 17 of 32 XLV bought). The position read right after
+  each fill was already up to date: the stops rest at Alpaca on exactly 51 and 17 shares,
+  with the trails of the stops the risk engine accepted (2.11% and 1.84%).
+
+## D-037 — One cycle in the journal: saved as running first, decisions before orders
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle`):
+  - The cycle is **saved as `running` before anything else**: its id goes in the order ids
+    (D-036), and a cycle that crashes stays visible in the journal.
+  - **Its decisions are saved before any order is sent**: an order always has the decision
+    behind it in the journal.
+  - The journal holds, per cycle: the **inputs** (signals as Kelly saw them, positions,
+    equity, market open, expired symbols), the **prompt**, **every submission with its
+    verdict** (`llm_output`), and **one `Decision` per symbol**: what the LLM proposed (or
+    the code, for a flat), the size the risk engine approved, its notes with the
+    execution's notes after them (price moved, not easy to borrow), and its deadline
+    (D-027).
+  - **Orders go only while the market is open** and the LLM submitted a book. With nothing
+    to show, the LLM is not called and the cycle records the code's flats.
+  - The cycle's date is New York's, not the machine's.
+- **Why:**
+  - Auditing a decision means seeing what Kelly saw, what it asked, what came back and what
+    the code kept, in one place (D-020).
+  - Saving before sending means a crash during execution leaves a cycle that says what it
+    was trying to do; the orders already sent are at Alpaca under ids that name it.
+- **Alternatives:** save the whole cycle once at the end (a crash mid-execution would lose
+  the decision behind orders already sent); a separate table for execution notes (one more
+  table for one line of text per symbol).
+
+## D-038 — A failed cycle is journaled; 20-minute limit by a system alarm
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle`, `time_limit`):
+  - **Any error ends the cycle as `failed`**, with the error in the journal and in the log,
+    and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
+    before execution sends no order; the next cycle starts afresh from the positions at
+    Alpaca.
+  - **Trades are journaled as they are done:** each symbol's trades go into the cycle as
+    soon as `trade_symbol` returns, so an error on a later symbol keeps the earlier ones.
+    A cycle that fails **after some orders went out** ends as `failed_after_orders`, and
+    its decisions **stand as theses** like a done cycle's: the positions now follow them,
+    at least in part. A thesis for a position that did not change is harmless: theses are
+    read only for positions held, and a deadline is carried only for a real position
+    (D-027).
+  - **Time limit: 20 minutes on the whole cycle**, by a **system alarm** (`SIGALRM`): past
+    it, `CycleTimeout` is raised wherever the code is blocked, and the cycle fails the same
+    way. A normal cycle takes a few minutes; the next one starts an hour later.
+  - `CycleTimeout` is a **`BaseException`**, like `KeyboardInterrupt`: the libraries Kelly
+    calls catch `Exception`, and an HTTP client could take it for a request timeout and
+    retry.
+- **Why:**
+  - The Alpaca SDK sets no timeout on its requests and offers no option for one: only an
+    alarm interrupts a call that hangs there. It covers every call (Alpaca, Mistral, FRED)
+    in about 10 lines.
+- **Constraints:** the alarm works in the **main thread only**, on macOS and Linux. The
+  worker is therefore a plain loop in its own process, next to the API, that runs one cycle
+  after the other in its main thread. Kelly never needs two things at once: each step needs
+  the previous one, and the orders are sequential on purpose (D-021).
+- **A timeout during a trade puts the stop back first:** `trade_symbol` catches any
+  error around its orders, `CycleTimeout` included, makes the stop match the position,
+  then raises it again. After the 15:20 cycle, a stop left cancelled would stay so until
+  10:20 the next day. The alarm fires once: putting the stop back has no time limit, but
+  takes at most three calls.
+- **Known cost:** an order may be sent and not recorded, and if the trade is still pending
+  when the alarm fires, Alpaca may refuse the stop next to it: the cycle then fails on that
+  refusal, and the stop comes back at the next cycle (D-036).
+- **Alternatives:** one process per cycle, killed at the deadline (the strongest, but
+  Timestral reloads every cycle and it is more code); a timeout per client (`timeout_ms`
+  for Mistral, but Alpaca would need a private attribute patched, which an SDK update can
+  break).
+
+## D-039 — Dry run: the whole cycle but the orders, never counted as theses
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`cycle.py`, `run_cycle(dry_run=True)`):
+  - A dry run does **everything but send the orders**: data, forecast, the LLM's decision,
+    the risk engine, the journal, and the order planning with its checks (easy to borrow,
+    live price). Each order that passed the checks gets a note on its symbol's decision
+    (`SPY: dry run, buy 100 not sent`); no stop is touched.
+  - The cycle ends as **`dry_run`**, not `done`. Theses and the recent decisions the LLM
+    can read come from `done` cycles only, so a dry run's decisions, which took no
+    position, never become theses or past decisions for the next cycle.
+- **Why:** run Kelly without touching the account, to try a prompt change or show the
+  demo, and see the exact orders it would send.
+- **Cost:** a series of dry runs does not see its own past decisions: each one decides as
+  if it were the first.
+- **Alternatives:** a `dry_run` column on the cycle (a schema change for what the status
+  already says); stopping before the order planning (the notes would not say what would
+  have been sent).
+
+## D-040 — The worker: three cycles a day at fixed New York times
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice** (`worker.py`):
+  - Cycles at **10:20, 12:20 and 15:20 New York time**, on trading days only, from
+    Alpaca's calendar. A time at or past the close is skipped (on an early close at 13:00,
+    only 10:20 and 12:20 run).
+  - A **plain loop in its own process**: it loads Timestral once, sleeps until the next
+    cycle, runs it in its main thread (the time limit's alarm needs it, D-038), and starts
+    again. A worker started late waits for the next cycle; it does not catch up.
+  - If the calendar cannot be read, the worker logs it and retries five minutes later; a
+    cycle journals its own errors.
+  - **Dry run is a command option** (`--dry-run`), not a setting. **`--once`** runs one
+    cycle at once and stops, to test a change without waiting for the schedule; outside
+    market hours that cycle plans no order (the market is closed for the risk engine).
+- **Why:**
+  - 10:20 is the first moment the 9:00 bar is complete in the SIP feed (15 minutes
+    delayed, D-015); 15:20 leaves 40 minutes before the close for the orders; 12:20 sits
+    between them. Three cycles a day is what the stops and theses were sized for (D-021,
+    D-025).
+  - A time past the close would decide nothing (the risk engine holds every position while
+    the market is closed) and still cost an LLM call.
+  - An option keeps the switch where the worker is started (the command line, or Docker's
+    command), without a new setting to document.
+- **Alternatives:** every hour from 10:20 to 15:20 (6 LLM calls a day for a 7-hour
+  forecast horizon that moves little in an hour); a scheduling library such as APScheduler
+  (runs jobs in threads, where the alarm does not work); a `DRY_RUN` environment variable
+  (one more setting for the same switch).
+
+## D-041 — Production journal on a managed Postgres (Neon); Docker for the API and worker only
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:**
+  - In production the journal lives on a **managed Postgres, Neon's free plan**, reached
+    through `DATABASE_URL` (`postgresql+psycopg://...?sslmode=require`) with the **psycopg**
+    driver (`psycopg[binary]`: compiled, nothing to install in the image).
+  - **SQLite stays the local default**: a laptop's `.env` does not set `DATABASE_URL`. The
+    production URL is passed for a single command when reading the production journal
+    (`DATABASE_URL=... python -m kelly.journal`), so a laptop run on the test account never
+    writes into the demo's journal (D-030).
+  - Each pooled connection is **checked before use** (`pool_pre_ping`): Neon closes idle
+    connections when it suspends the database, and a dead connection would otherwise fail
+    the next cycle.
+  - **Docker Compose runs the API and the worker only**, from the same image (D-029); there
+    is no Postgres container.
+- **Why:**
+  - Nothing to run or back up for the database, and the journal (the demo's evidence)
+    survives the VM. It can be read from a laptop to debug.
+  - The worker still needs a machine always on with about 1.5 GB of RAM for Timestral, which
+    free container plans do not give: a small VM runs the image.
+- **Costs:** an external dependency; the free database wakes up in a fraction of a second at
+  the first query after an idle spell (three cycles a day: negligible). The free plan's
+  limits are far above a journal of a few MB.
+- **Alternatives:** a Postgres container next to the worker (a volume and backups to look
+  after); SQLite on a VM volume (works, a single writer, but the journal goes with the VM and
+  cannot be read from a laptop).
+
+## D-042 — The VM: Lightsail in Frankfurt, 4 GB, locked down to SSH
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - An **AWS Lightsail** instance in **Frankfurt**: Ubuntu 24.04 LTS, **4 GB of RAM**, a
+    static IPv4. It runs the Compose stack (D-041) with the production Alpaca account (D-030).
+  - **4 GB, not 2:** a full dry-run cycle in the production image peaks at **2.0 GB** (Linux
+    `VmHWM`, measured 2026-12-09), then holds 1.1 GB. 2 GB of swap covers the image build.
+  - **IPv4:** the image build clones Timestral from GitHub, which has no IPv6; an IPv6-only VM
+    would also depend on every API having IPv6.
+  - **Locked down:** security updates applied and then daily (`unattended-upgrades`), SSH by
+    key only and no root login, `ufw` denying all incoming traffic but SSH, and the Lightsail
+    firewall open on port 22 only. Docker bypasses `ufw` for published ports, so the API's
+    port 8000 is closed by the Lightsail firewall alone until the dashboard needs it.
+  - The repository is cloned with a **read-only deploy key** that lives only on the VM.
+- **Why:** Timestral needs an always-on machine with RAM that free container plans do not
+  give; Mistral serves no Timestral API (checked 2026-12-09), and a third-party host would
+  move the project's core and its covariates out of our hands. Lightsail is a fixed monthly
+  price with the firewall and static IP built in. Frankfurt is the region of the Neon database
+  (D-041): the worker talks to the journal many times a cycle, so they sit side by side; the
+  latency to Alpaca in the US does not matter at three cycles a day.
+- **Costs:** a few dollars a month; the VM's packages are ours to keep updated (automated).
+- **Alternatives:** a 2 GB VM with swap (cheaper, but the 2.0 GB peak would swap during
+  every forecast); a smaller Timestral checkpoint (would need a new calibration check);
+  RDS or a Lightsail database for the journal (more set-up than Neon, D-041).
+
+## D-043 — Deploy on merge: GitHub Actions runs a script on the VM, never during a cycle
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - When **CI passes on `main`** (a merged pull request), a Deploy workflow connects to the
+    VM over SSH and runs `backend/deploy.sh` for **the commit whose CI passed**: fast-forward
+    to that commit, build the image
+    while the old containers run, **wait for a running cycle to end**, then
+    `docker compose up -d` and remove the previous image.
+  - The script asks the running worker for the last cycle in the journal: one `running` and
+    started less than 25 minutes ago means busy. It waits up to 30 minutes (a cycle stops at
+    20, D-038), checking every minute; an older `running` cycle was cut off and blocks
+    nothing. If the check itself fails, nothing restarts.
+  - GitHub holds a **key that can run `deploy.sh` and nothing else**
+    (`command="...",restrict` in `authorized_keys`: no shell, no forwarding), the VM's IP
+    and its host key, so the runner never connects to an unknown server.
+  - Only that commit, not the latest `main`: after two quick merges, `main` may hold a
+    commit whose CI has not passed. The script accepts a full sha on `main` only, and never
+    moves back past a commit a newer deploy already brought.
+  - One deploy at a time; a newer one queues behind the one running.
+- **Why:** restarting the worker in the middle of a cycle would cut it between orders and
+  stops, and leave it `running` in the journal. The `ubuntu` user can run Docker, which is
+  as good as root, so a key stored at GitHub must not open a shell.
+- **Costs:** SSH stays open to the internet (GitHub's runners have no fixed addresses), with
+  keys only (D-042). A deploy can wait up to 30 minutes of Actions time. A cycle starting in
+  the few seconds between the check and the restart would still be cut (three cycles a day:
+  unlikely, and the stops at Alpaca protect the positions in the meantime).
+- **Alternatives:** the VM polling `main` on a timer (no secret at GitHub and no inbound
+  access, but deploys seen only in the VM's logs); deploying by hand after each merge.
+
+## D-044 — The dashboard shows Kelly, not the account
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - The dashboard is about **Kelly's reasoning and cycles**, not a copy of Alpaca's own
+    dashboard: no account details (cash, buying power, entry prices, day P&L) and no equity
+    chart from Alpaca.
+  - `GET /portfolio` gives the book **now**, read live from Alpaca (it moves between cycles:
+    prices, triggered stops): equity, gross and net exposure next to the risk engine's
+    limits (D-003), and per position its side, weight, unrealized P&L and the trailing stop
+    resting at Alpaca.
+  - Each position carries **the thesis Kelly holds it for**, from the journal (the last
+    completed cycle, D-037): confidence, rationale, thesis, target, invalidation and when
+    its horizon passes. A position no thesis explains is still shown, with none.
+  - The equity over time comes later from the journal (the equity at each cycle, with the
+    cycles list): Kelly's curve, marked by its decisions.
+  - **The existing models are reused**, not copied: each position is the broker's
+    `Position` (which only gains the unrealized P&L), its `RestingStop` and its journal
+    `Decision` whole. The logic lives in `portfolio.py`; `main.py` only holds the routes.
+    The API's shape follows the journal's, so there is one definition to keep; Decimal
+    prices arrive as text, which the dashboard turns into numbers.
+- **Why:** what a reviewer cannot see anywhere else is why Kelly holds what it holds and
+  how each cycle decided it.
+- **Alternatives:** the account's equity curve and P&L from Alpaca (already in Alpaca's
+  dashboard); the book from the journal only (stale between cycles).
+
+## D-045 — The dashboard's API types are generated from the backend's OpenAPI schema
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - The **pydantic models are the one definition** of what the API sends. FastAPI derives
+    an OpenAPI schema from them; `npm run api-types` dumps it (no server needed) and
+    **`openapi-typescript`** (a dev dependency) writes `frontend/src/lib/api-types.ts`,
+    which is committed. `api.ts` imports its types from there.
+  - **CI regenerates the file and fails if it differs** from the committed one: a model
+    changed in the backend without the dashboard is caught before the merge.
+  - Types only, no generated client: the three calls in `api.ts` stay hand-written (cache
+    and error handling are ours).
+- **Why:** hand-written TypeScript types were a copy of the models that would drift at the
+  first new field, silently. Generating them costs one dev dependency and one CI step.
+- **Costs:** fields with a default are optional in the generated types (`target?:`), a bit
+  looser than what the API always sends; the JSON fields (`inputs`, `llm_output`) stay
+  untyped (`dict[str, Any]` in the backend). The CI job needs `uv` to dump the schema.
+- **Alternatives:** hand-written types (drift); a generated typed client (`openapi-fetch`,
+  `orval`: more dependencies for three calls); a schema shared in a common package (zod,
+  JSON Schema: a monorepo setup for no gain here).
+
+## D-046 — The journal keeps each cycle's forecasts
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - Each cycle's `inputs` gains `forecasts`: per symbol, the **last 24 hourly closes** and,
+    for each of the 7 bars ahead, its time and **7 quantiles** (0.05, 0.1, 0.25, 0.5,
+    0.75, 0.9, 0.95), rounded to 4 decimals. About 20 KB a cycle, 6 MB a month.
+  - Before, a cycle kept only the signals drawn from the forecast (p_up, median return,
+    range width); the full forecast was computed, shown to the LLM on request, then lost.
+  - `forecast_universe` keeps its return value: each forecast table carries its bar times
+    and recent closes in pandas' `attrs`, and `forecast_record` turns them into the
+    journal's JSON.
+- **Why:** the cycle page draws Timestral's forecast as a fan, which a past cycle cannot
+  recompute (Timestral runs on the VM, not when someone opens a page). And checking the
+  forecasts against what happened (step 12, live calibration) needs them kept.
+- **Costs:** a few MB a month in the journal. Cycles saved before this have no forecast to
+  draw. Seven quantiles, not the 21 Timestral gives: enough for the 50%, 80% and 90%
+  ranges; a finer calibration would need more.
+- **Alternatives:** recompute the forecast when a page is opened (Timestral on the VM per
+  view: too slow and costly); keep all 21 quantiles (three times the size for detail the
+  charts do not show).
+
+## D-047 — The journal keeps each cycle's LLM conversation
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - Each cycle's `llm_output` gains `transcript`: the conversation after the prompt, turn
+    by turn. The agent's messages (its text, and the tool calls it makes with their
+    arguments), each tool's answer (forecast tables, past decisions, the risk engine's
+    verdict on a submission, a validation error), and the reminder to submit.
+  - It is the loop's own `messages` list, the one sent to Mistral, not a copy: `decide`
+    and `decide_book` take it as an optional argument (their return values do not change),
+    and `transcript` turns it into Mistral's JSON, without the system prompt (in the code)
+    and the cycle's prompt (already journaled). A cycle that does not call the LLM keeps
+    no transcript.
+  - **A decision that fails keeps its conversation too** (Mistral never submits, too many
+    rounds, the time limit): the prompt and the transcript so far go into the journal
+    with the error. That is when they help most.
+  - Mistral's format is kept as it is: the agent's thinking stays apart from its text, and
+    the tool arguments are JSON text. The dashboard reads it.
+- **Why:** the dashboard shows each cycle's whole loop, as an LLM thinks, calls tools and
+  answers the verdicts. Before, only the submissions and verdicts were kept: how the
+  agent got there (which forecasts it read, what it wrote, a rejected submission) was lost.
+  It also helps debugging: the first real transcript shows a submission rejected for a
+  "null" written as a string.
+- **Costs:** 25 to 35 KB a cycle (measured, mostly the forecast tables the tools return),
+  some 3 MB a month. Cycles saved before this have no transcript.
+- **Alternatives:** keep only the agent's text and the tool names (smaller, but the page
+  could not show what the agent read); log the conversation to a file on the VM (not
+  readable by the dashboard).
+
+
+## D-048 — A flat target's thesis, levels and horizon are dropped, not refused
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - When the agent's answer is read, a **flat** target's thesis, invalidation, target and
+    horizon are set to none, whatever it wrote there. Before, any of them refused the
+    whole submission. A flat with a size above 0 is still refused: it is ambiguous.
+  - In those four fields, the text `"null"`, `"none"` or `""` means none, on a long or
+    short too: a long without its stop is then refused with the plain message ("needs an
+    invalidation level"), not a number-parsing error.
+  - The system prompt says it once: a flat target leaves these null, as JSON null.
+- **Why:** the journal's conversations (D-047) showed the first `submit_targets` refused
+  in most cycles. In Mistral's strict mode the agent fills every key, and on flat targets
+  it often writes `"null"` as text, or a thesis: pydantic reads that as a thesis, and the
+  flat was refused. Each refusal costs a Mistral round trip (time and tokens) for nothing:
+  a flat closes the position, and nothing downstream (risk engine, orders, the theses Kelly
+  holds) reads its thesis or levels. Its rationale is kept.
+- **Costs:** whatever the agent wrote as a flat's thesis is lost; the rationale says why it
+  closed. Validation accepts more than the schema promises, so the schema alone no longer
+  says what is valid.
+- **Alternatives:** the prompt alone (reduces the errors, does not guarantee the first
+  submission passes); separate schemas for flat and long/short targets (a `oneOf` Mistral's
+  strict mode handles poorly, and a bigger change than the problem).
+
+## D-049 — The dashboard on Vercel, the API behind HTTPS and a token
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - The dashboard (Next.js) runs on **Vercel**; it calls the API from its server only, so
+    the API needs one caller, never the visitors' browsers.
+  - On the VM, **Caddy** stands in front of the API: HTTPS with a Let's Encrypt
+    certificate, renewed by itself, relayed to the API over Compose's network. Only port
+    443 opens in Lightsail's firewall (the certificate is checked over TLS on 443); the
+    API's port 8000 is no longer published.
+  - The name: `KELLY_API_HOST`. Without a domain of our own, the VM's IP as an
+    **sslip.io** name (`63-188-221-124.sslip.io`), a free DNS that answers that IP.
+  - A **token**: with `KELLY_API_TOKEN` set, every call but `/health` must carry
+    `Authorization: Bearer <token>`, compared in constant time. The dashboard sends it from
+    its server (no `NEXT_PUBLIC_` prefix: it never reaches a browser). Unset on a laptop.
+- **Why:** Vercel handles the frontend's cache, builds and HTTPS with no server to run
+  (the reason we chose it over serving the dashboard from the VM). The API holds the
+  account's book: on the internet, it must be encrypted and closed to anyone else.
+- **Costs:** a third container (Caddy, a few MB of RAM); the API's door is a single shared
+  token, to rotate by hand on both sides; sslip.io is a third party the name depends on
+  (a domain of our own removes it). The dashboard itself is public, read-only.
+- **Alternatives:** the dashboard on the VM next to the API (no cross-site call, but we
+  run the frontend's server, cache and HTTPS ourselves); Vercel's outgoing IPs allowed in
+  the firewall (they are not fixed on the free plan); a tunnel (Cloudflare, Tailscale:
+  one more account and agent for the same result).
+

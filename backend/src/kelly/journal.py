@@ -54,7 +54,7 @@ class Cycle(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     started_at: datetime = Field(sa_type=UTCDateTime)
     finished_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
-    status: str  # running, done or failed
+    status: str  # running, done, dry_run, failed or failed_after_orders
     error: str | None = None
     # Forecasts, signals and portfolio as Kelly saw them.
     inputs: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
@@ -71,6 +71,9 @@ class Decision(TargetPosition, table=True):
     id: int | None = Field(default=None, primary_key=True)
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     approved_size: float | None = None  # after the risk engine
+    # The side the risk engine kept: it differs from `direction` when it holds a position
+    # the LLM proposed to close (market closed) or refuses one (no edge, stop too wide).
+    approved_direction: str | None = None
     risk_note: str | None = None  # why the risk engine changed it, if it did
     # When the position's horizon passes: set at its opening, kept while it is (D-027).
     expires_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
@@ -88,7 +91,8 @@ class TradeOrder(SQLModel, table=True):
     symbol: str
     side: str  # buy or sell
     qty: int  # whole shares
-    limit_price: Decimal = Field(max_digits=12, decimal_places=4)
+    # None for a market order: a close sent with no usable quote (D-034).
+    limit_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
     fills: list["Fill"] = Relationship()
@@ -108,8 +112,14 @@ class Fill(SQLModel, table=True):
 
 
 def make_engine(database_url: str) -> Engine:
-    """Connect to the database and create any missing table."""
-    engine = create_engine(database_url)
+    """Connect to the database and create any missing table.
+
+    SQLite locally (the default `DATABASE_URL`), a managed Postgres in production (D-041):
+    `postgresql+psycopg://...?sslmode=require`. A managed Postgres closes idle connections
+    (Neon's free plan suspends the database after a few idle minutes): each connection is
+    checked before use and replaced if it died, instead of failing the next cycle.
+    """
+    engine = create_engine(database_url, pool_pre_ping=True)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", enable_foreign_keys)
     SQLModel.metadata.create_all(engine)
@@ -156,7 +166,8 @@ def latest_theses(engine: Engine) -> dict[str, Decision]:
 
     One cycle is enough: every completed cycle has a decision for every symbol (Targets), so
     keeping a position means asking for it again, with its thesis, and flat closes it. A
-    failed cycle sent no order and does not count.
+    cycle that failed before any order went out does not count; one that failed after
+    some did counts, since the positions now follow its decisions, at least in part.
     """
     cycles = recent_cycles(engine, 1)
     if not cycles:
@@ -165,11 +176,12 @@ def latest_theses(engine: Engine) -> dict[str, Decision]:
 
 
 def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
-    """The last `count` completed cycles, newest first, with their decisions."""
+    """The last `count` cycles whose decisions acted (done, or failed after orders went
+    out), newest first, with their decisions."""
     with Session(engine) as session:
         cycles = session.exec(
             select(Cycle)
-            .where(Cycle.status == "done")
+            .where(col(Cycle.status).in_(["done", "failed_after_orders"]))
             .order_by(col(Cycle.started_at).desc())
             .limit(count)
             .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
@@ -227,3 +239,127 @@ def set_deadline(
         decision.expires_at = deadline(
             started_at, decision.horizon_hours, session_starts
         )
+
+
+def latest_cycle_id(engine: Engine) -> int:
+    """The id of the last cycle started, whatever its status."""
+    with Session(engine) as session:
+        cycle_id = session.exec(select(Cycle.id).order_by(col(Cycle.id).desc())).first()
+    if cycle_id is None:
+        raise LookupError("the journal has no cycle yet")
+    return cycle_id
+
+
+def change_text(
+    direction: str, size: float, approved_direction: str, approved_size: float
+) -> str:
+    """What was proposed and what the risk engine kept: `flat 0.0% -> short 3.2%`."""
+    return f"{direction:<5} {size:6.1%} -> {approved_direction:<5} {approved_size:6.1%}"
+
+
+def decision_change(d: Decision) -> str:
+    """A decision's proposal and what the risk engine kept. A row saved before
+    `approved_direction` existed reads the proposed direction instead."""
+    return change_text(
+        d.direction,
+        d.size,
+        d.approved_direction or d.direction,
+        d.approved_size or 0.0,
+    )
+
+
+def cycle_text(cycle: Cycle) -> str:
+    """One cycle in full, as text: to debug a cycle without writing SQL.
+
+    Inputs, prompt, each submission with the risk engine's verdict, the decisions with
+    their thesis and notes, then the orders and their fills. A cycle that failed early has
+    only part of it: what is missing is left out.
+    """
+    lines = [
+        f"Cycle {cycle.id}: {cycle.status}, started {cycle.started_at:%Y-%m-%d %H:%M:%S} UTC"
+    ]
+    if cycle.finished_at is not None:
+        seconds = (cycle.finished_at - cycle.started_at).total_seconds()
+        lines[0] += f", {seconds:.0f} s"
+    if cycle.error:
+        lines.append(f"Error: {cycle.error}")
+
+    inputs = cycle.inputs
+    if inputs:
+        market = "open" if inputs.get("market_open") else "closed"
+        expired = ", ".join(inputs.get("expired", [])) or "none"
+        lines += [
+            "",
+            f"== Inputs: equity {inputs.get('equity', 0):.2f}, market {market}, expired: {expired}",
+        ]
+        for p in inputs.get("positions", []):
+            lines.append(
+                f"  position {p['symbol']} {p['qty']:g} shares, {p['market_value']:.2f}"
+            )
+        lines.append(
+            f"  {'symbol':<6} {'price':>9} {'p_up':>6} {'median':>8} {'range':>7}"
+        )
+        for symbol, s in inputs.get("signals", {}).items():
+            lines.append(
+                f"  {symbol:<6} {s['price']:>9.2f} {s['p_up']:>6.3f}"
+                f" {s['median_return']:>+8.2%} {s['range_width']:>7.2%}"
+            )
+
+    if cycle.prompt:
+        lines += ["", "== Prompt", cycle.prompt]
+    submissions = (cycle.llm_output or {}).get("submissions", [])
+    for i, submission in enumerate(submissions, 1):
+        lines += ["", f"== Submission {i}: proposed -> approved by the risk engine"]
+        # The verdict holds the side the risk engine kept; the proposal is the target.
+        proposed = {t["symbol"]: t for t in submission.get("targets", [])}
+        for v in submission["verdicts"]:
+            asked = proposed.get(v["symbol"], v)
+            change = change_text(
+                asked["direction"], v["size"], v["direction"], v["approved_size"]
+            )
+            lines.append(
+                f"  {v['symbol']:<5} {change}  {'; '.join(v['notes'])}".rstrip()
+            )
+
+    if cycle.decisions:
+        lines += ["", "== Decisions"]
+    for d in cycle.decisions:
+        line = f"  {d.symbol:<5} {decision_change(d)}"
+        if d.direction != "flat":
+            line += (
+                f", confidence {d.confidence:.2f}, horizon {d.horizon_hours} h,"
+                f" stop {d.invalidation}, target {d.target}"
+            )
+            if d.expires_at is not None:
+                line += f", expires {d.expires_at:%Y-%m-%d %H:%M} UTC"
+        lines.append(line)
+        if d.thesis:
+            lines.append(f"        thesis: {d.thesis}")
+        lines.append(f"        rationale: {d.rationale}")
+        if d.risk_note:
+            lines.append(f"        notes: {d.risk_note}")
+
+    if cycle.orders:
+        lines += ["", "== Orders"]
+    for o in cycle.orders:
+        limit = f"limit {o.limit_price}" if o.limit_price is not None else "market"
+        lines.append(
+            f"  {o.client_order_id}: {o.side} {o.qty} {o.symbol}, {limit}, {o.status}"
+        )
+        for f in o.fills:
+            lines.append(
+                f"        filled {f.qty} at {f.price}, {f.filled_at:%H:%M:%S} UTC"
+            )
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    from kelly.settings import Settings
+
+    parser = argparse.ArgumentParser(description="Print one cycle of the journal.")
+    parser.add_argument("cycle_id", nargs="?", type=int, help="default: the last cycle")
+    args = parser.parse_args()
+    engine = make_engine(Settings().database_url)
+    print(cycle_text(load_cycle(engine, args.cycle_id or latest_cycle_id(engine))))

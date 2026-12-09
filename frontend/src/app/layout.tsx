@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Sidebar, { PageTitle } from "@/components/Sidebar";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,7 +24,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="flex min-h-full flex-col md:flex-row">
+        <Sidebar />
+        <div className="min-w-0 flex-1">
+          <header className="border-b border-zinc-200 dark:border-zinc-800">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-4 gap-y-1 px-6 py-5">
+              <PageTitle />
+              <span className="text-sm text-zinc-500">
+                Kelly: Timestral forecasts, a Mistral agent, a paper long/short book
+              </span>
+            </div>
+          </header>
+          <main className="mx-auto w-full max-w-6xl px-6 py-8">{children}</main>
+        </div>
+      </body>
     </html>
   );
 }

@@ -68,10 +68,11 @@ SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
 
 Each cycle you get, per symbol, signals from Timestral, a time-series forecasting model,
-for the price {HORIZON} session hours ahead:
-- median_return: median forecast price against the last close (0.004 = +0.4%).
-- p_up: probability that the price ends above the last close.
-- range_width: width of the 80% forecast range, relative to the last close. Wider means
+for the price {HORIZON} session hours ahead. They are measured from price, the live price
+now (last_close is the last hourly close, about 20 minutes old, for reference):
+- median_return: median forecast price against the live price (0.004 = +0.4%).
+- p_up: probability that the price ends above the live price.
+- range_width: width of the 80% forecast range, relative to the live price. Wider means
   less certain.
 
 Decide a target position for every symbol shown: long, short or flat, with a size as a
@@ -92,6 +93,7 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
   holds, not because p_up moved into the band.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
+  A flat target has size 0 and leaves these null (JSON null, not the text "null").
 - A position's deadline is set when you open it, from its horizon: keeping it does not
   move it. Past the deadline, the code keeps the position only if p_up is outside the band
   on its side, and closes it otherwise; if kept, it gets a new deadline from the horizon
@@ -315,14 +317,20 @@ def decide(
     context: ToolContext,
     symbols: list[str],
     review: Callable[[list[TargetPosition]], list[Verdict]],
+    messages: list[Any] | None = None,
 ) -> list[Submission]:
     """Let Mistral Large 4 call tools until it submits its targets and accepts a verdict.
 
     Returns every submission with its verdict; the last one is executed. An answer with
     no submission gets one reminder. Raises if it still has not submitted, or if it is
     still calling tools after MAX_ROUNDS rounds.
+
+    `messages`, if given, is filled with the conversation, for the journal (D-047): the
+    caller keeps it, `transcript` turns it into JSON.
     """
-    messages: list[Any] = [
+    if messages is None:
+        messages = []
+    messages += [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
     ]
@@ -336,12 +344,12 @@ def decide(
         if message is None:
             raise ValueError(f"Mistral returned no message: {response}")
         if not message.tool_calls:
+            messages.append(AssistantMessage(content=message.content))
             if submissions:
                 return submissions  # it accepts the last verdict
             if reminded:
                 raise ValueError("Mistral ended without submitting its targets")
             reminded = True
-            messages.append(AssistantMessage(content=message.content))
             messages.append(
                 {"role": "user", "content": "End by calling submit_targets."}
             )
@@ -362,6 +370,14 @@ def decide(
         if len(submissions) == MAX_SUBMISSIONS:
             return submissions  # no revision left: nothing more to ask
     raise RuntimeError(f"Mistral still calling tools after {MAX_ROUNDS} rounds")
+
+
+def transcript(messages: list[Any]) -> list[dict[str, Any]]:
+    """The conversation as the journal keeps it (D-047): every message after the system
+    prompt and the cycle's prompt, which the journal already has, as Mistral's JSON."""
+    return [
+        m if isinstance(m, dict) else m.model_dump(mode="json") for m in messages[2:]
+    ]
 
 
 def shown_symbols(signals: pd.DataFrame, positions: list[Position]) -> list[str]:
@@ -394,6 +410,7 @@ def decide_book(
     equity: float,
     now: datetime,
     context: ToolContext,
+    messages: list[Any] | None = None,
 ) -> tuple[str | None, Targets, list[Submission]]:
     """The whole book: the LLM decides the symbols shown, the code sets the rest flat.
 
@@ -433,14 +450,15 @@ def decide_book(
             market_open=context.market_open,
             p_up={str(s): float(p) for s, p in signals["p_up"].items()},
             expired=context.expired,
-            entries={str(s): float(p) for s, p in signals["last_close"].items()},
+            # The live price: the stop is placed from where the trade can be made (D-033).
+            entries={str(s): float(p) for s, p in signals["price"].items()},
             forecasts=context.forecasts,
             fixed=fixed,
         )
 
     theses = latest_theses(context.engine)
     prompt = build_prompt(signals.loc[shown], positions, theses, equity, now)
-    submissions = decide(client, prompt, context, shown, review)
+    submissions = decide(client, prompt, context, shown, review, messages)
     # Validated against the whole universe: one target per symbol, none missing. In the
     # universe's order, so the journal reads the same way every cycle.
     last = submissions[-1].targets

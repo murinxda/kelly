@@ -1,0 +1,123 @@
+"""The worker: runs Kelly's cycles on schedule, one after the other (D-040).
+
+A plain loop in its own process, next to the API: it loads Timestral once, sleeps until the
+next cycle, runs it, and starts again. The cycles run in its main thread, where the time
+limit's alarm works (D-038).
+
+    uv run python -m kelly.worker [--dry-run] [--once]
+"""
+
+import argparse
+import logging
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
+from zoneinfo import ZoneInfo
+
+from alpaca.trading.client import TradingClient
+from alpaca.trading.models import Calendar
+from alpaca.trading.requests import GetCalendarRequest
+
+NEW_YORK = ZoneInfo("America/New_York")
+# New York times. 10:20 is the first moment the 9:00 bar is complete in the SIP feed, 15
+# minutes delayed (D-015); 15:20 leaves 40 minutes for the orders before the close.
+CYCLE_TIMES = (clock_time(10, 20), clock_time(12, 20), clock_time(15, 20))
+RETRY_SECONDS = 5 * 60  # after the schedule could not be read
+
+log = logging.getLogger(__name__)
+
+
+def cycle_times(days: list[Calendar]) -> list[datetime]:
+    """Every cycle on these session days, in UTC. A time at or past the day's close is
+    skipped (13:00 on an early close): the cycle could send no order and would still cost
+    a call to the LLM."""
+    times = []
+    for day in days:
+        close = day.close.replace(tzinfo=NEW_YORK)  # Alpaca gives New York times
+        for at in CYCLE_TIMES:
+            start = datetime.combine(day.date, at, tzinfo=NEW_YORK)
+            if start < close:
+                times.append(start.astimezone(UTC))
+    return times
+
+
+def next_cycle(trading: TradingClient, now: datetime) -> datetime:
+    """The next cycle at or after `now`, from Alpaca's calendar (holidays and early closes
+    included). A worker started late waits for the next one: it does not catch up."""
+    today = now.astimezone(NEW_YORK).date()
+    days = trading.get_calendar(
+        GetCalendarRequest(start=today, end=today + timedelta(days=10))
+    )
+    later = [
+        at
+        for at in cycle_times([d for d in days if isinstance(d, Calendar)])
+        if at >= now
+    ]
+    # Ten days without a session would be a calendar error, not a long holiday (D-014).
+    assert later, f"no cycle in Alpaca's calendar in the 10 days from {today}"
+    return later[0]
+
+
+def wait_and_run(
+    trading: TradingClient,
+    run: Callable[[datetime], int],
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Sleep until the next cycle, then run it."""
+    at = next_cycle(trading, clock())
+    log.info("next cycle at %s", at.astimezone(NEW_YORK))
+    sleep(max(0.0, (at - clock()).total_seconds()))
+    cycle_id = run(clock())
+    log.info("cycle %s ended", cycle_id)
+
+
+def main() -> None:
+    # Imported here: they load Timestral and the API clients, which the tests do not need.
+    from mistralai.client import Mistral
+
+    from kelly.broker import make_client
+    from kelly.cycle import run_cycle
+    from kelly.forecast import load_forecaster
+    from kelly.journal import make_engine
+    from kelly.market_data import make_data_client
+    from kelly.settings import Settings
+
+    parser = argparse.ArgumentParser(description="Run Kelly's cycles on schedule.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="everything but sending orders (D-039)"
+    )
+    parser.add_argument(
+        "--once", action="store_true", help="run one cycle now, then stop (for testing)"
+    )
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+
+    settings = Settings()
+    trading = make_client(settings)
+    data = make_data_client(settings)
+    forecaster = load_forecaster()  # once: about 1.4 GB, ten seconds to load
+    mistral = Mistral(api_key=settings.mistral_api_key.get_secret_value())
+    engine = make_engine(settings.database_url)
+
+    def run(now: datetime) -> int:
+        return run_cycle(
+            trading, data, forecaster, mistral, engine, now, dry_run=args.dry_run
+        )
+
+    if args.once:
+        run(datetime.now(UTC))
+        return
+    log.info("worker started%s", " (dry run)" if args.dry_run else "")
+    while True:
+        try:
+            wait_and_run(trading, run)
+        except Exception:
+            # A cycle journals its own errors: this is the schedule failing to be read.
+            log.exception("could not schedule the next cycle; retrying")
+            time.sleep(RETRY_SECONDS)
+
+
+if __name__ == "__main__":
+    main()

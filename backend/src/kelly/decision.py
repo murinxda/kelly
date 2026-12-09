@@ -15,6 +15,9 @@ from sqlmodel import Field, SQLModel
 
 from kelly.market_data import UNIVERSE
 
+# What Mistral writes for "nothing" in an optional field (D-048).
+EMPTY = ("", "null", "none")
+
 
 class TargetPosition(SQLModel):
     """The position Kelly wants on one symbol. Closing a position is a flat target.
@@ -29,7 +32,7 @@ class TargetPosition(SQLModel):
     size: float = Field(ge=0, le=1, description="Fraction of equity: 0.08 = 8%.")
     confidence: float = Field(ge=0, le=1)
     rationale: str = Field(min_length=1, description="Cites the input numbers used.")
-    thesis: str | None = Field(default=None, description="Why hold it; none if flat.")
+    thesis: str | None = Field(default=None, description="Why hold it; null if flat.")
     # Exact decimals like every price in the journal (D-020). The LLM may write a number or
     # a string: both give the same Decimal.
     invalidation: Decimal | None = Field(
@@ -51,6 +54,27 @@ class TargetPosition(SQLModel):
         ge=1,
         description="Session hours the thesis should take to play out.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_empty(cls, data: Any) -> Any:
+        """Read what Mistral writes for "nothing" as nothing (D-048).
+
+        In strict mode it fills every key, and often writes "null" as a string: on a flat
+        target, which needs no thesis, levels or horizon, refusing that cost a resubmission
+        most cycles. So a flat target's thesis, levels and horizon are dropped, whatever
+        they say, and "null", "none" or "" in them means none on a long or short too.
+        """
+        if not isinstance(data, dict):
+            return data
+        flat = data.get("direction") == "flat"
+        data = dict(data)
+        for key in ("thesis", "invalidation", "target", "horizon_hours"):
+            value = data.get(key)
+            empty = isinstance(value, str) and value.strip().lower() in EMPTY
+            if key in data and (flat or empty):
+                data[key] = None
+        return data
 
     @field_validator("invalidation", "target", mode="before")
     @classmethod

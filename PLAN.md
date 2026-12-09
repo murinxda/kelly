@@ -211,6 +211,9 @@ trading.
       on the thesis) and "new opportunities" (symbols with an edge not held: open only
       outside the band). One call and one book; the `get_positions` tool is removed: the prompt
       has it all
+- [x] Fix seen in the journal's conversations: the first submission was refused in most
+      cycles, flat targets carrying "null" as text or a thesis; a flat's thesis, levels and
+      horizon are now dropped, not refused (D-048)
 
 ### 6. `risk-engine` — the code decides
 - [x] Limits per position, gross exposure and net exposure
@@ -242,38 +245,123 @@ trading.
       executed; every proposal and verdict returned for the journal (D-022)
 
 ### 7. `execution` — orders out
-- [ ] From target positions to orders: whole shares (shorts and stop orders need them),
-      easy-to-borrow check; cancel or resize a position's stop before changing it (Alpaca
-      holds back the shares an open order covers, D-021)
-- [ ] Live price check: skip a symbol whose price moved too far since the decision
-- [ ] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer)
-- [ ] Submit orders with an idempotent `client_order_id`, record fills in the journal
+- [x] Checks on paper first, since their answers change how orders are built: a GTC
+      trailing stop on a short; a buy that adds to a long while its sell stop rests ("wash
+      trade"?); a flip in one order or a close then an open (D-021, D-025). Answers recorded
+      in the decisions
+- [x] From the verdict to orders: approved weight × equity ÷ price in whole shares (shorts
+      and stop orders need them), the gap with the current position, a flip split if Alpaca
+      needs it, easy-to-borrow check for shorts (`execution.py`, pure; the easy-to-borrow
+      list is read from Alpaca when orders are sent)
+- [x] Live price check: skip a symbol whose price moved too far since the decision
+      (an opening only, beyond a quarter of its forecast range; closes always go, D-032)
+- [x] Decide on the live price, in the pipeline: signals measured from the live IEX mid
+      instead of the last close (about 20 minutes old at :20), D-033
+- [x] Decide on the live price, in the decision: the prompt's wording and the initial stop
+      use it; the sizes and the price check read the same `price` column when orders are
+      sent
+- [x] IOC limit orders capped by the live quote (buy at ask + buffer, sell at bid − buffer;
+      buffer half the spread, at least 0.05% of the price, D-034)
+- [x] Stop orders at Alpaca (`orders.py`): read the resting trailing stops, then place,
+      resize or cancel one as `stops.py` says and wait until Alpaca confirms (D-035)
+- [x] Send one order and record it: IOC limit (market for a close with no usable quote),
+      an idempotent `client_order_id`, wait until it ends, a `TradeOrder` with its fill
+      for the journal (D-036)
+- [x] Stops around each symbol's trades: `before_trade`, its orders (a flip's close, then
+      its opening), the position read back from Alpaca, `after_trade` (cancel or shrink
+      before, D-021; a stop put back at once after a failed close)
+- [x] The easy-to-borrow list read from Alpaca (`borrow_status`), for `plan_orders`
 
 ### 8. `autonomous-loop` — running on its own
-- [ ] Cycle orchestrator: data → forecast → decision → risk → execution → journal
-- [ ] Failure handling: a failed or hung external call ends the cycle without orders and is
+- [x] Execution of the last verdict (`cycle.py`, `execute`): easy-to-borrow list,
+      `plan_orders` on the decision's price, fresh quotes and `check_prices`, then
+      `trade_symbol` per symbol, symbols with a reduction first; trades and notes returned
+- [x] Cycle orchestrator (`run_cycle`): the cycle saved as running first (its id goes in
+      the order ids), data → forecast → decision → risk → execution, the inputs, prompt,
+      submissions and one `Decision` per symbol (approved size, notes, deadline) in the
+      journal; orders only when the market is open
+- [x] Failure handling: a failed or hung external call ends the cycle without orders and is
       journaled; time limit on the whole cycle
-- [ ] Dry-run mode (everything except sending orders)
-- [ ] End-of-day reflection: after the close, Kelly reviews its day; saved in the journal and
-      shown to the next cycles (D-022)
-- [ ] Scheduler worker: about 3 cycles per trading day, at about :20 past the hour (SIP bars
-      are 15 minutes delayed)
+- [x] Dry-run mode (everything except sending orders, D-039)
+- [x] Logs: each step of a cycle, and a summary at its end (each decision with its approved
+      size and notes, each order sent), so a run in the terminal shows what Kelly did
+- [x] Scheduler worker: cycles at 10:20, 12:20 and 15:20 New York time on trading days
+      (SIP bars are 15 minutes delayed); a plain loop in its own process, next to the API,
+      running the cycles in its main thread (the time limit's alarm needs it, D-038),
+      `--dry-run` option (D-040)
 
 ### 9. `deploy` — go live
-- [ ] Dockerfile for the backend and Docker Compose (API, worker, Postgres)
-- [ ] Deploy to the VM, document it in the README. **Kelly starts trading live.**
+- [x] Dockerfile for the backend: API and forecast/decision modules, Timestral weights in a
+      volume (D-029)
+- [x] Journal inspection: `python -m kelly.journal <id>` prints one cycle (inputs, prompt,
+      submissions with their verdicts, decisions, orders and fills), to debug without SQL
+- [x] First orders on the test account: one cycle without `--dry-run` during a session
+      (`worker --once`); check the fills, the stops resting at Alpaca, partial fills, and
+      that the position read right after a fill is up to date (cycle 2, D-036)
+- [x] The side the risk engine kept saved with each decision (`approved_direction`), before
+      the production journal fills up: a position kept while the market is closed read as
+      the LLM's proposal (flat)
+- [x] The journal on a managed Postgres in production (Neon): a Postgres driver, stale
+      connections checked before use; SQLite stays the local default (D-041)
+- [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
+      the database is the remote URL, not a container
+- [x] Deploy on merge: when CI passes on `main`, GitHub Actions runs `deploy.sh` on the VM
+      over SSH, with a key that can run nothing else; the worker is never restarted during
+      a cycle (D-043)
+- [x] Deploy to the VM with the production Alpaca account (D-030), document it in the
+      README. **Kelly starts trading live.**
 
 ### 10. `read-api` — data for the dashboard
-- [ ] Endpoints: equity, exposure, open positions
-- [ ] Endpoints: list of cycles, one cycle in detail
+- [x] Unrealized P&L read with each position (for the dashboard; the cycle does not use it)
+- [x] Endpoint `/portfolio`: the book now from Alpaca (equity, gross and net exposure
+      against the risk engine's limits, positions with their stop), each position with the
+      thesis Kelly holds it for, from the journal (D-044)
+- [x] Endpoints `/cycles` (newest first: status, the equity each cycle saw, its decisions;
+      Kelly's curve and timeline) and `/cycles/{id}` (inputs, prompt, the LLM's
+      submissions, decisions, orders and fills) (D-044)
 
 ### 11. `dashboard` — the read-only view
-- [ ] API client and page layout
-- [ ] Equity against SPY, gross and net exposure chart
-- [ ] Open positions table
-- [ ] Decision timeline
-- [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
-- [ ] Deploy on Vercel
+- [x] API client and page layout: the API is called on the server only, its answers cached
+      a minute (Cache Components); a failed call is shown, not thrown (CI builds with no API)
+- [x] API types generated from the backend's OpenAPI schema (`openapi-typescript`), checked
+      in CI: the pydantic models are the one definition
+- [x] The cycles list carries SPY's price and the gross and net exposure each cycle found,
+      from the journal's inputs: what the charts need, nothing new recorded
+- [x] Equity with SPY as the market's reference (both indexed to 100 at the first cycle: one
+      axis; not a benchmark, SPY is always 100% long), gross and net exposure against the
+      risk engine's limits; each ends at the book now
+- [x] Dates in the visitor's own time zone and language (formatted in the browser: the
+      cached server pages show UTC until then), New York's market time on hover
+- [x] Fix seen in the first production cycle: an invalidation within half a cent of the
+      noise or max-loss bound is the agent's own level, not "moved from 717.45 to 717.45"
+- [x] Open positions table: side, weight, unrealized P&L and the stop resting at Alpaca;
+      each row opens to the thesis Kelly holds it for (reasoning, target, invalidation,
+      horizon, the risk engine's note)
+- [x] Decision timeline: the last ten cycles, newest first, each with its status and
+      equity, what the LLM proposed and what the risk engine kept, with its note; flat
+      symbols folded into one line; failures dimmed, dry runs one dimmed line
+- [x] The journal keeps each cycle's forecasts: 7 quantiles per hour ahead and the last 24
+      closes per symbol (about 20 KB a cycle), for the fan charts and live calibration
+      (D-046)
+- [x] Cycle page: signals, the LLM's reasoning and submissions with the risk engine's
+      verdicts, orders and fills; the timeline links to it
+- [x] Forecast fan charts on the cycle page, for the cycles that kept their forecasts:
+      per symbol, the last 24 closes, the median and the 50/80/90% ranges for the 7 hours
+      ahead, and the agent's target and invalidation where it took a position
+- [x] Positions and cycles on their own pages; the overview keeps the charts
+- [x] Sidebar with icons, contrasted titles and cards
+- [x] Key figures on the overview: P&L since the start against SPY, unrealized P&L,
+      exposure, last cycle
+- [x] Decision timeline as a chat with the agent: one message from Kelly per cycle, the
+      risk engine's reply when it bounded or changed something, a heading per day
+- [x] The journal keeps each cycle's LLM conversation: the agent's messages, its tool
+      calls and their answers, the risk engine's verdicts (D-047)
+- [x] The cycle page shows the whole loop as a chat: reasoning, tool calls, verdicts
+- [x] Deploy, 1/3: the API asks for a token, which the dashboard sends from its server
+      (D-049)
+- [x] Deploy, 2/3: HTTPS in front of the API on the VM (Caddy), port 8000 no longer
+      published
+- [x] Deploy, 3/3: the dashboard on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
@@ -283,13 +371,17 @@ trading.
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
+- [ ] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
+      cycles; the gap is what its picks and sides added (noise over a few days: say so)
 - [ ] Evaluation page in the dashboard
 
-### 13. `news-covariates` — bonus
+### 13. `news-and-reflection` — bonus, optional
 - [ ] Fetch news (Alpaca news API, GDELT)
 - [ ] Mistral Small 4 extracts sentiment and events per symbol (structured output)
 - [ ] Sentiment as a past covariate, scheduled events as known-future covariates
 - [ ] News shown in the cycle detail
+- [ ] End-of-day reflection: after the close, Kelly reviews its day (and the day's news);
+      saved in the journal and shown to the next cycles (D-022)
 
 ### 14. `hardening` — ready to hand over
 - [ ] Retries and error alerts for the worker
@@ -302,6 +394,10 @@ Presentation prep happens outside the repository.
 
 - [ ] Create the Mistral AI Studio account and send the organisation ID to Mistral (for the $20
       credits).
-- [ ] Open an Alpaca paper account and create API keys.
+- [x] Open an Alpaca paper account and create API keys (the test account, D-030).
+- [ ] Open the production Alpaca paper account and create its API keys (D-030).
+- [ ] Choose and create the VM that runs Docker Compose (API and worker, about 4 GB of RAM
+      for Timestral).
+- [ ] Create the production database on Neon (free plan) and keep its URL for the VM.
 - [ ] Hugging Face account and token, if the Timestral weights are gated.
 - [x] Pick the project name: **Kelly**.
