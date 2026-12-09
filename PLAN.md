@@ -371,10 +371,10 @@ trading.
 - [x] The risk engine's notes in plain words ("kept at +0.0546: change below 0.02" →
       "Kept at long 5.5%: the change was under 2 points, too small to trade"), tested
       with Node's own test runner, run in CI (D-050)
-- [ ] In each card, the weight before → after with those reasons; a panel opens to the
-      thesis, reasoning, levels, raw notes and the orders
-- [ ] The book at a glance above the cards (one line per symbol); symbols left flat with
-      no position folded into one block
+- [x] In each card, the position before → after in its header, with those reasons; a
+      panel opens to the reasoning, levels, raw notes and the orders; a symbol flat before
+      and after starts closed
+- [ ] The book at a glance above the cards (one line per symbol)
 
 ### 12. `evaluation` — are the decisions sound?
 - [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage

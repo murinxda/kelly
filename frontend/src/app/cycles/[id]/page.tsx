@@ -4,12 +4,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import Conversation from "@/components/Conversation";
-import { Change, STATUS } from "@/components/DecisionTimeline";
+import { STATUS } from "@/components/DecisionTimeline";
 import FanChart, { FanLegend, type ForecastRecord } from "@/components/FanChart";
 import { Figure } from "@/components/KeyFigures";
 import { LocalDateTime } from "@/components/LocalTime";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycle, type CycleDetail } from "@/lib/api";
+import { explainNotes } from "@/lib/riskNotes";
 
 // The journal keeps these as JSON (backend/src/kelly/cycle.py): their shape is not in the
 // OpenAPI schema, so it is written here.
@@ -52,6 +53,7 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
     forecasts?: Record<string, ForecastRecord>; // kept since D-046
     equity?: number;
     market_open?: boolean;
+    positions?: { symbol: string; market_value: number }[];
   };
   const output = cycle.llm_output as {
     submissions?: Submission[];
@@ -78,13 +80,17 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
 
       <Figures inputs={inputs} decisions={decisions} orders={orders} />
 
-      <Section title="Symbol by symbol">
-        {inputs.signals ? (
-          <Cards signals={inputs.signals} forecasts={inputs.forecasts} decisions={decisions} />
+      {inputs.signals ? (
+          <Cards
+            signals={inputs.signals}
+            forecasts={inputs.forecasts}
+            decisions={decisions}
+            orders={orders}
+            before={weights(inputs.positions, inputs.equity)}
+          />
         ) : (
           <Empty>No forecast.</Empty>
         )}
-      </Section>
 
       {/* The whole loop, for the cycles that kept it; it holds the prompt and the
           submissions, shown apart below for the older cycles. */}
@@ -94,20 +100,12 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
         </Section>
       )}
 
-      <Section title="What Kelly decided">
-        <Decisions decisions={decisions} />
-      </Section>
-
       {/* One submission is the book above; more show how the LLM answered the verdicts. */}
       {!transcript && submissions.length > 1 && (
         <Section title="Submissions to the risk engine">
           <Submissions submissions={submissions} />
         </Section>
       )}
-
-      <Section title="Orders">
-        <Orders orders={orders} />
-      </Section>
 
       {!transcript && cycle.prompt && (
         <details className="rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900/60">
@@ -191,17 +189,23 @@ function Cards({
   signals,
   forecasts,
   decisions,
+  orders,
+  before,
 }: {
   signals: Record<string, Signal>;
   forecasts?: Record<string, ForecastRecord>; // kept since D-046
   decisions: CycleDetail["decisions"];
+  orders: CycleDetail["orders"];
+  before: Map<string, number> | null; // each position's signed weight as the cycle found it
 }) {
   const bySymbol = new Map(decisions.map((d) => [d.symbol, d]));
   const held = (symbol: string) => {
     const d = bySymbol.get(symbol);
     return d !== undefined && (d.approved_direction ?? d.direction) !== "flat";
   };
-  const symbols = Object.keys(signals).sort((a, b) => Number(held(b)) - Number(held(a)));
+  // The symbols held before or after first; those flat throughout, closed, last.
+  const moved = (symbol: string) => held(symbol) || (before?.get(symbol) ?? 0) !== 0;
+  const symbols = Object.keys(signals).sort((a, b) => Number(moved(b)) - Number(moved(a)));
   return (
     <div className="grid gap-4">
       {forecasts ? (
@@ -213,83 +217,162 @@ function Cards({
         const s = signals[symbol];
         const d = bySymbol.get(symbol);
         const positioned = held(symbol);
+        const fan = forecasts?.[symbol];
+        const mine = orders.filter(({ order }) => order.symbol === symbol);
+        // The position as the cycle found it, what Kelly asked, and what the risk engine
+        // kept, in the same words ("long 5%") so they can be compared.
+        const was = before ? weight(before.get(symbol) ?? 0) : null;
+        const asked = d ? side(d.direction, d.size) : null;
+        const now = d ? side(d.approved_direction ?? d.direction, d.approved_size ?? 0) : "flat";
+        // Flat before and after: nothing happened, the card starts closed.
+        const still = now === "flat" && (was ?? "flat") === "flat";
         return (
-          <article
+          <details
             key={symbol}
-            className="grid gap-4 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
+            open={!still}
+            className="group rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900/60"
           >
-            <header className="flex items-baseline gap-3">
+            <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-3">
+              <span className="text-zinc-400 transition-transform group-open:rotate-90">▸</span>
               <h3 className="text-lg font-semibold">{symbol}</h3>
-              <span className={`text-sm tabular-nums ${positioned ? "font-medium" : "text-zinc-500"}`}>
-                {d ? side(d.approved_direction ?? d.direction, d.approved_size ?? 0) : "flat"}
-              </span>
-            </header>
-            {/* With no fan, the numbers take one row instead of a column beside it. */}
-            <div className={forecasts?.[symbol] ? "grid gap-6 md:grid-cols-[minmax(0,26rem)_1fr]" : ""}>
-              {forecasts?.[symbol] && (
-                <FanChart
-                  symbol={symbol}
-                  caption={false}
-                  record={forecasts[symbol]}
-                  target={positioned && d?.target ? Number(d.target) : null}
-                  invalidation={positioned && d?.invalidation ? Number(d.invalidation) : null}
-                />
+              <Pill direction={d ? (d.approved_direction ?? d.direction) : "flat"}>
+                {was && was !== now ? `${was} → ${now}` : now}
+              </Pill>
+              {/* Said only where the risk engine did not give Kelly what it asked. */}
+              {asked && asked !== now && (
+                <span className="text-sm tabular-nums text-zinc-500">Kelly asked {asked}</span>
               )}
-              {/* At the horizon, 7 session hours ahead (D-033). */}
-              <dl
-                className={`grid content-start gap-3 text-sm tabular-nums ${forecasts?.[symbol] ? "" : "grid-cols-2 sm:grid-cols-4"}`}
-              >
-                <Stat label="Price" value={s.price.toFixed(2)} />
-                <Stat label="P(up) in 7 h" value={s.p_up.toFixed(2)} hint="chance it ends higher" />
-                <Stat label="Median return in 7 h" value={percent(s.median_return, 2)} />
-                <Stat label="80% range width" value={percent(s.range_width, 1)} hint="how uncertain" />
-              </dl>
+            </summary>
+            <div className="mt-4 grid gap-4">
+              {/* With no fan, the decision and the numbers take the whole width. */}
+              <div className={fan ? "grid gap-6 md:grid-cols-[minmax(0,26rem)_1fr]" : "grid gap-4"}>
+                {fan && (
+                  <FanChart
+                    symbol={symbol}
+                    caption={false}
+                    record={fan}
+                    target={positioned && d?.target ? Number(d.target) : null}
+                    invalidation={positioned && d?.invalidation ? Number(d.invalidation) : null}
+                  />
+                )}
+                <div className="grid content-start gap-4 text-sm">
+                  {d?.thesis && (
+                    <div>
+                      <p className="text-xs text-zinc-500">Kelly&apos;s thesis</p>
+                      <p>{d.thesis}</p>
+                    </div>
+                  )}
+                  {d?.risk_note && (
+                    <div>
+                      <p className="text-xs text-zinc-500">Risk engine</p>
+                      <ul className="grid gap-1 tabular-nums">
+                        {explainNotes(d.risk_note).map((sentence, i) => (
+                          <li key={i}>{sentence}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {/* At the horizon, 7 session hours ahead (D-033). */}
+                  <dl className={`grid gap-3 tabular-nums ${fan ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`}>
+                    <Stat label="Price" value={s.price.toFixed(2)} />
+                    <Stat
+                      label="P(up) in 7 h"
+                      value={percent(s.p_up, 0)}
+                      hint="chance it ends higher"
+                      tone={s.p_up - 0.5}
+                    />
+                    <Stat
+                      label="Median return in 7 h"
+                      value={`${s.median_return > 0 ? "+" : ""}${percent(s.median_return, 2)}`}
+                      tone={s.median_return}
+                    />
+                    <Stat label="80% range width" value={percent(s.range_width, 1)} hint="how uncertain" />
+                  </dl>
+                </div>
+              </div>
+              {d && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-zinc-500">Details</summary>
+                  <div className="mt-3 grid gap-3 text-zinc-600 dark:text-zinc-400">
+                    {d.rationale && <p>{d.rationale}</p>}
+                    <p className="tabular-nums">
+                      Confidence {d.confidence.toFixed(2)} · target {price(d.target)} · invalidation{" "}
+                      {price(d.invalidation)} · horizon {d.horizon_hours ?? "–"} h
+                    </p>
+                    {d.risk_note && (
+                      <p className="font-mono text-xs">Risk engine, as written: {d.risk_note}</p>
+                    )}
+                    {mine.length > 0 && <Orders orders={mine} />}
+                  </div>
+                </details>
+              )}
             </div>
-          </article>
+          </details>
         );
       })}
     </div>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+// tone: its sign colors the value, green up, red down (the value says it too: not by color
+// alone).
+function Stat({
+  label,
+  value,
+  hint,
+  tone = 0,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: number;
+}) {
   return (
     <div>
       <dt className="text-xs text-zinc-500">
         {label}
         {hint && <span className="text-zinc-400 dark:text-zinc-600"> · {hint}</span>}
       </dt>
-      <dd className="text-base font-medium">{value}</dd>
+      <dd className={`text-base font-medium ${toneColor(tone)}`}>{value}</dd>
     </div>
   );
 }
 
-function Decisions({ decisions }: { decisions: CycleDetail["decisions"] }) {
-  const active = decisions.filter(
-    (d) => d.direction !== "flat" || (d.approved_direction ?? "flat") !== "flat",
-  );
-  const flat = decisions.filter((d) => !active.includes(d)).map((d) => d.symbol);
-  if (decisions.length === 0) return <Empty>No decision.</Empty>;
+function toneColor(tone: number): string {
+  return tone > 0
+    ? "text-emerald-600 dark:text-emerald-400"
+    : tone < 0
+      ? "text-red-600 dark:text-red-400"
+      : "";
+}
+
+// A position's side: green for a long, red for a short, grey when flat.
+function Pill({ direction, children }: { direction: string; children: React.ReactNode }) {
+  const colors =
+    direction === "long"
+      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+      : direction === "short"
+        ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+        : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400";
   return (
-    <div className="grid gap-4 text-sm">
-      {active.map((d) => (
-        <div key={d.symbol} className="grid gap-1">
-          <ul>
-            <Change d={d} />
-          </ul>
-          <div className="ml-[4.25rem] grid gap-1 text-zinc-600 dark:text-zinc-400">
-            {d.thesis && <p className="text-zinc-900 dark:text-zinc-100">{d.thesis}</p>}
-            <p>{d.rationale}</p>
-            <p className="text-xs tabular-nums">
-              Confidence {d.confidence.toFixed(2)} · target {price(d.target)} · invalidation{" "}
-              {price(d.invalidation)} · horizon {d.horizon_hours ?? "–"} h
-            </p>
-          </div>
-        </div>
-      ))}
-      {flat.length > 0 && <p className="text-zinc-500">flat: {flat.join(", ")}</p>}
-    </div>
+    <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium tabular-nums ${colors}`}>
+      {children}
+    </span>
   );
+}
+
+// Each position's signed weight (market value / equity: negative for a short), as the
+// cycle found the book; null for a cycle that did not record it.
+function weights(
+  positions: { symbol: string; market_value: number }[] | undefined,
+  equity: number | undefined,
+): Map<string, number> | null {
+  if (!positions || !equity) return null;
+  return new Map(positions.map((p) => [p.symbol, p.market_value / equity]));
+}
+
+function weight(signedWeight: number): string {
+  return side(signedWeight > 0 ? "long" : signedWeight < 0 ? "short" : "flat", Math.abs(signedWeight));
 }
 
 // Each time the LLM called submit_targets: the risk engine's verdict on each target. The
@@ -339,7 +422,7 @@ function Orders({ orders }: { orders: CycleDetail["orders"] }) {
           <Th>Limit</Th>
           <Th>Filled</Th>
           <Th>Average price</Th>
-          <Th left>Status</Th>
+          <th className="pb-2 pl-4 text-left font-normal">Status</th>
         </tr>
       </thead>
       <tbody>
@@ -356,8 +439,13 @@ function Orders({ orders }: { orders: CycleDetail["orders"] }) {
                 {filled} / {order.qty}
               </td>
               <td className="text-right">{average === null ? "–" : average.toFixed(2)}</td>
-              {/* IOC orders: the part not filled at once is canceled, as Alpaca reports. */}
-              <td className="pl-4 text-zinc-500">{order.status}</td>
+              {/* IOC orders: the part not filled at once is canceled, and Alpaca reports the
+                  order "canceled" even when some of it filled. */}
+              <td className="pl-4 text-zinc-500">
+                {order.status === "canceled" && filled > 0 && filled < order.qty
+                  ? "partial fill"
+                  : order.status}
+              </td>
             </tr>
           );
         })}
@@ -375,7 +463,8 @@ function Empty({ children }: { children: React.ReactNode }) {
 }
 
 function side(direction: string, size: number): string {
-  return direction === "flat" ? "flat" : `${direction} ${(size * 100).toFixed(1)}%`;
+  // 0.05 → "5%", 0.0546 → "5.5%"
+  return direction === "flat" ? "flat" : `${direction} ${Number((size * 100).toFixed(1))}%`;
 }
 
 function percent(value: number, digits: number): string {
