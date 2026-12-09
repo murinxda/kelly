@@ -988,3 +988,56 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a Postgres container next to the worker (a volume and backups to look
   after); SQLite on a VM volume (works, a single writer, but the journal goes with the VM and
   cannot be read from a laptop).
+
+## D-042 — The VM: Lightsail in Frankfurt, 4 GB, locked down to SSH
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - An **AWS Lightsail** instance in **Frankfurt**: Ubuntu 24.04 LTS, **4 GB of RAM**, a
+    static IPv4. It runs the Compose stack (D-041) with the production Alpaca account (D-030).
+  - **4 GB, not 2:** a full dry-run cycle in the production image peaks at **2.0 GB** (Linux
+    `VmHWM`, measured 2026-12-09), then holds 1.1 GB. 2 GB of swap covers the image build.
+  - **IPv4:** the image build clones Timestral from GitHub, which has no IPv6; an IPv6-only VM
+    would also depend on every API having IPv6.
+  - **Locked down:** security updates applied and then daily (`unattended-upgrades`), SSH by
+    key only and no root login, `ufw` denying all incoming traffic but SSH, and the Lightsail
+    firewall open on port 22 only. Docker bypasses `ufw` for published ports, so the API's
+    port 8000 is closed by the Lightsail firewall alone until the dashboard needs it.
+  - The repository is cloned with a **read-only deploy key** that lives only on the VM.
+- **Why:** Timestral needs an always-on machine with RAM that free container plans do not
+  give; Mistral serves no Timestral API (checked 2026-12-09), and a third-party host would
+  move the project's core and its covariates out of our hands. Lightsail is a fixed monthly
+  price with the firewall and static IP built in. Frankfurt is the region of the Neon database
+  (D-041): the worker talks to the journal many times a cycle, so they sit side by side; the
+  latency to Alpaca in the US does not matter at three cycles a day.
+- **Costs:** a few dollars a month; the VM's packages are ours to keep updated (automated).
+- **Alternatives:** a 2 GB VM with swap (cheaper, but the 2.0 GB peak would swap during
+  every forecast); a smaller Timestral checkpoint (would need a new calibration check);
+  RDS or a Lightsail database for the journal (more set-up than Neon, D-041).
+
+## D-043 — Deploy on merge: GitHub Actions runs a script on the VM, never during a cycle
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - When **CI passes on `main`** (a merged pull request), a Deploy workflow connects to the
+    VM over SSH and runs `backend/deploy.sh`: fast-forward to `origin/main`, build the image
+    while the old containers run, **wait for a running cycle to end**, then
+    `docker compose up -d` and remove the previous image.
+  - The script asks the running worker for the last cycle in the journal: one `running` and
+    started less than 25 minutes ago means busy. It waits up to 30 minutes (a cycle stops at
+    20, D-038), checking every minute; an older `running` cycle was cut off and blocks
+    nothing. If the check itself fails, nothing restarts.
+  - GitHub holds a **key that can run `deploy.sh` and nothing else**
+    (`command="...",restrict` in `authorized_keys`: no shell, no forwarding), the VM's IP
+    and its host key, so the runner never connects to an unknown server.
+  - One deploy at a time; a newer one queues behind the one running.
+- **Why:** restarting the worker in the middle of a cycle would cut it between orders and
+  stops, and leave it `running` in the journal. The `ubuntu` user can run Docker, which is
+  as good as root, so a key stored at GitHub must not open a shell.
+- **Costs:** SSH stays open to the internet (GitHub's runners have no fixed addresses), with
+  keys only (D-042). A deploy can wait up to 30 minutes of Actions time. A cycle starting in
+  the few seconds between the check and the restart would still be cut (three cycles a day:
+  unlikely, and the stops at Alpaca protect the positions in the meantime).
+- **Alternatives:** the VM polling `main` on a timer (no secret at GitHub and no inbound
+  access, but deploys seen only in the VM's logs); deploying by hand after each merge.
+

@@ -302,7 +302,10 @@ trading.
       connections checked before use; SQLite stays the local default (D-041)
 - [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
       the database is the remote URL, not a container
-- [ ] Deploy to the VM with the production Alpaca account (D-030), document it in the
+- [ ] Deploy on merge: when CI passes on `main`, GitHub Actions runs `deploy.sh` on the VM
+      over SSH, with a key that can run nothing else; the worker is never restarted during
+      a cycle (D-043)
+- [x] Deploy to the VM with the production Alpaca account (D-030), document it in the
       README. **Kelly starts trading live.**
 
 ### 10. `read-api` — data for the dashboard

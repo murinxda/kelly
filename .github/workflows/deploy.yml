@@ -1,0 +1,34 @@
+name: Deploy
+
+# After CI passes on main (a merged pull request), update the VM (D-043).
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+# One deploy at a time; a newer one waits instead of cutting the running one short.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    # deploy.sh waits up to 30 minutes for a running cycle, plus the image build.
+    timeout-minutes: 45
+    steps:
+      - name: Run deploy.sh on the VM
+        env:
+          # The key can run deploy.sh and nothing else (`command=` in authorized_keys).
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          # The VM's host key, so the runner never trusts an unknown server.
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=60 "ubuntu@$VM_HOST"
