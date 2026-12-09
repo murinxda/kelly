@@ -1,11 +1,12 @@
 """The read-only API behind the dashboard (D-044): Kelly's book and the reasons for it, not
 a copy of Alpaca's own dashboard."""
 
+import secrets
 from functools import cache
 from typing import Annotated
 
 from alpaca.trading.client import TradingClient
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Engine
 
 from kelly.broker import make_client
@@ -29,12 +30,36 @@ def journal() -> Engine:
     return make_engine(Settings().database_url)
 
 
+@cache
+def api_token() -> str | None:
+    """The token every call but /health must carry, if one is set (D-049); tests replace
+    it."""
+    token = Settings().kelly_api_token
+    return token.get_secret_value() if token else None
+
+
+def require_token(
+    request: Request, token: Annotated[str | None, Depends(api_token)]
+) -> None:
+    """Refuses a call without `Authorization: Bearer <token>`. The header is read from the
+    request, not declared, so the OpenAPI schema and the generated types do not change."""
+    if token is None:
+        return
+    sent = request.headers.get("authorization", "")
+    if not secrets.compare_digest(sent.encode(), f"Bearer {token}".encode()):
+        raise HTTPException(status_code=401, detail="missing or wrong token")
+
+
+# Every route but /health, which the deploy script and a monitor call without a token.
+PROTECTED = [Depends(require_token)]
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/portfolio")
+@app.get("/portfolio", dependencies=PROTECTED)
 def portfolio(
     client: Annotated[TradingClient, Depends(trading_client)],
     engine: Annotated[Engine, Depends(journal)],
@@ -42,7 +67,7 @@ def portfolio(
     return read_portfolio(client, engine)
 
 
-@app.get("/cycles")
+@app.get("/cycles", dependencies=PROTECTED)
 def cycles(
     engine: Annotated[Engine, Depends(journal)],
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
@@ -51,7 +76,7 @@ def cycles(
     return list_cycles(engine, limit)
 
 
-@app.get("/cycles/{cycle_id}")
+@app.get("/cycles/{cycle_id}", dependencies=PROTECTED)
 def cycle(engine: Annotated[Engine, Depends(journal)], cycle_id: int) -> CycleDetail:
     try:
         return read_cycle(engine, cycle_id)

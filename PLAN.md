@@ -357,7 +357,11 @@ trading.
 - [x] The journal keeps each cycle's LLM conversation: the agent's messages, its tool
       calls and their answers, the risk engine's verdicts (D-047)
 - [x] The cycle page shows the whole loop as a chat: reasoning, tool calls, verdicts
-- [ ] Deploy on Vercel
+- [x] Deploy, 1/3: the API asks for a token, which the dashboard sends from its server
+      (D-049)
+- [x] Deploy, 2/3: HTTPS in front of the API on the VM (Caddy), port 8000 no longer
+      published
+- [x] Deploy, 3/3: the dashboard on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
 - [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage

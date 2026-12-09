@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
-from kelly.main import app, journal, trading_client
+from kelly.main import api_token, app, journal, trading_client
 
 EXPIRES = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
 
@@ -110,6 +110,7 @@ def engine(tmp_path: Path) -> Engine:
 def api(alpaca: MagicMock, engine: Engine) -> Iterator[TestClient]:
     app.dependency_overrides[trading_client] = lambda: alpaca
     app.dependency_overrides[journal] = lambda: engine
+    app.dependency_overrides[api_token] = lambda: None  # open, as on a laptop
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -250,3 +251,18 @@ def test_unknown_cycle_is_404(api: TestClient) -> None:
         404,
         {"detail": "no cycle 99 in the journal"},
     )
+
+
+def test_with_a_token_set_a_call_must_carry_it(api: TestClient) -> None:
+    app.dependency_overrides[api_token] = lambda: "s3cret"
+
+    assert api.get("/cycles").status_code == 401
+    assert (
+        api.get("/cycles", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    )
+    assert (
+        api.get("/cycles", headers={"Authorization": "Bearer s3cret"}).status_code
+        == 200
+    )
+    # The health check stays open: the deploy script calls it without a token.
+    assert api.get("/health").status_code == 200
