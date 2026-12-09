@@ -1071,3 +1071,24 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** the account's equity curve and P&L from Alpaca (already in Alpaca's
   dashboard); the book from the journal only (stale between cycles).
 
+## D-045 — The dashboard's API types are generated from the backend's OpenAPI schema
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - The **pydantic models are the one definition** of what the API sends. FastAPI derives
+    an OpenAPI schema from them; `npm run api-types` dumps it (no server needed) and
+    **`openapi-typescript`** (a dev dependency) writes `frontend/src/lib/api-types.ts`,
+    which is committed. `api.ts` imports its types from there.
+  - **CI regenerates the file and fails if it differs** from the committed one: a model
+    changed in the backend without the dashboard is caught before the merge.
+  - Types only, no generated client: the three calls in `api.ts` stay hand-written (cache
+    and error handling are ours).
+- **Why:** hand-written TypeScript types were a copy of the models that would drift at the
+  first new field, silently. Generating them costs one dev dependency and one CI step.
+- **Costs:** fields with a default are optional in the generated types (`target?:`), a bit
+  looser than what the API always sends; the JSON fields (`inputs`, `llm_output`) stay
+  untyped (`dict[str, Any]` in the backend). The CI job needs `uv` to dump the schema.
+- **Alternatives:** hand-written types (drift); a generated typed client (`openapi-fetch`,
+  `orval`: more dependencies for three calls); a schema shared in a common package (zod,
+  JSON Schema: a monorepo setup for no gain here).
+

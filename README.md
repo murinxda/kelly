@@ -166,6 +166,15 @@ The dashboard reads Kelly's API on the server, never from the browser. `KELLY_AP
 where it is (default `http://localhost:8000`: run the backend's `uvicorn` alongside). Pages
 are cached and refreshed every minute; without an API they show it as unavailable.
 
+The API's types are generated from the backend's OpenAPI schema, so the pydantic models
+stay the one definition. After changing a model the API returns, regenerate them (needs
+`uv`, as for the backend); CI fails if the committed types are out of date:
+
+```bash
+cd frontend
+npm run api-types   # writes src/lib/api-types.ts
+```
+
 Checks:
 
 ```bash

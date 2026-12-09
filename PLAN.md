@@ -320,6 +320,8 @@ trading.
 ### 11. `dashboard` — the read-only view
 - [x] API client and page layout: the API is called on the server only, its answers cached
       a minute (Cache Components); a failed call is shown, not thrown (CI builds with no API)
+- [x] API types generated from the backend's OpenAPI schema (`openapi-typescript`), checked
+      in CI: the pydantic models are the one definition
 - [ ] Equity against SPY, gross and net exposure chart
 - [ ] Open positions table
 - [ ] Decision timeline
