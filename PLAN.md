@@ -334,7 +334,9 @@ trading.
 - [x] Open positions table: side, weight, unrealized P&L and the stop resting at Alpaca;
       each row opens to the thesis Kelly holds it for (reasoning, target, invalidation,
       horizon, the risk engine's note)
-- [ ] Decision timeline
+- [x] Decision timeline: the last ten cycles, newest first, each with its status and
+      equity, what the LLM proposed and what the risk engine kept, with its note; flat
+      symbols folded into one line; failures dimmed, dry runs one dimmed line
 - [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
 - [ ] Deploy on Vercel
 

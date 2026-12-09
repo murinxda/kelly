@@ -1,5 +1,5 @@
 import LineChart from "@/components/LineChart";
-import LocalTime from "@/components/LocalTime";
+import DecisionTimeline from "@/components/DecisionTimeline";
 import PositionsTable from "@/components/PositionsTable";
 import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/lib/api";
 
@@ -7,7 +7,6 @@ import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/li
 // next steps of the plan (step 11); for now they show that the API answers.
 export default async function Home() {
   const [portfolio, cycles] = await Promise.all([getPortfolio(), getCycles()]);
-  const latest = cycles.ok ? cycles.data[0] : undefined;
 
   return (
     <div className="grid gap-6 md:grid-cols-2">
@@ -33,18 +32,7 @@ export default async function Home() {
         )}
       </Section>
       <Section title="Decision timeline" wide>
-        {cycles.ok ? (
-          <p>
-            {cycles.data.length} cycles
-            {latest && (
-              <>
-                , the last #{latest.id} ({latest.status}) started <LocalTime iso={latest.started_at} />
-              </>
-            )}
-          </p>
-        ) : (
-          <Unavailable error={cycles.error} />
-        )}
+        {cycles.ok ? <DecisionTimeline cycles={cycles.data} /> : <Unavailable error={cycles.error} />}
       </Section>
     </div>
   );
