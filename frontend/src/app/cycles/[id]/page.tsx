@@ -126,7 +126,11 @@ function Figures({
   decisions,
   orders,
 }: {
-  inputs: { equity?: number; market_open?: boolean; positions?: { market_value: number }[] };
+  inputs: {
+    equity?: number;
+    market_open?: boolean;
+    positions?: { symbol: string; market_value: number }[];
+  };
   decisions: CycleDetail["decisions"];
   orders: CycleDetail["orders"];
 }) {
@@ -135,8 +139,11 @@ function Figures({
   // market_value is signed: negative for a short.
   const before =
     equity && positions ? positions.map((p) => p.market_value / equity) : null;
-  // After: the weights the risk engine approved, the targets the orders aimed at.
+  const book = weights(positions, equity);
+  // After: the weight the risk engine approved where an order of the symbol filled; the
+  // book as it was elsewhere (a dry run, an opening skipped, a cycle that failed first).
   const after = decisions.map((d) => {
+    if (!traded(orders, d.symbol)) return book?.get(d.symbol) ?? 0;
     const direction = d.approved_direction ?? d.direction;
     const size = d.approved_size ?? 0;
     return direction === "short" ? -size : direction === "long" ? size : 0;
@@ -226,6 +233,9 @@ function Cards({
         const now = d ? side(d.approved_direction ?? d.direction, d.approved_size ?? 0) : "flat";
         // Flat before and after: nothing happened, the card starts closed.
         const still = now === "flat" && (was ?? "flat") === "flat";
+        // Approved but no order of it filled (a dry run, an opening skipped, a cycle that
+        // failed first): the book did not change, so the pill is grey and says so.
+        const untraded = was !== null && was !== now && !traded(orders, symbol);
         return (
           <details
             key={symbol}
@@ -235,8 +245,9 @@ function Cards({
             <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-3">
               <span className="text-zinc-400 transition-transform group-open:rotate-90">▸</span>
               <h3 className="text-lg font-semibold">{symbol}</h3>
-              <Pill direction={d ? (d.approved_direction ?? d.direction) : "flat"}>
+              <Pill direction={d && !untraded ? (d.approved_direction ?? d.direction) : "flat"}>
                 {was && was !== now ? `${was} → ${now}` : now}
+                {untraded && " · not traded"}
               </Pill>
               {/* Said only where the risk engine did not give Kelly what it asked. */}
               {asked && asked !== now && (
@@ -369,6 +380,11 @@ function weights(
 ): Map<string, number> | null {
   if (!positions || !equity) return null;
   return new Map(positions.map((p) => [p.symbol, p.market_value / equity]));
+}
+
+// Whether an order of the symbol filled this cycle, in full or in part.
+function traded(orders: CycleDetail["orders"], symbol: string): boolean {
+  return orders.some(({ order, fills }) => order.symbol === symbol && fills.length > 0);
 }
 
 function weight(signedWeight: number): string {
