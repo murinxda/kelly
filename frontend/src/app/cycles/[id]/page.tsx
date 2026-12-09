@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Change, STATUS } from "@/components/DecisionTimeline";
+import FanChart, { FanLegend, type ForecastRecord } from "@/components/FanChart";
 import LocalTime from "@/components/LocalTime";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycle, type CycleDetail } from "@/lib/api";
@@ -46,6 +47,7 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
   const { cycle, decisions, orders } = result.data;
   const inputs = cycle.inputs as {
     signals?: Record<string, Signal>;
+    forecasts?: Record<string, ForecastRecord>; // kept since D-046
     equity?: number;
     market_open?: boolean;
   };
@@ -77,6 +79,14 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
 
       <Section title="What Timestral saw">
         {inputs.signals ? <Signals signals={inputs.signals} /> : <Empty>No forecast.</Empty>}
+      </Section>
+
+      <Section title="Timestral's forecasts">
+        {inputs.forecasts ? (
+          <Fans forecasts={inputs.forecasts} decisions={decisions} />
+        ) : (
+          <Empty>Not kept: this cycle ran before the journal kept the forecasts (D-046).</Empty>
+        )}
       </Section>
 
       <Section title="What Kelly decided">
@@ -131,6 +141,43 @@ function Signals({ signals }: { signals: Record<string, Signal> }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// One fan per symbol, the ones Kelly holds or takes first. Each has its own price scale.
+function Fans({
+  forecasts,
+  decisions,
+}: {
+  forecasts: Record<string, ForecastRecord>;
+  decisions: CycleDetail["decisions"];
+}) {
+  const positioned = new Map(
+    decisions
+      .filter((d) => (d.approved_direction ?? d.direction) !== "flat")
+      .map((d) => [d.symbol, d]),
+  );
+  const symbols = Object.keys(forecasts).sort(
+    (a, b) => Number(positioned.has(b)) - Number(positioned.has(a)),
+  );
+  return (
+    <div className="grid gap-4">
+      <FanLegend />
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {symbols.map((symbol) => {
+          const d = positioned.get(symbol);
+          return (
+            <FanChart
+              key={symbol}
+              symbol={d ? `${symbol} · ${d.approved_direction ?? d.direction}` : symbol}
+              record={forecasts[symbol]}
+              target={d?.target ? Number(d.target) : null}
+              invalidation={d?.invalidation ? Number(d.invalidation) : null}
+            />
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
