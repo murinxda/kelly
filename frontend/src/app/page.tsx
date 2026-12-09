@@ -1,6 +1,7 @@
 import LineChart from "@/components/LineChart";
 import DecisionTimeline from "@/components/DecisionTimeline";
 import PositionsTable from "@/components/PositionsTable";
+import Section, { Unavailable } from "@/components/Section";
 import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/lib/api";
 
 // The overview: Kelly's book now and its last cycles. Each section is filled in by the
@@ -103,29 +104,6 @@ function ExposureChart({ cycles, now }: { cycles: CycleSummary[]; now: Portfolio
       caption="Gross and net exposure at each cycle, in percent of equity, with the risk engine's limits"
     />
   );
-}
-
-function Section({
-  title,
-  wide = false,
-  children,
-}: {
-  title: string;
-  wide?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      className={`rounded-lg border border-zinc-200 p-5 dark:border-zinc-800 ${wide ? "md:col-span-2" : ""}`}
-    >
-      <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-500">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Unavailable({ error }: { error: string }) {
-  return <p className="text-sm text-amber-600">API unavailable ({error})</p>;
 }
 
 function percent(value: number): string {

@@ -1,10 +1,11 @@
 // Kelly's cycles, newest first: for each, what the LLM proposed and what the risk engine
 // kept of it. Flat proposals that stayed flat are folded into one line.
+import Link from "next/link";
 import LocalTime from "@/components/LocalTime";
 import type { CycleSummary, Decision } from "@/lib/api";
 
 // A dry run sends no order and a failed cycle may not finish: both are shown, dimmed.
-const STATUS: Record<string, string> = {
+export const STATUS: Record<string, string> = {
   done: "done",
   dry_run: "dry run",
   running: "running",
@@ -16,7 +17,7 @@ function side(direction: string, size: number): string {
   return direction === "flat" ? "flat" : `${direction} ${(size * 100).toFixed(1)}%`;
 }
 
-function Change({ d }: { d: Decision }) {
+export function Change({ d }: { d: Decision }) {
   const proposed = side(d.direction, d.size);
   // Rows saved before approved_direction existed read the proposed direction.
   const kept = side(d.approved_direction ?? d.direction, d.approved_size ?? 0);
@@ -61,7 +62,12 @@ export default function DecisionTimeline({ cycles }: { cycles: CycleSummary[] })
             className={`border-l-2 border-zinc-200 pl-4 dark:border-zinc-800 ${dimmed ? "opacity-60" : ""}`}
           >
             <div className="flex flex-wrap items-baseline gap-x-3 text-zinc-500">
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">Cycle {cycle.id}</span>
+              <Link
+                href={`/cycles/${cycle.id}`}
+                className="font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-100"
+              >
+                Cycle {cycle.id}
+              </Link>
               <LocalTime iso={cycle.started_at} />
               <span>{STATUS[cycle.status] ?? cycle.status}</span>
               {cycle.equity !== null && (
