@@ -347,7 +347,7 @@ trading.
       ahead, and the agent's target and invalidation where it took a position
 - [x] Positions and cycles on their own pages; the overview keeps the charts
 - [x] Sidebar with icons, contrasted titles and cards
-- [ ] Key figures on the overview: P&L since the start against SPY, unrealized P&L,
+- [x] Key figures on the overview: P&L since the start against SPY, unrealized P&L,
       exposure, last cycle
 - [ ] Deploy on Vercel
 

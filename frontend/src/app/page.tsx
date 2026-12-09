@@ -1,14 +1,22 @@
+import KeyFigures from "@/components/KeyFigures";
 import LineChart from "@/components/LineChart";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/lib/api";
 
-// The overview: how Kelly is doing against the market, and how much it is exposed. The
-// positions and the cycles have their own pages.
+// The overview: the key figures, then how Kelly is doing against the market and how much
+// it is exposed. The positions and the cycles have their own pages.
 export default async function Home() {
   const [portfolio, cycles] = await Promise.all([getPortfolio(), getCycles()]);
 
   return (
     <div className="grid gap-6 md:grid-cols-2">
+      <div className="md:col-span-2">
+        {cycles.ok && portfolio.ok ? (
+          <KeyFigures cycles={cycles.data} now={portfolio.data} />
+        ) : (
+          <Unavailable error={cycles.ok ? (portfolio.ok ? "" : portfolio.error) : cycles.error} />
+        )}
+      </div>
       <Section title="Kelly and the market">
         {cycles.ok && portfolio.ok ? (
           <EquityChart cycles={cycles.data} now={portfolio.data} />
