@@ -57,10 +57,10 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
   return (
     <div className="grid gap-6">
       <header className="grid gap-1">
-        <Link href="/" className="text-sm text-zinc-500 hover:underline">
+        <Link href="/cycles" className="text-sm text-zinc-500 hover:underline">
           ← All cycles
         </Link>
-        <h1 className="text-xl font-semibold">Cycle {cycle.id}</h1>
+        <h2 className="text-xl font-semibold">Cycle {cycle.id}</h2>
         <p className="flex flex-wrap gap-x-3 text-sm text-zinc-500">
           <LocalTime iso={cycle.started_at} />
           <span>{STATUS[cycle.status] ?? cycle.status}</span>
@@ -105,8 +105,8 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
       </Section>
 
       {cycle.prompt && (
-        <details className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
-          <summary className="cursor-pointer text-sm font-medium uppercase tracking-wide text-zinc-500">
+        <details className="rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900/60">
+          <summary className="cursor-pointer text-base font-semibold text-zinc-900 dark:text-zinc-100">
             The prompt the LLM read
           </summary>
           <pre className="mt-3 overflow-x-auto text-xs leading-relaxed">{cycle.prompt}</pre>

@@ -10,9 +10,9 @@ export default function Section({
 }) {
   return (
     <section
-      className={`rounded-lg border border-zinc-200 p-5 dark:border-zinc-800 ${wide ? "md:col-span-2" : ""}`}
+      className={`rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900/60 ${wide ? "md:col-span-2" : ""}`}
     >
-      <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-500">{title}</h2>
+      <h2 className="mb-4 text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
       {children}
     </section>
   );
