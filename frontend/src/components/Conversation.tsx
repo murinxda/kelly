@@ -89,27 +89,37 @@ function Call({ call, answer }: { call: ToolCall; answer?: string }) {
   const name = call.function.name;
   const args = parse(call.function.arguments);
   if (name === "submit_targets") {
-    const targets = (args?.targets ?? []) as {
-      symbol: string;
-      direction: string;
-      size: number;
-    }[];
+    const targets = readTargets(args);
     const rejected = answer?.startsWith("Invalid submission");
     return (
       <div className="grid gap-2">
-        <Fold summary={`⚙ submit_targets · ${targets.length} targets`}>
-          <ul className="grid gap-0.5 text-xs tabular-nums">
-            {targets.map((t) => (
-              <li key={t.symbol}>
-                <span className="inline-block w-12 font-medium">
-                  {t.symbol}
-                </span>
-                {t.direction === "flat"
-                  ? "flat"
-                  : `${t.direction} ${(t.size * 100).toFixed(1)}%`}
-              </li>
-            ))}
-          </ul>
+        <Fold
+          summary={
+            targets
+              ? `⚙ submit_targets · ${targets.length} targets`
+              : "⚙ submit_targets · arguments as sent"
+          }
+        >
+          {targets ? (
+            <ul className="grid gap-0.5 text-xs tabular-nums">
+              {targets.map((t, i) => (
+                <li key={i}>
+                  <span className="inline-block w-12 font-medium">
+                    {t.symbol}
+                  </span>
+                  {t.direction === "flat"
+                    ? "flat"
+                    : typeof t.size === "number"
+                      ? `${t.direction} ${(t.size * 100).toFixed(1)}%`
+                      : `${t.direction} ${String(t.size)}`}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <pre className="overflow-x-auto text-xs leading-relaxed">
+              {call.function.arguments}
+            </pre>
+          )}
         </Fold>
         {answer && (
           <div className="flex gap-3">
@@ -256,6 +266,20 @@ function bold(text: string): React.ReactNode[] {
   return text
     .split(/\*\*(.+?)\*\*/g)
     .map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+}
+
+type Target = { symbol: string; direction: string; size: unknown };
+
+// The targets the agent submitted, or null when its arguments are not a list of them: a
+// model can send a list as a string, a null item, or a map. Those are what the risk engine
+// rejects, so the page shows them as sent rather than fail on them.
+function readTargets(args: Record<string, unknown> | null): Target[] | null {
+  const targets = args?.targets;
+  if (!Array.isArray(targets)) return null;
+  return targets.filter(
+    (t): t is Target =>
+      typeof t === "object" && t !== null && typeof t.symbol === "string",
+  );
 }
 
 function parse(json: string): Record<string, unknown> | null {
