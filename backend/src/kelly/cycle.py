@@ -44,7 +44,7 @@ from kelly.known_future import session_bar_starts
 from kelly.llm import ToolContext, decide_book
 from kelly.market_data import get_latest_quotes
 from kelly.orders import get_resting_stops, trade_symbol
-from kelly.pipeline import forecast_universe
+from kelly.pipeline import forecast_record, forecast_universe
 from kelly.risk import Verdict
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -177,6 +177,7 @@ def steps(
         "equity": equity,
         "market_open": market_open,
         "expired": sorted(expired),
+        "forecasts": forecast_record(forecasts),
     }
     cycle.prompt = prompt
     log.info(

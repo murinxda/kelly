@@ -77,6 +77,46 @@ def test_forecast_universe(monkeypatch: pytest.MonkeyPatch) -> None:
     assert past["VIXCLS"].tolist() == [20.0] * 14
     assert len(known) == 14 + pipeline.HORIZON
     assert known.index[-1] == BAR_STARTS[-1]  # the future is the 9th's session
+    # Each forecast carries the bars it forecasts and the closes before them.
+    assert forecasts["SPY"].attrs["bar_starts"][0] == "2026-12-09T14:00:00+00:00"
+    assert forecasts["SPY"].attrs["closes"][-1] == ["2026-12-08T20:00:00+00:00", 13.0]
+
+
+def test_forecast_record_keeps_a_few_quantiles_with_their_times() -> None:
+    forecast = pd.DataFrame(
+        [[99.0, 99.5, 100.0, 100.5, 101.0], [98.0, 99.0, 100.0, 101.0, 102.0]],
+        index=pd.RangeIndex(1, 3, name="step"),
+        # Timestral's levels are floats: 0.25 may come as 0.25000001.
+        columns=[0.01, 0.1, 0.5, 0.75000001, 0.99],
+    )
+    forecast.attrs["bar_starts"] = [
+        "2026-12-09T14:00:00+00:00",
+        "2026-12-09T15:00:00+00:00",
+    ]
+    forecast.attrs["closes"] = [["2026-12-08T20:00:00+00:00", 100.0]]
+
+    record = pipeline.forecast_record({"SPY": forecast})
+
+    assert record == {
+        "SPY": {
+            "closes": [["2026-12-08T20:00:00+00:00", 100.0]],
+            # 0.01 and 0.99 are not kept.
+            "forecast": [
+                {
+                    "time": "2026-12-09T14:00:00+00:00",
+                    "q10": 99.5,
+                    "q50": 100.0,
+                    "q75": 100.5,
+                },
+                {
+                    "time": "2026-12-09T15:00:00+00:00",
+                    "q10": 99.0,
+                    "q50": 100.0,
+                    "q75": 101.0,
+                },
+            ],
+        }
+    }
 
 
 @pytest.mark.parametrize(("bid", "ask"), [(0.0, 101.0), (99.0, 0.0)])

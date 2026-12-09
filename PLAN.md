@@ -302,7 +302,7 @@ trading.
       connections checked before use; SQLite stays the local default (D-041)
 - [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
       the database is the remote URL, not a container
-- [ ] Deploy on merge: when CI passes on `main`, GitHub Actions runs `deploy.sh` on the VM
+- [x] Deploy on merge: when CI passes on `main`, GitHub Actions runs `deploy.sh` on the VM
       over SSH, with a key that can run nothing else; the worker is never restarted during
       a cycle (D-043)
 - [x] Deploy to the VM with the production Alpaca account (D-030), document it in the
@@ -318,11 +318,31 @@ trading.
       submissions, decisions, orders and fills) (D-044)
 
 ### 11. `dashboard` — the read-only view
-- [ ] API client and page layout
-- [ ] Equity against SPY, gross and net exposure chart
-- [ ] Open positions table
-- [ ] Decision timeline
-- [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
+- [x] API client and page layout: the API is called on the server only, its answers cached
+      a minute (Cache Components); a failed call is shown, not thrown (CI builds with no API)
+- [x] API types generated from the backend's OpenAPI schema (`openapi-typescript`), checked
+      in CI: the pydantic models are the one definition
+- [x] The cycles list carries SPY's price and the gross and net exposure each cycle found,
+      from the journal's inputs: what the charts need, nothing new recorded
+- [x] Equity with SPY as the market's reference (both indexed to 100 at the first cycle: one
+      axis; not a benchmark, SPY is always 100% long), gross and net exposure against the
+      risk engine's limits; each ends at the book now
+- [x] Dates in the visitor's own time zone and language (formatted in the browser: the
+      cached server pages show UTC until then), New York's market time on hover
+- [x] Fix seen in the first production cycle: an invalidation within half a cent of the
+      noise or max-loss bound is the agent's own level, not "moved from 717.45 to 717.45"
+- [x] Open positions table: side, weight, unrealized P&L and the stop resting at Alpaca;
+      each row opens to the thesis Kelly holds it for (reasoning, target, invalidation,
+      horizon, the risk engine's note)
+- [x] Decision timeline: the last ten cycles, newest first, each with its status and
+      equity, what the LLM proposed and what the risk engine kept, with its note; flat
+      symbols folded into one line; failures dimmed, dry runs one dimmed line
+- [x] The journal keeps each cycle's forecasts: 7 quantiles per hour ahead and the last 24
+      closes per symbol (about 20 KB a cycle), for the fan charts and live calibration
+      (D-046)
+- [ ] Cycle page: signals, the LLM's reasoning and submissions with the risk engine's
+      verdicts, orders and fills; the timeline links to it
+- [ ] Forecast fan charts on the cycle page, for the cycles that kept their forecasts
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
@@ -332,6 +352,8 @@ trading.
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
+- [ ] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
+      cycles; the gap is what its picks and sides added (noise over a few days: say so)
 - [ ] Evaluation page in the dashboard
 
 ### 13. `news-and-reflection` — bonus, optional

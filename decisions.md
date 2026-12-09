@@ -1071,3 +1071,46 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** the account's equity curve and P&L from Alpaca (already in Alpaca's
   dashboard); the book from the journal only (stale between cycles).
 
+## D-045 — The dashboard's API types are generated from the backend's OpenAPI schema
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - The **pydantic models are the one definition** of what the API sends. FastAPI derives
+    an OpenAPI schema from them; `npm run api-types` dumps it (no server needed) and
+    **`openapi-typescript`** (a dev dependency) writes `frontend/src/lib/api-types.ts`,
+    which is committed. `api.ts` imports its types from there.
+  - **CI regenerates the file and fails if it differs** from the committed one: a model
+    changed in the backend without the dashboard is caught before the merge.
+  - Types only, no generated client: the three calls in `api.ts` stay hand-written (cache
+    and error handling are ours).
+- **Why:** hand-written TypeScript types were a copy of the models that would drift at the
+  first new field, silently. Generating them costs one dev dependency and one CI step.
+- **Costs:** fields with a default are optional in the generated types (`target?:`), a bit
+  looser than what the API always sends; the JSON fields (`inputs`, `llm_output`) stay
+  untyped (`dict[str, Any]` in the backend). The CI job needs `uv` to dump the schema.
+- **Alternatives:** hand-written types (drift); a generated typed client (`openapi-fetch`,
+  `orval`: more dependencies for three calls); a schema shared in a common package (zod,
+  JSON Schema: a monorepo setup for no gain here).
+
+## D-046 — The journal keeps each cycle's forecasts
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - Each cycle's `inputs` gains `forecasts`: per symbol, the **last 24 hourly closes** and,
+    for each of the 7 bars ahead, its time and **7 quantiles** (0.05, 0.1, 0.25, 0.5,
+    0.75, 0.9, 0.95), rounded to 4 decimals. About 20 KB a cycle, 6 MB a month.
+  - Before, a cycle kept only the signals drawn from the forecast (p_up, median return,
+    range width); the full forecast was computed, shown to the LLM on request, then lost.
+  - `forecast_universe` keeps its return value: each forecast table carries its bar times
+    and recent closes in pandas' `attrs`, and `forecast_record` turns them into the
+    journal's JSON.
+- **Why:** the cycle page draws Timestral's forecast as a fan, which a past cycle cannot
+  recompute (Timestral runs on the VM, not when someone opens a page). And checking the
+  forecasts against what happened (step 12, live calibration) needs them kept.
+- **Costs:** a few MB a month in the journal. Cycles saved before this have no forecast to
+  draw. Seven quantiles, not the 21 Timestral gives: enough for the 50%, 80% and 90%
+  ranges; a finer calibration would need more.
+- **Alternatives:** recompute the forecast when a page is opened (Timestral on the VM per
+  view: too slow and costly); keep all 21 quantiles (three times the size for detail the
+  charts do not show).
+

@@ -187,7 +187,14 @@ def traded_cycle() -> Cycle:
         started_at=datetime(2026, 12, 9, 17, 20, tzinfo=UTC),
         finished_at=datetime(2026, 12, 9, 17, 22, tzinfo=UTC),
         status="done",
-        inputs={"equity": 100012.89},
+        inputs={
+            "equity": 100000.0,
+            "signals": {"SPY": {"price": 724.96, "p_up": 0.52}},
+            "positions": [
+                {"symbol": "XLE", "market_value": -3100.0},
+                {"symbol": "XLV", "market_value": 3200.0},
+            ],
+        },
         prompt="the prompt",
         llm_output={"submissions": []},
         decisions=[held("XLE", "short")],
@@ -202,10 +209,16 @@ def test_cycles_newest_first_with_the_equity_each_saw(
 
     body = api.get("/cycles").json()
 
-    assert [(c["id"], c["status"], c["equity"]) for c in body] == [
-        (2, "done", 100012.89),
-        (1, "done", None),  # saved without inputs
+    assert [(c["id"], c["status"], c["equity"], c["spy"]) for c in body] == [
+        (2, "done", 100000.0, 724.96),
+        (1, "done", None, None),  # saved without inputs
     ]
+    # The book the cycle found: a 3.1% short and a 3.2% long.
+    assert (body[0]["gross"], body[0]["net"]) == (
+        pytest.approx(0.063),
+        pytest.approx(0.001),
+    )
+    assert (body[1]["gross"], body[1]["net"]) == (None, None)
     assert [d["symbol"] for d in body[1]["decisions"]] == ["XLE", "XLV"]
     assert "prompt" not in body[0]
     assert [c["id"] for c in api.get("/cycles?limit=1").json()] == [2]

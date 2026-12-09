@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "api-types": "uv run --quiet --directory ../backend python -c \"import json; from kelly.main import app; print(json.dumps(app.openapi()))\" | openapi-typescript --root-types --root-types-no-schema-prefix -o src/lib/api-types.ts"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -20,6 +21,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

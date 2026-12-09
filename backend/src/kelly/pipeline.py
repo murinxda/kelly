@@ -2,6 +2,8 @@
 
 import logging
 from datetime import date, datetime, timedelta
+from math import isclose
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -17,6 +19,11 @@ from kelly.signals import compute_signals
 
 HORIZON = 7  # hourly bars ahead: about one session
 HISTORY_DAYS = 180  # context Timestral reads: about 900 hourly bars
+# What the journal keeps of each forecast, for the dashboard's fan charts and to check the
+# forecasts against what happened (D-046): a few quantiles per hour ahead, and the last
+# closes the fan follows on from.
+RECORDED_QUANTILES = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
+RECORDED_CLOSES = 24  # about three sessions
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +40,8 @@ def forecast_universe(
 
     The forecast reads the closed hourly bars; the signals are measured from the live
     price, not the last close, which is about 20 minutes old when a cycle runs (D-033).
+    Each forecast also carries, in `attrs`, the times of the bars it forecasts and the
+    last closes before them, for `forecast_record`.
     """
     start = today - timedelta(days=HISTORY_DAYS)
     # The calendar runs past today so the next HORIZON session bars are known.
@@ -65,6 +74,11 @@ def forecast_universe(
             past=align_to_bars(fred, context),
             known=known_covariates(context_and_future, early_closes, before_holidays),
         )
+        forecast.attrs["bar_starts"] = [t.isoformat() for t in future]
+        forecast.attrs["closes"] = [
+            [t.isoformat(), float(c)]
+            for t, c in zip(context[-RECORDED_CLOSES:], closes[-RECORDED_CLOSES:])
+        ]
         forecasts[symbol] = forecast
         price = live_price(quotes.get(symbol), closes[-1])
         signals = compute_signals(forecast, price)
@@ -78,6 +92,34 @@ def forecast_universe(
             | signals.model_dump()
         )
     return pd.DataFrame(rows).set_index("symbol"), forecasts
+
+
+def forecast_record(forecasts: dict[str, pd.DataFrame]) -> dict[str, Any]:
+    """What the journal keeps of the forecasts (D-046): per symbol, the last closes and,
+    for each bar ahead, its time and the recorded quantiles (`q05` for 0.05...), to the
+    cent's hundredth. About 20 KB a cycle for the whole universe."""
+    record = {}
+    for symbol, forecast in forecasts.items():
+        # Timestral's levels are floats (0.25 may be 0.25000001): matched to a millionth.
+        levels = [float(c) for c in forecast.columns]
+        columns = [
+            (c, level)
+            for c, level in zip(forecast.columns, levels)
+            if any(isclose(level, q, abs_tol=1e-6) for q in RECORDED_QUANTILES)
+        ]
+        bars = forecast.attrs.get("bar_starts", [])
+        record[symbol] = {
+            "closes": forecast.attrs.get("closes", []),
+            "forecast": [
+                {"time": time}
+                | {
+                    f"q{round(level * 100):02d}": round(float(row[c]), 4)
+                    for c, level in columns
+                }
+                for time, (_, row) in zip(bars, forecast.iterrows())
+            ],
+        }
+    return record
 
 
 def live_price(quote: Quote | None, last_close: float) -> float:
