@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import FrameType
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -41,7 +42,7 @@ from kelly.journal import (
     set_deadline,
 )
 from kelly.known_future import session_bar_starts
-from kelly.llm import ToolContext, decide_book
+from kelly.llm import ToolContext, decide_book, transcript
 from kelly.market_data import get_latest_quotes
 from kelly.orders import get_resting_stops, trade_symbol
 from kelly.pipeline import forecast_record, forecast_universe
@@ -163,6 +164,7 @@ def steps(
     )
     theses = latest_theses(engine)  # this cycle is still running: it does not count
     expired = expired_symbols(theses, now, [p.symbol for p in positions])
+    messages: list[Any] = []  # the LLM conversation, for the journal (D-047)
     prompt, targets, submissions = decide_book(
         mistral,
         signals,
@@ -170,6 +172,7 @@ def steps(
         equity,
         now,
         ToolContext(forecasts, engine, market_open, expired),
+        messages,
     )
     cycle.inputs = {
         "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
@@ -185,6 +188,8 @@ def steps(
         f"{len(submissions)} submission(s)" if prompt else "no symbol to show, no LLM",
     )
     cycle.llm_output = {"submissions": [s.model_dump(mode="json") for s in submissions]}
+    if messages:  # with nothing to show, the LLM is not called: no conversation
+        cycle.llm_output["transcript"] = transcript(messages)
 
     # One decision per symbol: what the LLM (or the code, for a flat) proposed, what the
     # risk engine kept of it, and its deadline.

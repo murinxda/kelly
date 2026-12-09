@@ -351,6 +351,9 @@ trading.
       exposure, last cycle
 - [x] Decision timeline as a chat with the agent: one message from Kelly per cycle, the
       risk engine's reply when it bounded or changed something, a heading per day
+- [x] The journal keeps each cycle's LLM conversation: the agent's messages, its tool
+      calls and their answers, the risk engine's verdicts (D-047)
+- [ ] The cycle page shows the whole loop as a chat: reasoning, tool calls, verdicts
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
