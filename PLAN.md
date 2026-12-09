@@ -345,6 +345,10 @@ trading.
 - [x] Forecast fan charts on the cycle page, for the cycles that kept their forecasts:
       per symbol, the last 24 closes, the median and the 50/80/90% ranges for the 7 hours
       ahead, and the agent's target and invalidation where it took a position
+- [x] Positions and cycles on their own pages; the overview keeps the charts
+- [ ] Sidebar with icons, contrasted titles and cards
+- [ ] Key figures on the overview: P&L since the start against SPY, unrealized P&L,
+      exposure, last cycle
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?

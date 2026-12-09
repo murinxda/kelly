@@ -39,17 +39,13 @@ export function Change({ d }: { d: Decision }) {
   );
 }
 
-// Three cycles a day: the overview shows the last ten, about three days.
-const SHOWN = 10;
-
 export default function DecisionTimeline({ cycles }: { cycles: CycleSummary[] }) {
   if (cycles.length === 0) {
     return <p className="text-sm text-zinc-500">No cycle yet.</p>;
   }
   return (
-    <>
     <ol className="grid gap-4 text-sm">
-      {cycles.slice(0, SHOWN).map((cycle) => {
+      {cycles.map((cycle) => {
         // A decision matters if the LLM proposed a position or the risk engine kept one.
         const active = cycle.decisions.filter(
           (d) => d.direction !== "flat" || (d.approved_direction ?? "flat") !== "flat",
@@ -90,11 +86,5 @@ export default function DecisionTimeline({ cycles }: { cycles: CycleSummary[] })
         );
       })}
     </ol>
-    {cycles.length > SHOWN && (
-      <p className="mt-3 text-xs text-zinc-500">
-        The last {SHOWN} of {cycles.length} cycles.
-      </p>
-    )}
-    </>
   );
 }

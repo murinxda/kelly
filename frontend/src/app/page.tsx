@@ -1,11 +1,9 @@
 import LineChart from "@/components/LineChart";
-import DecisionTimeline from "@/components/DecisionTimeline";
-import PositionsTable from "@/components/PositionsTable";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/lib/api";
 
-// The overview: Kelly's book now and its last cycles. Each section is filled in by the
-// next steps of the plan (step 11); for now they show that the API answers.
+// The overview: how Kelly is doing against the market, and how much it is exposed. The
+// positions and the cycles have their own pages.
 export default async function Home() {
   const [portfolio, cycles] = await Promise.all([getPortfolio(), getCycles()]);
 
@@ -24,16 +22,6 @@ export default async function Home() {
         ) : (
           <Unavailable error={cycles.ok ? (portfolio.ok ? "" : portfolio.error) : cycles.error} />
         )}
-      </Section>
-      <Section title="Open positions" wide>
-        {portfolio.ok ? (
-          <PositionsTable positions={portfolio.data.positions} equity={portfolio.data.equity} />
-        ) : (
-          <Unavailable error={portfolio.error} />
-        )}
-      </Section>
-      <Section title="Decision timeline" wide>
-        {cycles.ok ? <DecisionTimeline cycles={cycles.data} /> : <Unavailable error={cycles.error} />}
       </Section>
     </div>
   );
