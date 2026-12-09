@@ -129,7 +129,20 @@ IPv4 (GitHub and some APIs are IPv4 only), SSH by key. Once, on the VM:
    the production account; one `--once --dry-run` cycle creates the tables in Neon and
    downloads the weights; `python -m kelly.journal` reads it back. Then `docker compose up -d`.
 
-To update: `git pull` then `docker compose up -d --build`.
+Updates are automatic (D-043): when CI passes on `main`, the Deploy workflow runs
+`backend/deploy.sh` on the VM over SSH. The script pulls `main`, builds the image while the
+old containers run, waits for a running cycle to end (30 minutes at most), then restarts
+them. By hand, on the VM: `~/kelly/backend/deploy.sh`. To set it up once:
+
+1. Make a key for GitHub on your machine, `ssh-keygen -t ed25519 -N "" -f kelly-actions`,
+   and allow it on the VM to run the script only: append to `~/.ssh/authorized_keys`
+   `command="/home/ubuntu/kelly/backend/deploy.sh",restrict ` followed by `kelly-actions.pub`.
+2. Add three repository secrets (Settings, Secrets and variables, Actions): `VM_SSH_KEY`
+   (the private key), `VM_HOST` (the VM's IP) and `VM_KNOWN_HOSTS` (the VM's line from
+   your `~/.ssh/known_hosts`, so the runner never trusts an unknown server). Then delete
+   the private key from your machine.
+3. SSH must stay open to GitHub's runners, whose addresses change: do not restrict port 22
+   to your own IP in the provider's firewall.
 
 Checks:
 

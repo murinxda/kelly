@@ -1015,3 +1015,29 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   every forecast); a smaller Timestral checkpoint (would need a new calibration check);
   RDS or a Lightsail database for the journal (more set-up than Neon, D-041).
 
+## D-043 — Deploy on merge: GitHub Actions runs a script on the VM, never during a cycle
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - When **CI passes on `main`** (a merged pull request), a Deploy workflow connects to the
+    VM over SSH and runs `backend/deploy.sh`: fast-forward to `origin/main`, build the image
+    while the old containers run, **wait for a running cycle to end**, then
+    `docker compose up -d` and remove the previous image.
+  - The script asks the running worker for the last cycle in the journal: one `running` and
+    started less than 25 minutes ago means busy. It waits up to 30 minutes (a cycle stops at
+    20, D-038), checking every minute; an older `running` cycle was cut off and blocks
+    nothing. If the check itself fails, nothing restarts.
+  - GitHub holds a **key that can run `deploy.sh` and nothing else**
+    (`command="...",restrict` in `authorized_keys`: no shell, no forwarding), the VM's IP
+    and its host key, so the runner never connects to an unknown server.
+  - One deploy at a time; a newer one queues behind the one running.
+- **Why:** restarting the worker in the middle of a cycle would cut it between orders and
+  stops, and leave it `running` in the journal. The `ubuntu` user can run Docker, which is
+  as good as root, so a key stored at GitHub must not open a shell.
+- **Costs:** SSH stays open to the internet (GitHub's runners have no fixed addresses), with
+  keys only (D-042). A deploy can wait up to 30 minutes of Actions time. A cycle starting in
+  the few seconds between the check and the restart would still be cut (three cycles a day:
+  unlikely, and the stops at Alpaca protect the positions in the meantime).
+- **Alternatives:** the VM polling `main` on a timer (no secret at GitHub and no inbound
+  access, but deploys seen only in the VM's logs); deploying by hand after each merge.
+
