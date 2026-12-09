@@ -1143,3 +1143,27 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   could not show what the agent read); log the conversation to a file on the VM (not
   readable by the dashboard).
 
+
+## D-048 — A flat target's thesis, levels and horizon are dropped, not refused
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - When the agent's answer is read, a **flat** target's thesis, invalidation, target and
+    horizon are set to none, whatever it wrote there. Before, any of them refused the
+    whole submission. A flat with a size above 0 is still refused: it is ambiguous.
+  - In those four fields, the text `"null"`, `"none"` or `""` means none, on a long or
+    short too: a long without its stop is then refused with the plain message ("needs an
+    invalidation level"), not a number-parsing error.
+  - The system prompt says it once: a flat target leaves these null, as JSON null.
+- **Why:** the journal's conversations (D-047) showed the first `submit_targets` refused
+  in most cycles. In Mistral's strict mode the agent fills every key, and on flat targets
+  it often writes `"null"` as text, or a thesis: pydantic reads that as a thesis, and the
+  flat was refused. Each refusal costs a Mistral round trip (time and tokens) for nothing:
+  a flat closes the position, and nothing downstream (risk engine, orders, the theses Kelly
+  holds) reads its thesis or levels. Its rationale is kept.
+- **Costs:** whatever the agent wrote as a flat's thesis is lost; the rationale says why it
+  closed. Validation accepts more than the schema promises, so the schema alone no longer
+  says what is valid.
+- **Alternatives:** the prompt alone (reduces the errors, does not guarantee the first
+  submission passes); separate schemas for flat and long/short targets (a `oneOf` Mistral's
+  strict mode handles poorly, and a bigger change than the problem).

@@ -50,12 +50,32 @@ def test_long_short_and_flat_are_valid() -> None:
         {"horizon_hours": None},
         {"invalidation": 690.0},  # long with its stop above its target
         {"direction": "short"},  # short with its stop below its target
-        {"direction": "flat", "size": 0},  # flat but still carries a thesis and levels
+        {"direction": "flat"},  # flat with a size
+        {"invalidation": "null"},  # a long with no stop, written as text
     ],
 )
 def test_inconsistent_target_is_refused(changes: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         TargetPosition(**long_spy(**changes))
+
+
+def test_flat_target_drops_its_thesis_levels_and_horizon() -> None:
+    # Mistral in strict mode fills every key, often with the text "null" (D-048).
+    for written in ("null", "Closed.", 672.5):
+        levels = dict.fromkeys(
+            ("thesis", "invalidation", "target", "horizon_hours"), written
+        )
+        target = TargetPosition.model_validate(flat("XLE") | levels)
+        assert (target.thesis, target.invalidation, target.target) == (None, None, None)
+        assert target.horizon_hours is None
+    with pytest.raises(ValidationError):
+        TargetPosition(**flat("XLE") | {"size": 0.05})  # a flat of something
+
+
+def test_null_text_on_a_long_reads_as_none() -> None:
+    # Here only the optional field may be "null": the rest of the long is complete.
+    with pytest.raises(ValidationError, match="needs a size above 0, a thesis"):
+        TargetPosition.model_validate(long_spy(horizon_hours="null"))
 
 
 def test_book_needs_one_target_per_symbol() -> None:

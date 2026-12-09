@@ -173,7 +173,7 @@ export interface components {
             rationale: string;
             /**
              * Thesis
-             * @description Why hold it; none if flat.
+             * @description Why hold it; null if flat.
              */
             thesis?: string | null;
             /**

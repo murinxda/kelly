@@ -211,6 +211,9 @@ trading.
       on the thesis) and "new opportunities" (symbols with an edge not held: open only
       outside the band). One call and one book; the `get_positions` tool is removed: the prompt
       has it all
+- [x] Fix seen in the journal's conversations: the first submission was refused in most
+      cycles, flat targets carrying "null" as text or a thesis; a flat's thesis, levels and
+      horizon are now dropped, not refused (D-048)
 
 ### 6. `risk-engine` — the code decides
 - [x] Limits per position, gross exposure and net exposure
