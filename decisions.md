@@ -1331,3 +1331,23 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   few dozen segments); a benchmark per symbol, each position against its own ETF (closer,
   but a cross-asset book has no single "own" benchmark).
 
+## D-053 — The signals give the median forecast price; Kelly reads its target from it
+
+- **Date:** 2026-12-10 · **Status:** Proposed
+- **Choice:** each symbol's signals gain `median_price`, the median forecast price at the
+  horizon, next to `median_return`. The prompt asks Kelly to take its target from the
+  forecast's prices (median_price, or a quantile from the forecast tool) as given, not to
+  compute it from median_return and last_close. `compute_signals` names its reference
+  `price` (the live price in a cycle, D-033) and its comments no longer say "last close".
+- **Why:** the rationale check (D-051) flagged 5 numbers of cycle 5, all target
+  computations: Kelly multiplied **last_close** by 1 + median_return, which is measured
+  from the **live price**. Its targets sat 0.2% to 0.9% above Timestral's actual median
+  (SPY: 724.75 for a forecast median of 721.18), about the whole expected move. In cycle
+  6, it read quantiles instead: the method varied. Giving the price removes the
+  computation and its wrong base.
+- **Costs:** one more column in the signals table of every prompt. The target still has
+  no mechanical effect (the stop comes from the invalidation level); it is shown in the
+  dashboard and in the thesis Kelly reads at the next cycles.
+- **Alternatives:** only reword the prompt (still a computation left to the LLM); drop
+  last_close from the table (it explains the live price's distance from the bars).
+
