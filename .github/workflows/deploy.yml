@@ -26,9 +26,11 @@ jobs:
           VM_HOST: ${{ secrets.VM_HOST }}
           # The VM's host key, so the runner never trusts an unknown server.
           VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+          # The commit whose CI passed: main may have moved on to one not checked yet.
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
-          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=60 "ubuntu@$VM_HOST"
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=60 "ubuntu@$VM_HOST" "$COMMIT"

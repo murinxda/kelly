@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Update the VM to the latest main and restart the API and the worker (D-043).
-# GitHub Actions runs it over SSH with a key that can run nothing else; it runs by hand too.
+# Update the VM to one commit of main and restart the API and the worker (D-043).
+# GitHub Actions runs it over SSH with a key that can run nothing else, and asks for the
+# commit whose CI passed (it arrives in $SSH_ORIGINAL_COMMAND). By hand: `./deploy.sh [sha]`,
+# without a sha the latest main.
 # It never restarts the worker during a cycle: that would leave the cycle half done.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -33,12 +35,23 @@ else:
 # The whole script is read before it runs: `git merge` below may rewrite this file, and
 # bash would otherwise go on reading the new version from the middle.
 main() {
+  local target=${SSH_ORIGINAL_COMMAND:-${1:-}}
   git fetch --quiet origin main
-  if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
-    echo "already at $(git rev-parse --short HEAD)"
+  if [ -z "$target" ]; then
+    target=$(git rev-parse origin/main)
+  elif ! [[ "$target" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "not a full commit sha: $target" >&2
+    exit 2
+  elif ! git merge-base --is-ancestor "$target" origin/main 2>/dev/null; then
+    echo "$target is not on main" >&2
+    exit 2
+  fi
+  # A newer deploy may already have gone past this commit: never go back.
+  if git merge-base --is-ancestor "$target" HEAD; then
+    echo "already at $(git rev-parse --short HEAD), which includes ${target:0:7}"
     exit 0
   fi
-  git merge --ff-only --quiet origin/main
+  git merge --ff-only --quiet "$target"
   echo "updated to $(git log --oneline -1)"
 
   # Build while the old containers still run: a cycle can go on during the build.

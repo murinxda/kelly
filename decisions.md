@@ -1020,7 +1020,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Date:** 2026-12-09 · **Status:** Proposed
 - **Choice:**
   - When **CI passes on `main`** (a merged pull request), a Deploy workflow connects to the
-    VM over SSH and runs `backend/deploy.sh`: fast-forward to `origin/main`, build the image
+    VM over SSH and runs `backend/deploy.sh` for **the commit whose CI passed**: fast-forward
+    to that commit, build the image
     while the old containers run, **wait for a running cycle to end**, then
     `docker compose up -d` and remove the previous image.
   - The script asks the running worker for the last cycle in the journal: one `running` and
@@ -1030,6 +1031,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - GitHub holds a **key that can run `deploy.sh` and nothing else**
     (`command="...",restrict` in `authorized_keys`: no shell, no forwarding), the VM's IP
     and its host key, so the runner never connects to an unknown server.
+  - Only that commit, not the latest `main`: after two quick merges, `main` may hold a
+    commit whose CI has not passed. The script accepts a full sha on `main` only, and never
+    moves back past a commit a newer deploy already brought.
   - One deploy at a time; a newer one queues behind the one running.
 - **Why:** restarting the worker in the middle of a cycle would cut it between orders and
   stops, and leave it `running` in the journal. The `ubuntu` user can run Docker, which is
