@@ -1248,3 +1248,29 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   the firewall (they are not fixed on the free plan); a tunnel (Cloudflare, Tailscale:
   one more account and agent for the same result).
 
+## D-050 — Live calibration: the forecasts Kelly saw, against what happened
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:** `calibration.py` reads every cycle that kept its forecasts (D-046), dry runs
+  included, fetches the closes of the bars they forecast, and scores each point (cycle,
+  symbol, hour ahead) whose bar has closed:
+  - coverage of the 50%, 80% and 90% ranges (q25–q75, q10–q90, q05–q95);
+  - CRPS from the 7 kept quantiles, and the median's absolute error next to the random
+    walk's (the last close), in basis points of the last close;
+  - p_up in the risk engine's bands, at the horizon, against how often the price ended
+    above the live price the signals used (D-033).
+  Tables per hour ahead and per symbol, printed like the backtest's. Run by hand:
+  `uv run python -m kelly.calibration`, with DATABASE_URL pointing at the journal.
+- **Why:** the backtest (D-028) replays Timestral on the past; this checks the forecasts
+  Kelly actually traded on, with no replay to get wrong. Same metrics as the backtest, so
+  the two read side by side.
+- **Costs and limits:** only 7 of the 21 quantiles are kept, so the CRPS is coarser than
+  the backtest's (compare it with itself over time, not with D-028's numbers). Until the
+  journal holds many cycles, the sample is tiny and the points overlap (a cycle's 7 hours,
+  9 correlated symbols): a few days say little. First local run (4 dry-run cycles, 81
+  points with a known close): ranges too narrow at one hour ahead (0.69 inside the 80%
+  range), median no better than the random walk, no point yet at the 7-hour horizon.
+- **Alternatives:** replay the backtest on the recent days (re-forecasts, does not check
+  what was really seen); store the scores in the journal at each cycle (one more table
+  and a write in the cycle, for numbers a script computes in seconds).
+

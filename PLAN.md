@@ -366,7 +366,7 @@ trading.
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
-- [ ] Live calibration: compare past forecasts with what happened
+- [x] Live calibration: compare past forecasts with what happened (D-050)
 - [ ] Rationale check: every number cited by Kelly appears in its inputs
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
@@ -374,6 +374,8 @@ trading.
 - [ ] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
       cycles; the gap is what its picks and sides added (noise over a few days: say so)
 - [ ] Evaluation page in the dashboard
+- [ ] Actual closes on each cycle's forecast fans: the API returns the closes of the
+      forecast hours once known, the cycle page draws them over the fans (D-050)
 
 ### 13. `news-and-reflection` — bonus, optional
 - [ ] Fetch news (Alpaca news API, GDELT)
