@@ -14,7 +14,7 @@ from alpaca.trading.models import Position as AlpacaPosition
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from kelly.journal import Cycle, Decision, make_engine, save_cycle
+from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
 from kelly.main import app, journal, trading_client
 
 EXPIRES = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
@@ -164,3 +164,76 @@ def test_empty_journal_shows_the_book_without_theses(
     positions = api.get("/portfolio").json()["positions"]
 
     assert [p["thesis"] for p in positions] == [None, None, None]
+
+
+def traded_cycle() -> Cycle:
+    """Cycle 2: XLE short sent and half filled, as on the test account (D-036)."""
+    order = TradeOrder(
+        client_order_id="kelly-2-XLE-0-sell-79",
+        symbol="XLE",
+        side="sell",
+        qty=79,
+        limit_price=Decimal("60.69"),
+        status="canceled",
+        fills=[
+            Fill(
+                filled_at=datetime(2026, 12, 9, 15, 21, tzinfo=UTC),
+                qty=51,
+                price=Decimal("60.70"),
+            )
+        ],
+    )
+    return Cycle(
+        started_at=datetime(2026, 12, 9, 17, 20, tzinfo=UTC),
+        finished_at=datetime(2026, 12, 9, 17, 22, tzinfo=UTC),
+        status="done",
+        inputs={"equity": 100012.89},
+        prompt="the prompt",
+        llm_output={"submissions": []},
+        decisions=[held("XLE", "short")],
+        orders=[order],
+    )
+
+
+def test_cycles_newest_first_with_the_equity_each_saw(
+    api: TestClient, engine: Engine
+) -> None:
+    save_cycle(engine, traded_cycle())
+
+    body = api.get("/cycles").json()
+
+    assert [(c["id"], c["status"], c["equity"]) for c in body] == [
+        (2, "done", 100012.89),
+        (1, "done", None),  # saved without inputs
+    ]
+    assert [d["symbol"] for d in body[1]["decisions"]] == ["XLE", "XLV"]
+    assert "prompt" not in body[0]
+    assert [c["id"] for c in api.get("/cycles?limit=1").json()] == [2]
+    assert api.get("/cycles?limit=0").status_code == 422
+
+
+def test_one_cycle_in_full(api: TestClient, engine: Engine) -> None:
+    cycle_id = save_cycle(engine, traded_cycle())
+
+    body = api.get(f"/cycles/{cycle_id}").json()
+
+    assert (body["cycle"]["prompt"], body["cycle"]["llm_output"]) == (
+        "the prompt",
+        {"submissions": []},
+    )
+    assert [d["symbol"] for d in body["decisions"]] == ["XLE"]
+    (sent,) = body["orders"]
+    assert (sent["order"]["client_order_id"], sent["order"]["status"]) == (
+        "kelly-2-XLE-0-sell-79",
+        "canceled",
+    )
+    assert [(f["qty"], f["price"]) for f in sent["fills"]] == [(51, "60.7000")]
+
+
+def test_unknown_cycle_is_404(api: TestClient) -> None:
+    response = api.get("/cycles/99")
+
+    assert (response.status_code, response.json()) == (
+        404,
+        {"detail": "no cycle 99 in the journal"},
+    )

@@ -1047,7 +1047,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-044 — The dashboard shows Kelly, not the account
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - The dashboard is about **Kelly's reasoning and cycles**, not a copy of Alpaca's own
     dashboard: no account details (cash, buying power, entry prices, day P&L) and no equity
