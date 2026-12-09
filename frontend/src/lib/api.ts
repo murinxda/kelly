@@ -5,6 +5,9 @@ import { cacheLife } from "next/cache";
 
 // Locally the backend's `uvicorn` on port 8000; in production the API's public URL.
 const API_URL = process.env.KELLY_API_URL ?? "http://localhost:8000";
+// In production, the token the API asks for (D-049). Read on the server only: it never
+// reaches the browser (no NEXT_PUBLIC_ prefix).
+const API_TOKEN = process.env.KELLY_API_TOKEN;
 
 // The shapes the API sends, generated from its OpenAPI schema (`npm run api-types`): the
 // backend's pydantic models are the one definition. Decimal prices arrive as text: turn
@@ -29,7 +32,9 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 async function get<T>(path: string): Promise<Result<T>> {
   try {
-    const response = await fetch(`${API_URL}${path}`);
+    const response = await fetch(`${API_URL}${path}`, {
+      headers: API_TOKEN ? { Authorization: `Bearer ${API_TOKEN}` } : {},
+    });
     if (!response.ok) {
       return { ok: false, error: `${path}: HTTP ${response.status}` };
     }
