@@ -162,6 +162,10 @@ npm install
 npm run dev   # http://localhost:3000
 ```
 
+The dashboard reads Kelly's API on the server, never from the browser. `KELLY_API_URL` sets
+where it is (default `http://localhost:8000`: run the backend's `uvicorn` alongside). Pages
+are cached and refreshed every minute; without an API they show it as unavailable.
+
 Checks:
 
 ```bash

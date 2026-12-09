@@ -302,7 +302,7 @@ trading.
       connections checked before use; SQLite stays the local default (D-041)
 - [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
       the database is the remote URL, not a container
-- [ ] Deploy on merge: when CI passes on `main`, GitHub Actions runs `deploy.sh` on the VM
+- [x] Deploy on merge: when CI passes on `main`, GitHub Actions runs `deploy.sh` on the VM
       over SSH, with a key that can run nothing else; the worker is never restarted during
       a cycle (D-043)
 - [x] Deploy to the VM with the production Alpaca account (D-030), document it in the
@@ -318,7 +318,8 @@ trading.
       submissions, decisions, orders and fills) (D-044)
 
 ### 11. `dashboard` — the read-only view
-- [ ] API client and page layout
+- [x] API client and page layout: the API is called on the server only, its answers cached
+      a minute (Cache Components); a failed call is shown, not thrown (CI builds with no API)
 - [ ] Equity against SPY, gross and net exposure chart
 - [ ] Open positions table
 - [ ] Decision timeline
