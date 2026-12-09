@@ -368,8 +368,11 @@ trading.
       figures in tiles (equity, market, the book's exposure before and after the cycle)
 - [x] One card per symbol: its fan chart beside Timestral's numbers (P(up), median return,
       range width); replaces the signals table and the grid of fans
-- [ ] In each card, the weight before → after with the risk engine's reasons in plain
-      words; a panel opens to the thesis, reasoning, levels, raw notes and the orders
+- [x] The risk engine's notes in plain words ("kept at +0.0546: change below 0.02" →
+      "Kept at long 5.5%: the change was under 2 points, too small to trade"), tested
+      with Node's own test runner, run in CI (D-050)
+- [ ] In each card, the weight before → after with those reasons; a panel opens to the
+      thesis, reasoning, levels, raw notes and the orders
 - [ ] The book at a glance above the cards (one line per symbol); symbols left flat with
       no position folded into one block
 
