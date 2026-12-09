@@ -367,7 +367,7 @@ trading.
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
 - [x] Live calibration: compare past forecasts with what happened (D-050)
-- [ ] Rationale check: every number cited by Kelly appears in its inputs
+- [x] Rationale check: every number cited by Kelly appears in its inputs (D-051)
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)

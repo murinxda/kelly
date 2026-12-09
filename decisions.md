@@ -1274,3 +1274,30 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   what was really seen); store the scores in the journal at each cycle (one more table
   and a write in the cycle, for numbers a script computes in seconds).
 
+## D-051 — Rationale check: the numbers Kelly cites, looked up in what it saw
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:** `rationale_check.py` takes every decision the LLM wrote and looks up each
+  decimal number of its rationale and thesis in what Kelly saw that cycle: the system
+  prompt, the cycle's prompt and every tool result of its conversation (D-047), the risk
+  engine's verdicts included. A number is supported when a given number rounds to it
+  (0.4348 from 0.43477). It prints the share found and, for each number not found, the
+  cycle, the symbol and the sentence around it. Run by hand:
+  `uv run python -m kelly.rationale_check`.
+  - Not checked: integers (hours, counts: a match would be a coincidence), percentages
+    (Kelly computes them), quantile labels (q0.10), Kelly's own outputs in the same
+    decision (size, confidence, invalidation, target) and rationales written by code.
+- **Why:** the prompt asks Kelly to cite its numbers exactly as given. A number found
+  nowhere is either a computation (to read: is it right?) or an invention. This is the
+  direct answer to "does the LLM make numbers up?", on the real decisions.
+- **First local run** (2 cycles with a conversation, 138 cited numbers): 96.4% found.
+  The 5 not found are all computations, e.g. "Target ~721.29*1.0048 = 724.75": 1.0048 is
+  1 + a median_return of 0.0048. None was invented.
+- **Limits:** a number found somewhere is not proof it was used for the right symbol (a
+  coincidence among hundreds of given numbers is possible, mostly for short numbers like
+  0.05); a computation is flagged but not verified. The check reads text, so a
+  rationale's wording can hide a number (written as words) from it.
+- **Alternatives:** match each number to its symbol's own inputs only (stricter, but the
+  rationale compares symbols, so cross-symbol citations are legitimate); ask an LLM to
+  judge the rationale (costly, and itself unverified).
+
