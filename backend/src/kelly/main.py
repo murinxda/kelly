@@ -5,12 +5,15 @@ import secrets
 from functools import cache
 from typing import Annotated
 
+import pandas as pd
 from alpaca.trading.client import TradingClient
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Engine
 
 from kelly.broker import make_client
+from kelly.evaluation import Closes, Evaluation, read_evaluation
 from kelly.journal import make_engine
+from kelly.market_data import get_hourly_bars, make_data_client
 from kelly.portfolio import Portfolio, read_portfolio
 from kelly.settings import Settings
 from kelly.timeline import CycleDetail, CycleSummary, list_cycles, read_cycle
@@ -28,6 +31,17 @@ def trading_client() -> TradingClient:
 def journal() -> Engine:
     """One connection pool to the journal for the API's life; tests replace it."""
     return make_engine(Settings().database_url)
+
+
+@cache
+def bar_closes() -> Closes:
+    """Alpaca's closes of the forecast bars, for the live calibration; tests replace it."""
+    data = make_data_client(Settings())
+
+    def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
+        return get_hourly_bars(data, symbols, bar_starts)["close"]
+
+    return closes
 
 
 @cache
@@ -82,3 +96,13 @@ def cycle(engine: Annotated[Engine, Depends(journal)], cycle_id: int) -> CycleDe
         return read_cycle(engine, cycle_id)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@app.get("/evaluation", dependencies=PROTECTED)
+def evaluation(
+    engine: Annotated[Engine, Depends(journal)],
+    closes: Annotated[Closes, Depends(bar_closes)],
+) -> Evaluation:
+    """Are the decisions sound? Computed from the journal on each call (D-050 to D-052);
+    the dashboard caches it."""
+    return read_evaluation(engine, closes)

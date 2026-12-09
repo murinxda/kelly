@@ -1,0 +1,124 @@
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+
+from kelly.journal import Cycle, Decision, make_engine, save_cycle
+from kelly.main import api_token, app, bar_closes, journal
+
+T1 = "2026-12-09T15:00:00+00:00"
+
+
+def traded(hour: int, equity: float, spy: float, exposure: float) -> Cycle:
+    """A traded cycle with a forecast kept for SPY, a conversation, and a long SPY of
+    `exposure`."""
+    long = Decision(
+        symbol="SPY",
+        direction="long",
+        size=exposure,
+        confidence=0.6,
+        rationale="p_up 0.6100 on price 700.00; skew 0.0123.",
+        thesis="Up.",
+        invalidation=Decimal(690),
+        target=Decimal(710),
+        horizon_hours=7,
+        approved_direction="long",
+        approved_size=exposure,
+    )
+    quantiles = {"q05": 697, "q10": 698, "q25": 699, "q50": 700, "q75": 701}
+    return Cycle(
+        started_at=datetime(2026, 12, 9, hour, 20, tzinfo=UTC),
+        status="done",
+        inputs={
+            "equity": equity,
+            "signals": {"SPY": {"p_up": 0.6, "price": spy}},
+            "forecasts": {
+                "SPY": {
+                    "closes": [["2026-12-09T14:00:00+00:00", 700.0]],
+                    "forecast": [{"time": T1, "q90": 702, "q95": 703} | quantiles],
+                }
+            },
+        },
+        prompt="SPY: p_up 0.6100, price 700.00",
+        llm_output={"transcript": [{"role": "tool", "content": "ok"}]},
+        decisions=[long],
+    )
+
+
+def fake_closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
+    # SPY's 15:00 bar closed at 700.5: inside every range, above the live price 700.
+    return pd.Series(
+        [700.5], index=pd.MultiIndex.from_tuples([("SPY", pd.Timestamp(T1))])
+    )
+
+
+@pytest.fixture
+def api(tmp_path: Path) -> Iterator[TestClient]:
+    # A file, not "sqlite://": the API reads the journal from another thread.
+    engine: Engine = make_engine(f"sqlite:///{tmp_path / 'journal.db'}")
+    save_cycle(engine, traded(14, 100_000, 700, 0.5))
+    save_cycle(engine, traded(16, 101_000, 707, 0.0))
+    app.dependency_overrides.update(
+        {
+            journal: lambda: engine,
+            bar_closes: lambda: fake_closes,
+            api_token: lambda: None,
+        }
+    )
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def test_evaluation_gathers_the_three_checks(api: TestClient) -> None:
+    body = api.get("/evaluation").json()
+
+    calibration = body["calibration"]
+    assert (calibration["cycles"], calibration["points"], calibration["scored"]) == (
+        2,
+        2,
+        2,
+    )
+    [step] = calibration["by_step"]
+    assert (step["step"], step["count"], step["in50"]) == (1, 2, 1.0)
+    assert calibration["p_up"] == []  # no point 7 hours ahead
+
+    rationale = body["rationale"]
+    assert (rationale["cycles"], rationale["checked"]) == (2, 6)
+    assert {u["number"] for u in rationale["unsupported"]} == {"0.0123"}
+
+    exposure = body["exposure_adjusted"]
+    [segment] = exposure["segments"]
+    assert segment["exposure"] == 0.5
+    assert exposure["kelly"] == pytest.approx(0.01)
+    assert exposure["benchmark"] == pytest.approx(0.005)  # half of SPY's +1%
+    assert exposure["spy"] == pytest.approx(0.01)
+
+
+def test_evaluation_of_an_empty_journal(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'empty.db'}")
+    app.dependency_overrides.update(
+        {
+            journal: lambda: engine,
+            bar_closes: lambda: fake_closes,
+            api_token: lambda: None,
+        }
+    )
+    try:
+        body = TestClient(app).get("/evaluation").json()
+    finally:
+        app.dependency_overrides.clear()
+
+    assert body["calibration"] == {
+        "cycles": 0,
+        "points": 0,
+        "scored": 0,
+        "by_step": [],
+        "p_up": [],
+    }
+    assert body["rationale"] == {"cycles": 0, "checked": 0, "unsupported": []}
+    assert body["exposure_adjusted"]["segments"] == []

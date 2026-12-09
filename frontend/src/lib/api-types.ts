@@ -75,6 +75,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evaluation
+         * @description Are the decisions sound? Computed from the journal on each call (D-050 to D-052);
+         *     the dashboard caches it.
+         */
+        get: operations["evaluation_evaluation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -204,6 +225,23 @@ export interface components {
             /** Expires At */
             expires_at?: string | null;
         };
+        /** Evaluation */
+        Evaluation: {
+            calibration: components["schemas"]["LiveCalibration"];
+            rationale: components["schemas"]["RationaleCheck"];
+            exposure_adjusted: components["schemas"]["ExposureAdjusted"];
+        };
+        /** ExposureAdjusted */
+        ExposureAdjusted: {
+            /** Segments */
+            segments: components["schemas"]["Segment"][];
+            /** Kelly */
+            kelly: number;
+            /** Benchmark */
+            benchmark: number;
+            /** Spy */
+            spy: number;
+        };
         /**
          * Fill
          * @description One execution of an order. An IOC order can fill partly, so the unfilled quantity
@@ -235,11 +273,35 @@ export interface components {
             stop: components["schemas"]["RestingStop"] | null;
             thesis: components["schemas"]["Decision"] | null;
         };
+        /** LiveCalibration */
+        LiveCalibration: {
+            /** Cycles */
+            cycles: number;
+            /** Points */
+            points: number;
+            /** Scored */
+            scored: number;
+            /** By Step */
+            by_step: components["schemas"]["StepScores"][];
+            /** P Up */
+            p_up: components["schemas"]["PUpBand"][];
+        };
         /** OrderWithFills */
         OrderWithFills: {
             order: components["schemas"]["TradeOrder"];
             /** Fills */
             fills: components["schemas"]["Fill"][];
+        };
+        /** PUpBand */
+        PUpBand: {
+            /** Band */
+            band: string;
+            /** Count */
+            count: number;
+            /** Mean P Up */
+            mean_p_up: number;
+            /** Share Up */
+            share_up: number;
         };
         /** Portfolio */
         Portfolio: {
@@ -269,6 +331,15 @@ export interface components {
             /** Unrealized Pl */
             unrealized_pl?: number | null;
         };
+        /** RationaleCheck */
+        RationaleCheck: {
+            /** Cycles */
+            cycles: number;
+            /** Checked */
+            checked: number;
+            /** Unsupported */
+            unsupported: components["schemas"]["Unsupported"][];
+        };
         /**
          * RestingStop
          * @description A trailing stop already at Alpaca.
@@ -285,6 +356,44 @@ export interface components {
             side: "buy" | "sell";
             /** Trail Percent */
             trail_percent: number;
+        };
+        /** Segment */
+        Segment: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Exposure */
+            exposure: number;
+            /** Kelly */
+            kelly: number;
+            /** Benchmark */
+            benchmark: number;
+            /** Spy */
+            spy: number;
+        };
+        /**
+         * StepScores
+         * @description Live calibration at one hour ahead (calibration.summarize's columns).
+         */
+        StepScores: {
+            /** Step */
+            step: number;
+            /** Count */
+            count: number;
+            /** In50 */
+            in50: number;
+            /** In80 */
+            in80: number;
+            /** In90 */
+            in90: number;
+            /** Crps Bps */
+            crps_bps: number;
+            /** Median Error Bps */
+            median_error_bps: number;
+            /** Random Walk Error Bps */
+            random_walk_error_bps: number;
         };
         /**
          * TradeOrder
@@ -311,6 +420,17 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** Unsupported */
+        Unsupported: {
+            /** Cycle */
+            cycle: number;
+            /** Symbol */
+            symbol: string;
+            /** Number */
+            number: string;
+            /** Text */
+            text: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -335,14 +455,22 @@ export type Cycle = components['schemas']['Cycle'];
 export type CycleDetail = components['schemas']['CycleDetail'];
 export type CycleSummary = components['schemas']['CycleSummary'];
 export type Decision = components['schemas']['Decision'];
+export type Evaluation = components['schemas']['Evaluation'];
+export type ExposureAdjusted = components['schemas']['ExposureAdjusted'];
 export type Fill = components['schemas']['Fill'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HeldPosition = components['schemas']['HeldPosition'];
+export type LiveCalibration = components['schemas']['LiveCalibration'];
 export type OrderWithFills = components['schemas']['OrderWithFills'];
+export type PUpBand = components['schemas']['PUpBand'];
 export type Portfolio = components['schemas']['Portfolio'];
 export type Position = components['schemas']['Position'];
+export type RationaleCheck = components['schemas']['RationaleCheck'];
 export type RestingStop = components['schemas']['RestingStop'];
+export type Segment = components['schemas']['Segment'];
+export type StepScores = components['schemas']['StepScores'];
 export type TradeOrder = components['schemas']['TradeOrder'];
+export type Unsupported = components['schemas']['Unsupported'];
 export type ValidationError = components['schemas']['ValidationError'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -446,6 +574,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluation_evaluation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"];
                 };
             };
         };
