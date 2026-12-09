@@ -371,8 +371,9 @@ trading.
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
-- [ ] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
+- [x] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
       cycles; the gap is what its picks and sides added (noise over a few days: say so)
+      (D-052)
 - [ ] Evaluation page in the dashboard
 - [ ] Actual closes on each cycle's forecast fans: the API returns the closes of the
       forecast hours once known, the cycle page draws them over the fans (D-050)

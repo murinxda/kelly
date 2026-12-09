@@ -1301,3 +1301,33 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   rationale compares symbols, so cross-symbol citations are legitimate); ask an LLM to
   judge the rationale (costly, and itself unverified).
 
+## D-052 — Exposure-adjusted return: Kelly against SPY at its own net exposure
+
+- **Date:** 2026-12-10 · **Status:** Proposed
+- **Choice:** `benchmark.py` cuts the journal's traded cycles (done or failed after
+  orders; dry runs change nothing on the account) into segments, from one cycle to the
+  next. Per segment:
+  - **Kelly:** the account's equity at the next cycle over its equity at this one, minus 1;
+  - **benchmark:** the net exposure Kelly decided at this cycle (approved sizes, longs
+    positive, shorts negative) times SPY's return between the two cycles' live prices;
+  - **SPY** held at 100%, for reference.
+  Returns compound over the segments; the gap Kelly − benchmark is what its picks and
+  sides added. Everything comes from the journal (equity and SPY's live price are in each
+  cycle's inputs): no data is fetched. Run by hand: `uv run python -m kelly.benchmark`.
+- **Why:** a book net long in a rising market gains without skill, and Kelly's net
+  exposure moves from cycle to cycle. Comparing with SPY at 100% would reward or punish
+  the exposure, not the choices; holding SPY at Kelly's own exposure keeps the market's
+  share out of the gap.
+- **Limits:**
+  - **Noise:** over a few days, a gap of a few tenths of a percent says nothing; it is
+    printed with that warning.
+  - **Beta:** SPY stands for the market, but QQQ, XLK or NVDA move more than SPY. Part of
+    the gap can be that extra market move, not skill.
+  - **Intended, not held, exposure:** the approved sizes, not the positions after the
+    fills; a partial fill or a stop between cycles makes them differ.
+  - The first local run had no traded cycle (only dry runs): the real numbers come from
+    the production journal.
+- **Alternatives:** regress Kelly's returns on SPY's (a measured beta, but not with a
+  few dozen segments); a benchmark per symbol, each position against its own ETF (closer,
+  but a cross-asset book has no single "own" benchmark).
+
