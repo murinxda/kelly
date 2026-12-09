@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import Conversation from "@/components/Conversation";
 import { Change, STATUS } from "@/components/DecisionTimeline";
 import FanChart, { FanLegend, type ForecastRecord } from "@/components/FanChart";
 import LocalTime from "@/components/LocalTime";
@@ -51,8 +52,12 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
     equity?: number;
     market_open?: boolean;
   };
-  const submissions = ((cycle.llm_output as { submissions?: Submission[] } | null)
-    ?.submissions ?? []) as Submission[];
+  const output = cycle.llm_output as {
+    submissions?: Submission[];
+    transcript?: React.ComponentProps<typeof Conversation>["transcript"]; // since D-047
+  } | null;
+  const submissions = output?.submissions ?? [];
+  const transcript = output?.transcript;
 
   return (
     <div className="grid gap-6">
@@ -89,12 +94,20 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
         )}
       </Section>
 
+      {/* The whole loop, for the cycles that kept it; it holds the prompt and the
+          submissions, shown apart below for the older cycles. */}
+      {transcript && (
+        <Section title="The agent's loop">
+          <Conversation prompt={cycle.prompt} transcript={transcript} />
+        </Section>
+      )}
+
       <Section title="What Kelly decided">
         <Decisions decisions={decisions} />
       </Section>
 
       {/* One submission is the book above; more show how the LLM answered the verdicts. */}
-      {submissions.length > 1 && (
+      {!transcript && submissions.length > 1 && (
         <Section title="Submissions to the risk engine">
           <Submissions submissions={submissions} />
         </Section>
@@ -104,7 +117,7 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
         <Orders orders={orders} />
       </Section>
 
-      {cycle.prompt && (
+      {!transcript && cycle.prompt && (
         <details className="rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900/60">
           <summary className="cursor-pointer text-base font-semibold text-zinc-900 dark:text-zinc-100">
             The prompt the LLM read
