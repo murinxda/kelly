@@ -41,3 +41,40 @@ export default function LocalTime({ iso }: { iso: string }) {
     </time>
   );
 }
+
+/** "4:20 PM", in the browser's zone and language (UTC on the server, as formatWhen). */
+export function LocalClock({ iso }: { iso: string }) {
+  const inBrowser = useInBrowser();
+  const text = new Date(iso).toLocaleTimeString(inBrowser ? undefined : "en-US", {
+    timeZone: inBrowser ? undefined : "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return (
+    <time dateTime={iso} title={formatWhen(iso, inBrowser, "America/New_York")}>
+      {text}
+    </time>
+  );
+}
+
+/** A day's heading in a chronology ("Tuesday, December 8"), shown only where the day
+ * changes from `previous`: which day a time falls on depends on the visitor's zone, so it
+ * is decided here, in the browser. */
+export function DayDivider({ iso, previous }: { iso: string; previous?: string }) {
+  const inBrowser = useInBrowser();
+  const day = (when: string) =>
+    new Date(when).toLocaleDateString(inBrowser ? undefined : "en-US", {
+      timeZone: inBrowser ? undefined : "UTC",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    });
+  if (previous !== undefined && day(previous) === day(iso)) return null;
+  return (
+    <div className="my-2 flex items-center gap-3 text-xs font-medium text-zinc-500">
+      <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+      {day(iso)}
+      <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+    </div>
+  );
+}

@@ -349,6 +349,8 @@ trading.
 - [x] Sidebar with icons, contrasted titles and cards
 - [x] Key figures on the overview: P&L since the start against SPY, unrealized P&L,
       exposure, last cycle
+- [x] Decision timeline as a chat with the agent: one message from Kelly per cycle, the
+      risk engine's reply when it bounded or changed something, a heading per day
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
