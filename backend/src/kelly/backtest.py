@@ -10,7 +10,10 @@ closes that followed. Baselines:
   same context (a distribution, for CRPS and coverage).
 """
 
+import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -27,6 +30,10 @@ from kelly.pipeline import HISTORY_DAYS, HORIZON
 from kelly.risk import MIN_EDGE
 from kelly.signals import compute_signals
 
+# The last run's results, frozen for the API (python -m kelly.backtest --json): the
+# backtest takes minutes of Timestral, too long for each call. Part of the package, so
+# it goes into the image.
+RESULTS_FILE = Path(__file__).with_name("backtest_results.json")
 TEST_SESSIONS = 30  # trading days with origins: about six weeks
 # First forecast bar of each origin, New York time. Live cycles run at about :20 past the
 # hour after the open, midday and before the close; the last complete bar is then the
@@ -189,7 +196,21 @@ def run_backtest(
     return pd.DataFrame(rows)
 
 
+def frozen(records: pd.DataFrame, computed_on: date) -> dict[str, Any]:
+    """The tables the script prints, as JSON-ready rows, with the run's date and size."""
+    p_up = calibration_table(records[records["step"] == HORIZON])
+    return {
+        "computed_on": computed_on.isoformat(),
+        "origins": int(records["origin"].nunique()),
+        "forecasts": len(records) // HORIZON,
+        "by_step": summarize(records, "step").reset_index().to_dict("records"),
+        "by_symbol": summarize(records, "symbol").reset_index().to_dict("records"),
+        "p_up": p_up.rename_axis("band").reset_index().to_dict("records"),
+    }
+
+
 if __name__ == "__main__":
+    import sys
     import time
 
     from kelly.broker import make_client
@@ -199,12 +220,13 @@ if __name__ == "__main__":
 
     settings = Settings()
     began = time.monotonic()
+    today = datetime.now(ZoneInfo("America/New_York")).date()
     records = run_backtest(
-        make_client(settings),
-        make_data_client(settings),
-        load_forecaster(),
-        datetime.now(ZoneInfo("America/New_York")).date(),
+        make_client(settings), make_data_client(settings), load_forecaster(), today
     )
+    if "--json" in sys.argv:
+        RESULTS_FILE.write_text(json.dumps(frozen(records, today), indent=1) + "\n")
+        print(f"Written to {RESULTS_FILE}\n")
     print(
         f"{records['origin'].nunique()} origins, {len(records) // HORIZON} forecasts, "
         f"{time.monotonic() - began:.0f} s\n"

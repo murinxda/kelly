@@ -1,5 +1,6 @@
+import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -8,8 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from kelly.backtest import SCORE_COLUMNS, frozen
+from kelly.evaluation import frozen_backtest
 from kelly.journal import Cycle, Decision, make_engine, save_cycle
 from kelly.main import api_token, app, bar_closes, journal
+from kelly.pipeline import HORIZON
 
 T1 = "2026-12-09T15:00:00+00:00"
 
@@ -122,3 +126,33 @@ def test_evaluation_of_an_empty_journal(tmp_path: Path) -> None:
     }
     assert body["rationale"] == {"cycles": 0, "checked": 0, "unsupported": []}
     assert body["exposure_adjusted"]["segments"] == []
+
+
+def test_frozen_backtest_round_trip(tmp_path: Path) -> None:
+    scores = dict.fromkeys(SCORE_COLUMNS, 0.5)
+    records = pd.DataFrame(
+        [
+            {"origin": origin, "symbol": symbol, "step": step, "p_up": 0.6}
+            | scores
+            | {"went_up": 1.0}
+            for origin in ("2026-12-01T15:00", "2026-12-01T17:00")
+            for symbol in ("SPY", "XLE")
+            for step in range(1, HORIZON + 1)
+        ]
+    )
+    path = tmp_path / "backtest_results.json"
+    assert frozen_backtest(path) is None  # never frozen: the page says so
+
+    path.write_text(json.dumps(frozen(records, date(2026, 12, 10))))
+    backtest = frozen_backtest(path)
+
+    assert backtest is not None
+    assert (backtest.computed_on, backtest.origins, backtest.forecasts) == (
+        date(2026, 12, 10),
+        2,
+        4,
+    )
+    assert [s.step for s in backtest.by_step] == list(range(1, HORIZON + 1))
+    assert [s.symbol for s in backtest.by_symbol] == ["SPY", "XLE"]
+    assert backtest.by_step[0].crps_timestral == 5000  # in basis points
+    assert [(b.band, b.count) for b in backtest.p_up] == [("long (p_up >= 0.55)", 4)]

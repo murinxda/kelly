@@ -1,13 +1,17 @@
 """The evaluation page's numbers (D-050, D-051, D-052), computed from the journal on each
 call: the live calibration, the rationale check and the exposure-adjusted return. The
-same functions as the scripts, gathered into one response."""
+same functions as the scripts, gathered into one response, with the backtest's last
+results (D-028), read from the file it froze them in."""
 
 from collections.abc import Callable
+from datetime import date
+from pathlib import Path
 
 import pandas as pd
 from pydantic import BaseModel
 from sqlalchemy import Engine
 
+from kelly.backtest import RESULTS_FILE
 from kelly.benchmark import Segment, compound, segments, traded_cycles
 from kelly.calibration import (
     forecast_points,
@@ -64,7 +68,45 @@ class ExposureAdjusted(BaseModel):
     spy: float
 
 
+class BacktestScores(BaseModel):
+    """The backtest's mean scores for one step ahead or one symbol (D-028): CRPS in basis
+    points, MASE, and the share inside the 80% range, for Timestral and its baselines."""
+
+    crps_timestral: float
+    crps_empirical: float
+    mase_timestral: float
+    mase_random_walk: float
+    mase_seasonal: float
+    in80_timestral: float
+    in80_empirical: float
+
+
+class BacktestStep(BacktestScores):
+    step: int
+
+
+class BacktestSymbol(BacktestScores):
+    symbol: str
+
+
+class Backtest(BaseModel):
+    computed_on: date
+    origins: int
+    forecasts: int
+    by_step: list[BacktestStep]
+    by_symbol: list[BacktestSymbol]
+    p_up: list[PUpBand]
+
+
+def frozen_backtest(path: Path = RESULTS_FILE) -> Backtest | None:
+    """The backtest's last results, or None if it was never frozen."""
+    if not path.exists():
+        return None
+    return Backtest.model_validate_json(path.read_text())
+
+
 class Evaluation(BaseModel):
+    backtest: Backtest | None
     calibration: LiveCalibration
     rationale: RationaleCheck
     exposure_adjusted: ExposureAdjusted
@@ -93,6 +135,7 @@ def read_evaluation(engine: Engine, closes: Closes) -> Evaluation:
     checked, unsupported = check_cycles(cycles)
     found = segments(traded_cycles(engine))
     return Evaluation(
+        backtest=frozen_backtest(),
         calibration=live_calibration(engine, closes),
         rationale=RationaleCheck(
             cycles=len(cycles), checked=checked, unsupported=unsupported

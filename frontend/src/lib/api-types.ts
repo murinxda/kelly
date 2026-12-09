@@ -100,6 +100,62 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Backtest */
+        Backtest: {
+            /**
+             * Computed On
+             * Format: date
+             */
+            computed_on: string;
+            /** Origins */
+            origins: number;
+            /** Forecasts */
+            forecasts: number;
+            /** By Step */
+            by_step: components["schemas"]["BacktestStep"][];
+            /** By Symbol */
+            by_symbol: components["schemas"]["BacktestSymbol"][];
+            /** P Up */
+            p_up: components["schemas"]["PUpBand"][];
+        };
+        /** BacktestStep */
+        BacktestStep: {
+            /** Crps Timestral */
+            crps_timestral: number;
+            /** Crps Empirical */
+            crps_empirical: number;
+            /** Mase Timestral */
+            mase_timestral: number;
+            /** Mase Random Walk */
+            mase_random_walk: number;
+            /** Mase Seasonal */
+            mase_seasonal: number;
+            /** In80 Timestral */
+            in80_timestral: number;
+            /** In80 Empirical */
+            in80_empirical: number;
+            /** Step */
+            step: number;
+        };
+        /** BacktestSymbol */
+        BacktestSymbol: {
+            /** Crps Timestral */
+            crps_timestral: number;
+            /** Crps Empirical */
+            crps_empirical: number;
+            /** Mase Timestral */
+            mase_timestral: number;
+            /** Mase Random Walk */
+            mase_random_walk: number;
+            /** Mase Seasonal */
+            mase_seasonal: number;
+            /** In80 Timestral */
+            in80_timestral: number;
+            /** In80 Empirical */
+            in80_empirical: number;
+            /** Symbol */
+            symbol: string;
+        };
         /**
          * Cycle
          * @description One run of the pipeline: what Kelly saw, what it asked the LLM, what came back.
@@ -227,6 +283,7 @@ export interface components {
         };
         /** Evaluation */
         Evaluation: {
+            backtest: components["schemas"]["Backtest"] | null;
             calibration: components["schemas"]["LiveCalibration"];
             rationale: components["schemas"]["RationaleCheck"];
             exposure_adjusted: components["schemas"]["ExposureAdjusted"];
@@ -451,6 +508,9 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type Backtest = components['schemas']['Backtest'];
+export type BacktestStep = components['schemas']['BacktestStep'];
+export type BacktestSymbol = components['schemas']['BacktestSymbol'];
 export type Cycle = components['schemas']['Cycle'];
 export type CycleDetail = components['schemas']['CycleDetail'];
 export type CycleSummary = components['schemas']['CycleSummary'];
