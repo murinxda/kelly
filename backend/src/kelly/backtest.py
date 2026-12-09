@@ -13,14 +13,13 @@ closes that followed. Baselines:
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
-from timestral import TimestralForecaster
 
 from kelly.forecast import forecast_prices
 from kelly.fred import FRED_SERIES, align_to_bars, get_fred_series
@@ -29,6 +28,10 @@ from kelly.market_data import UNIVERSE, get_hourly_bars
 from kelly.pipeline import HISTORY_DAYS, HORIZON
 from kelly.risk import MIN_EDGE
 from kelly.signals import compute_signals
+
+if TYPE_CHECKING:  # loaded only when the model is (forecast.load_forecaster): the
+    # API imports this module and must not load Timestral and torch
+    from timestral import TimestralForecaster
 
 # The last run's results, frozen for the API (python -m kelly.backtest --json): the
 # backtest takes minutes of Timestral, too long for each call. Part of the package, so
@@ -146,7 +149,7 @@ def calibration_table(records: pd.DataFrame) -> pd.DataFrame:
 def run_backtest(
     trading: TradingClient,
     data: StockHistoricalDataClient,
-    forecaster: TimestralForecaster,
+    forecaster: "TimestralForecaster",
     today: date,
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the

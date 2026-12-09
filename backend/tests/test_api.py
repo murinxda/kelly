@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -266,3 +268,14 @@ def test_with_a_token_set_a_call_must_carry_it(api: TestClient) -> None:
     )
     # The health check stays open: the deploy script calls it without a token.
     assert api.get("/health").status_code == 200
+
+
+def test_the_api_does_not_load_timestral() -> None:
+    # In a fresh interpreter: this one has loaded it already for other tests. Timestral
+    # and torch cost the API about 190 MB of RAM it never uses (only the worker forecasts).
+    code = "import sys, kelly.main; print('torch' in sys.modules, 'timestral' in sys.modules)"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+
+    assert result.stdout.split() == ["False", "False"]
