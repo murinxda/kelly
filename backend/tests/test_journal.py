@@ -14,7 +14,9 @@ from kelly.journal import (
     Fill,
     TradeOrder,
     UTCDateTime,
+    cycle_text,
     expired_symbols,
+    latest_cycle_id,
     latest_theses,
     load_cycle,
     make_engine,
@@ -327,3 +329,80 @@ def test_deadline_is_saved_with_the_decision() -> None:
     cycle_id = save_cycle(engine, cycle_at(15, "done", spy))
 
     assert load_cycle(engine, cycle_id).decisions[0].expires_at == LATER
+
+
+def test_cycle_text_shows_the_whole_cycle() -> None:
+    engine = make_engine("sqlite://")
+    cycle = full_cycle()
+    # Inputs and LLM output in the shapes run_cycle writes them.
+    cycle.inputs = {
+        "signals": {
+            "SPY": {
+                "price": 680.1,
+                "p_up": 0.58,
+                "median_return": 0.004,
+                "range_width": 0.012,
+            }
+        },
+        "positions": [{"symbol": "XLE", "qty": -51, "market_value": -3204.1}],
+        "equity": 100_000.0,
+        "market_open": True,
+        "expired": [],
+    }
+    cycle.llm_output = {
+        "submissions": [
+            {
+                "verdicts": [
+                    {
+                        "symbol": "SPY",
+                        "direction": "long",
+                        "size": 0.08,
+                        "approved_size": 0.08,
+                        "notes": ["stop at the agent's invalidation 672.5"],
+                    }
+                ]
+            }
+        ]
+    }
+    cycle.decisions[0].risk_note = "stop at the agent's invalidation 672.5"
+
+    text = cycle_text(load_cycle(engine, save_cycle(engine, cycle)))
+
+    for line in [
+        "Cycle 1: done, started 2026-12-07 15:20:00 UTC, 60 s",
+        "== Inputs: equity 100000.00, market open, expired: none",
+        "  position XLE -51 shares, -3204.10",
+        "  SPY       680.10  0.580   +0.40%   1.20%",
+        "Decide the book.",
+        "  SPY   long    8.0% -> long    8.0%  stop at the agent's invalidation 672.5",
+        "        thesis: Uptrend into CPI.",
+        "        notes: stop at the agent's invalidation 672.5",
+        "  kelly-1-SPY: buy 3 SPY, limit 680.5000, new",
+        "        filled 2 at 680.4033, 15:30:01 UTC",
+    ]:
+        assert line in text.splitlines(), line
+
+
+def test_cycle_text_of_a_cycle_that_failed_at_once() -> None:
+    failed = Cycle(
+        id=3,
+        started_at=datetime(2026, 12, 8, 15, 20, tzinfo=UTC),
+        status="failed",
+        error="RuntimeError: Alpaca is down",
+    )
+
+    assert cycle_text(failed) == (
+        "Cycle 3: failed, started 2026-12-08 15:20:00 UTC\n"
+        "Error: RuntimeError: Alpaca is down"
+    )
+
+
+def test_latest_cycle_is_the_last_started() -> None:
+    engine = make_engine("sqlite://")
+    with pytest.raises(LookupError):
+        latest_cycle_id(engine)
+
+    save_cycle(engine, cycle_at(15, "done"))
+    last = save_cycle(engine, cycle_at(16, "failed"))
+
+    assert latest_cycle_id(engine) == last

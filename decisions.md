@@ -312,7 +312,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   query would have to quote it.
   Fixed fields (symbol, size, quantity, price) are columns; snapshots whose shape will grow
   with Kelly (inputs Kelly saw, the LLM's raw output) are JSON columns. The same code runs on
-  SQLite locally and Postgres on the server.
+  SQLite locally and Postgres on the server (a managed one, Neon: D-041).
 - **Why:**
   - A SQLModel table is also a Pydantic model, like the rest of the code: the read API
     (step 10) can return rows directly, with no second set of schemas to keep in sync.
@@ -413,6 +413,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
     what it did, which theses held or broke, what it would do differently. The review is saved
     in the journal and shown to the next cycles as notes, not as rules.
+    *Update 2026-12-08 (Proposed): postponed and optional, with the news (step 13).
+    Trading live comes first: the reflection needs days of track record to say anything,
+    and a review of the day reads best with the day's news.*
   - **No order tool.** The agent never places orders itself: execution stays in code (D-016),
     with idempotent `client_order_id`s and the stops of D-021.
 - **Why:**
@@ -628,6 +631,35 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
+## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:** `backend/Dockerfile`, two stages.
+  - **Base image:** `python:3.12-slim` (Debian). Same Python as `.python-version`; torch
+    and pandas ship Linux wheels for it (Alpine's musl would force builds from source).
+  - **Dependencies:** the build stage copies uv (pinned, 0.13.12) and runs
+    `uv sync --locked --no-dev`: exactly the versions in `uv.lock`, as in CI, without the dev
+    tools. Dependencies install first, alone, so changing the code does not reinstall them.
+    git is installed there only, for Timestral's GitHub source.
+  - **CPU-only torch:** nothing to add: `pyproject.toml` already takes torch from the
+    PyTorch CPU index on Linux.
+  - **Runtime stage:** only Python and the `.venv` (no uv, no git), run as a plain user
+    `kelly`, not root.
+  - **Timestral weights downloaded at the first forecast, not baked in:** `HF_HOME` is
+    `/data/huggingface`; mount a volume there so the download (about 840 MB) happens once.
+  - **Start:** `uvicorn kelly.main:app --host 0.0.0.0 --port 8000`. Secrets come from the
+    environment (`--env-file .env`), never from the image.
+- **Why:**
+  - Weights in a volume keep the image smaller and the build fast, and code changes never
+    ship the 840 MB again. The cost is one download at the first start on the server.
+    CI's `HF_HUB_OFFLINE=1` is unaffected: CI does not build the image.
+  - A non-root user limits what a bug in the app can do in the container.
+- **Alternatives:** bake the weights in at build time (no download at start, but an image
+  about 840 MB bigger, rebuilt with every code change); a single stage (simpler, but uv and
+  git stay in the image).
+- **Later (after step 8):** Docker Compose with the API, the worker and Postgres, using this
+  same image.
+
 ## D-030 — Two paper accounts: one for tests, one for the demo
 
 - **Date:** 2026-12-08 · **Status:** Decided
@@ -808,6 +840,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a random id (a retry could not find the order it sent); sending first
   and reading back only on Alpaca's "id already used" error (depends on the wording of an
   error message); one `Fill` per execution (later, if the fill rate needs it).
+- **Checked on the test account (2026-12-08, cycle 2):** two IOC orders, both partly
+  filled (51 of 79 XLE sold short, 17 of 32 XLV bought). The position read right after
+  each fill was already up to date: the stops rest at Alpaca on exactly 51 and 17 shares,
+  with the trails of the stops the risk engine accepted (2.11% and 1.84%).
 
 ## D-037 — One cycle in the journal: saved as running first, decisions before orders
 
@@ -924,3 +960,31 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   forecast horizon that moves little in an hour); a scheduling library such as APScheduler
   (runs jobs in threads, where the alarm does not work); a `DRY_RUN` environment variable
   (one more setting for the same switch).
+
+## D-041 — Production journal on a managed Postgres (Neon); Docker for the API and worker only
+
+- **Date:** 2026-12-08 · **Status:** Proposed
+- **Choice:**
+  - In production the journal lives on a **managed Postgres, Neon's free plan**, reached
+    through `DATABASE_URL` (`postgresql+psycopg://...?sslmode=require`) with the **psycopg**
+    driver (`psycopg[binary]`: compiled, nothing to install in the image).
+  - **SQLite stays the local default**: a laptop's `.env` does not set `DATABASE_URL`. The
+    production URL is passed for a single command when reading the production journal
+    (`DATABASE_URL=... python -m kelly.journal`), so a laptop run on the test account never
+    writes into the demo's journal (D-030).
+  - Each pooled connection is **checked before use** (`pool_pre_ping`): Neon closes idle
+    connections when it suspends the database, and a dead connection would otherwise fail
+    the next cycle.
+  - **Docker Compose runs the API and the worker only**, from the same image (D-029); there
+    is no Postgres container.
+- **Why:**
+  - Nothing to run or back up for the database, and the journal (the demo's evidence)
+    survives the VM. It can be read from a laptop to debug.
+  - The worker still needs a machine always on with about 1.5 GB of RAM for Timestral, which
+    free container plans do not give: a small VM runs the image.
+- **Costs:** an external dependency; the free database wakes up in a fraction of a second at
+  the first query after an idle spell (three cycles a day: negligible). The free plan's
+  limits are far above a journal of a few MB.
+- **Alternatives:** a Postgres container next to the worker (a volume and backups to look
+  after); SQLite on a VM volume (works, a single writer, but the journal goes with the VM and
+  cannot be read from a laptop).

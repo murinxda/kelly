@@ -1,0 +1,10 @@
+# Only pyproject.toml, uv.lock and src/ go into the image.
+.env
+.venv/
+tests/
+*.db
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store

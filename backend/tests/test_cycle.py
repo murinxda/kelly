@@ -276,7 +276,7 @@ def test_cycle_records_the_decision_before_its_orders(
     [submission] = saved.llm_output["submissions"]
     assert submission["verdicts"][0]["approved_size"] == 0.08
     spy = next(d for d in saved.decisions if d.symbol == "SPY")
-    assert (spy.size, spy.approved_size) == (0.10, 0.08)
+    assert (spy.size, spy.approved_size, spy.approved_direction) == (0.10, 0.08, "long")
     assert spy.risk_note == (
         "cut to 0.08 by the net limit; SPY: price moved +0.40% since the decision"
     )
@@ -409,9 +409,22 @@ def test_summary_reads_in_a_few_lines() -> None:
         finished_at=datetime(2026, 12, 8, 15, 23, 12, tzinfo=UTC),
         status="done",
         decisions=[
-            Decision(**SPY_LONG.model_dump(), approved_size=0.08, risk_note="cut"),
-            Decision(**FLATS[0].model_dump(), approved_size=0.0),
-            Decision(**FLATS[1].model_dump(), approved_size=0.0),
+            Decision(
+                **SPY_LONG.model_dump(),
+                approved_size=0.08,
+                approved_direction="long",
+                risk_note="cut",
+            ),
+            # Proposed flat, kept short by the risk engine: the market was closed.
+            Decision(
+                **FLATS[0].model_dump(),
+                approved_size=0.032,
+                approved_direction="short",
+                risk_note="kept at -0.0320: market closed",
+            ),
+            Decision(
+                **FLATS[1].model_dump(), approved_size=0.0, approved_direction="flat"
+            ),
         ],
         orders=[
             TradeOrder(
@@ -427,8 +440,9 @@ def test_summary_reads_in_a_few_lines() -> None:
 
     assert cycle.summary(journaled) == (
         "cycle 7 done in 132 s\n"
-        "  SPY   long   10.0% ->   8.0%  cut\n"
-        "  flat: QQQ, XLK\n"
+        "  SPY   long   10.0% -> long    8.0%  cut\n"
+        "  QQQ   flat    0.0% -> short   3.2%  kept at -0.0320: market closed\n"
+        "  flat: XLK\n"
         "  order SPY buy 80: canceled, 30 filled"
     )
 
@@ -445,3 +459,33 @@ def test_cycle_logs_its_steps_and_summary(
     assert "equity 100000.00, 0 positions, market open" in messages
     assert "sending orders" in messages
     assert messages[-1].startswith(f"cycle {cycle_id} done in ")
+
+
+def test_decision_records_the_side_the_risk_engine_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The LLM closes SPY, but the market is closed: the risk engine keeps the short.
+    flat_spy = no_edge("SPY", 0.5)
+    kept = Verdict(
+        symbol="SPY",
+        direction="short",
+        size=0.0,
+        approved_size=0.032,
+        notes=["kept at -0.0320: market closed"],
+    )
+    decided = (
+        "the prompt",
+        Targets(targets=[flat_spy, *FLATS]),
+        [Submission(targets=[flat_spy], verdicts=[kept])],
+    )
+
+    engine, cycle_id, _ = cycle_run(
+        monkeypatch, market_open=False, decide_book=lambda *args: decided
+    )
+
+    spy = next(d for d in load_cycle(engine, cycle_id).decisions if d.symbol == "SPY")
+    assert (spy.direction, spy.approved_direction, spy.approved_size) == (
+        "flat",
+        "short",
+        0.032,
+    )

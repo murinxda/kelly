@@ -74,6 +74,41 @@ cd backend
 uv run python -m kelly.worker --once --dry-run
 ```
 
+Read a cycle from the journal (inputs, prompt, each submission with the risk engine's
+verdict, decisions with their thesis and notes, orders and fills); without an id, the last
+cycle:
+
+```bash
+cd backend
+uv run python -m kelly.journal [cycle_id]
+```
+
+Run the backend in Docker (the image does not hold the Timestral weights: the `kelly-hf`
+volume keeps them after the first download, see `decisions.md`, D-029):
+
+```bash
+cd backend
+docker build -t kelly-backend .
+docker run --rm -p 8000:8000 --env-file .env -v kelly-hf:/data/huggingface kelly-backend
+```
+
+The same image runs the modules above, for example
+`docker run --rm --env-file .env -v kelly-hf:/data/huggingface kelly-backend python -m kelly.pipeline`.
+
+In production, Docker Compose runs the API and the worker from that image, restarted if
+they stop. The journal is the managed Postgres at `DATABASE_URL` (there is no database
+container, D-041), so `backend/.env` on the server must set it, with the production Alpaca
+keys (D-030); Compose refuses to start without it. Every `docker compose` command reads it:
+
+```bash
+cd backend
+docker compose up -d --build     # start, or update after a git pull
+docker compose logs -f worker    # the cycles and their summaries
+docker compose run --rm worker python -m kelly.worker --once --dry-run
+docker compose run --rm worker python -m kelly.journal   # the last cycle
+docker compose down
+```
+
 Checks:
 
 ```bash
