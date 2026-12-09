@@ -374,7 +374,7 @@ def test_cycle_text_shows_the_whole_cycle() -> None:
         "  position XLE -51 shares, -3204.10",
         "  SPY       680.10  0.580   +0.40%   1.20%",
         "Decide the book.",
-        "  SPY   long    8.0% ->   8.0%  stop at the agent's invalidation 672.5",
+        "  SPY   long    8.0% -> long    8.0%  stop at the agent's invalidation 672.5",
         "        thesis: Uptrend into CPI.",
         "        notes: stop at the agent's invalidation 672.5",
         "  kelly-1-SPY: buy 3 SPY, limit 680.5000, new",

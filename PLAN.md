@@ -295,7 +295,10 @@ trading.
 - [x] First orders on the test account: one cycle without `--dry-run` during a session
       (`worker --once`); check the fills, the stops resting at Alpaca, partial fills, and
       that the position read right after a fill is up to date (cycle 2, D-036)
-- [ ] The journal on a managed Postgres in production (Neon): a Postgres driver, stale
+- [x] The side the risk engine kept saved with each decision (`approved_direction`), before
+      the production journal fills up: a position kept while the market is closed read as
+      the LLM's proposal (flat)
+- [x] The journal on a managed Postgres in production (Neon): a Postgres driver, stale
       connections checked before use; SQLite stays the local default (D-041)
 - [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
       the database is the remote URL, not a container

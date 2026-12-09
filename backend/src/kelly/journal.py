@@ -71,6 +71,9 @@ class Decision(TargetPosition, table=True):
     id: int | None = Field(default=None, primary_key=True)
     cycle_id: int | None = Field(default=None, foreign_key="cycle.id", index=True)
     approved_size: float | None = None  # after the risk engine
+    # The side the risk engine kept: it differs from `direction` when it holds a position
+    # the LLM proposed to close (market closed) or refuses one (no edge, stop too wide).
+    approved_direction: str | None = None
     risk_note: str | None = None  # why the risk engine changed it, if it did
     # When the position's horizon passes: set at its opening, kept while it is (D-027).
     expires_at: datetime | None = Field(default=None, sa_type=UTCDateTime)
@@ -247,6 +250,24 @@ def latest_cycle_id(engine: Engine) -> int:
     return cycle_id
 
 
+def change_text(
+    direction: str, size: float, approved_direction: str, approved_size: float
+) -> str:
+    """What was proposed and what the risk engine kept: `flat 0.0% -> short 3.2%`."""
+    return f"{direction:<5} {size:6.1%} -> {approved_direction:<5} {approved_size:6.1%}"
+
+
+def decision_change(d: Decision) -> str:
+    """A decision's proposal and what the risk engine kept. A row saved before
+    `approved_direction` existed reads the proposed direction instead."""
+    return change_text(
+        d.direction,
+        d.size,
+        d.approved_direction or d.direction,
+        d.approved_size or 0.0,
+    )
+
+
 def cycle_text(cycle: Cycle) -> str:
     """One cycle in full, as text: to debug a cycle without writing SQL.
 
@@ -289,18 +310,21 @@ def cycle_text(cycle: Cycle) -> str:
     submissions = (cycle.llm_output or {}).get("submissions", [])
     for i, submission in enumerate(submissions, 1):
         lines += ["", f"== Submission {i}: proposed -> approved by the risk engine"]
+        # The verdict holds the side the risk engine kept; the proposal is the target.
+        proposed = {t["symbol"]: t for t in submission.get("targets", [])}
         for v in submission["verdicts"]:
-            notes = "; ".join(v["notes"])
+            asked = proposed.get(v["symbol"], v)
+            change = change_text(
+                asked["direction"], v["size"], v["direction"], v["approved_size"]
+            )
             lines.append(
-                f"  {v['symbol']:<5} {v['direction']:<5} {v['size']:6.1%} -> "
-                f"{v['approved_size']:6.1%}  {notes}".rstrip()
+                f"  {v['symbol']:<5} {change}  {'; '.join(v['notes'])}".rstrip()
             )
 
     if cycle.decisions:
         lines += ["", "== Decisions"]
     for d in cycle.decisions:
-        approved = d.approved_size or 0.0
-        line = f"  {d.symbol:<5} {d.direction:<5} {d.size:6.1%} -> {approved:6.1%}"
+        line = f"  {d.symbol:<5} {decision_change(d)}"
         if d.direction != "flat":
             line += (
                 f", confidence {d.confidence:.2f}, horizon {d.horizon_hours} h,"

@@ -34,6 +34,7 @@ from kelly.journal import (
     Cycle,
     Decision,
     TradeOrder,
+    decision_change,
     expired_symbols,
     latest_theses,
     save_cycle,
@@ -118,10 +119,8 @@ def summary(cycle: Cycle) -> str:
         if d.direction == "flat" and not d.risk_note:
             quiet.append(d.symbol)
             continue
-        approved = d.approved_size or 0.0
         lines.append(
-            f"  {d.symbol:<5} {d.direction:<5} {d.size:6.1%} -> {approved:6.1%}"
-            f"  {d.risk_note or ''}".rstrip()
+            f"  {d.symbol:<5} {decision_change(d)}  {d.risk_note or ''}".rstrip()
         )
     if quiet:
         lines.append(f"  flat: {', '.join(quiet)}")
@@ -196,6 +195,7 @@ def steps(
         decision = Decision(**target.model_dump())
         verdict = by_symbol.get(target.symbol)
         decision.approved_size = verdict.approved_size if verdict else target.size
+        decision.approved_direction = verdict.direction if verdict else target.direction
         decision.risk_note = "; ".join(verdict.notes if verdict else []) or None
         set_deadline(
             decision,
