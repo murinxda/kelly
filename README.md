@@ -130,9 +130,10 @@ IPv4 (GitHub and some APIs are IPv4 only), SSH by key. Once, on the VM:
    downloads the weights; `python -m kelly.journal` reads it back. Then `docker compose up -d`.
 
 Updates are automatic (D-043): when CI passes on `main`, the Deploy workflow runs
-`backend/deploy.sh` on the VM over SSH. The script pulls `main`, builds the image while the
-old containers run, waits for a running cycle to end (30 minutes at most), then restarts
-them. By hand, on the VM: `~/kelly/backend/deploy.sh`. To set it up once:
+`backend/deploy.sh` on the VM over SSH. The script moves to the commit whose CI passed (never
+an unchecked later one, never back), builds the image while the old containers run, waits
+for a running cycle to end (30 minutes at most), then restarts them. By hand, on the VM:
+`~/kelly/backend/deploy.sh [sha]` (without a sha, the latest `main`). To set it up once:
 
 1. Make a key for GitHub on your machine, `ssh-keygen -t ed25519 -N "" -f kelly-actions`,
    and allow it on the VM to run the script only: append to `~/.ssh/authorized_keys`
