@@ -49,7 +49,8 @@ export function explainNote(note: string): string {
     return `Dry run: the order to ${m[1]} ${m[2]} shares was not sent.`;
   }
   if (text === "not easy to borrow, no short opened or grown") {
-    return "Alpaca could not borrow the shares: no short opened or grown.";
+    // Kelly's own rule (D-031): Alpaca is never asked for a symbol not easy to borrow.
+    return "Not easy to borrow: Kelly opens or grows no short on it.";
   }
   if (text === "no usable live quote, opening skipped") {
     return "No usable live quote: the position was not opened.";

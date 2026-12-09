@@ -68,6 +68,10 @@ test("the execution's notes lose their symbol", () => {
     "Dry run: the order to buy 51 shares was not sent.",
   );
   assert.equal(
+    explainNote("XLE: not easy to borrow, no short opened or grown"),
+    "Not easy to borrow: Kelly opens or grows no short on it.",
+  );
+  assert.equal(
     explainNote("XLF: price moved +0.84% since the decision, beyond 0.60% (0.5 of its forecast range), opening skipped"),
     "Not opened: the price moved +0.84% since the decision, more than the 0.60% allowed.",
   );
