@@ -5,6 +5,8 @@
 // Client-side only for the hover; the data comes ready from the server.
 import { useState } from "react";
 
+import { formatWhen, useInBrowser } from "./LocalTime";
+
 export type Series = {
   name: string;
   slot: 1 | 2; // categorical slot of the validated palette, in fixed order
@@ -14,7 +16,7 @@ export type Series = {
 export type Reference = { value: number; label: string };
 
 type Props = {
-  labels: string[]; // x-axis: one per point, oldest first
+  times: string[]; // x-axis: one ISO time per point, oldest first, or "now"
   series: Series[];
   references?: Reference[];
   unit: "index" | "percent";
@@ -29,8 +31,11 @@ function format(value: number, unit: Props["unit"]): string {
   return unit === "percent" ? `${Number(value.toFixed(1))}%` : value.toFixed(2);
 }
 
-export default function LineChart({ labels, series, references = [], unit, caption }: Props) {
+export default function LineChart({ times, series, references = [], unit, caption }: Props) {
   const [hover, setHover] = useState<number | null>(null);
+  // In the visitor's time zone, once in the browser (LocalTime explains why).
+  const inBrowser = useInBrowser();
+  const labels = times.map((t) => (t === "now" ? "now" : formatWhen(t, inBrowser)));
 
   const values = series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   values.push(...references.map((r) => r.value));
@@ -152,6 +157,9 @@ export default function LineChart({ labels, series, references = [], unit, capti
           style={{ left: `${(x(hover) / WIDTH) * 100}%` }}
         >
           <div className="text-zinc-500">{labels[hover]}</div>
+          {times[hover] !== "now" && (
+            <div className="text-zinc-500">{formatWhen(times[hover], inBrowser, "America/New_York")}</div>
+          )}
           {series.map((s) => (
             <div key={s.name} className="flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-3" style={{ background: `var(--series-${s.slot})` }} />

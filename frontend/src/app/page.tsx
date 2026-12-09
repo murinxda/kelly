@@ -1,4 +1,5 @@
 import LineChart from "@/components/LineChart";
+import LocalTime from "@/components/LocalTime";
 import { getCycles, getPortfolio, type CycleSummary, type Portfolio } from "@/lib/api";
 
 // The overview: Kelly's book now and its last cycles. Each section is filled in by the
@@ -34,7 +35,11 @@ export default async function Home() {
         {cycles.ok ? (
           <p>
             {cycles.data.length} cycles
-            {latest && `, the last #${latest.id} (${latest.status}) started ${latest.started_at}`}
+            {latest && (
+              <>
+                , the last #{latest.id} ({latest.status}) started <LocalTime iso={latest.started_at} />
+              </>
+            )}
           </p>
         ) : (
           <Unavailable error={cycles.error} />
@@ -49,16 +54,6 @@ function measured(cycles: CycleSummary[]): CycleSummary[] {
   return cycles.filter((c) => c.equity !== null).reverse();
 }
 
-function when(iso: string): string {
-  return new Date(iso).toLocaleString("en-US", {
-    timeZone: "America/New_York",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 // SPY is the market's reference, not a benchmark: it is always 100% long, while Kelly runs
 // a long/short book with a capped net exposure (judging the decisions is step 12's job).
 // Both indexed to 100 at the first cycle: one axis, never two (equity and SPY's price
@@ -71,7 +66,7 @@ function EquityChart({ cycles, now }: { cycles: CycleSummary[]; now: Portfolio }
   return (
     <>
     <LineChart
-      labels={[...points.map((c) => when(c.started_at)), "now"]}
+      times={[...points.map((c) => c.started_at), "now"]}
       series={[
         {
           name: "Kelly",
@@ -105,7 +100,7 @@ function ExposureChart({ cycles, now }: { cycles: CycleSummary[]; now: Portfolio
   const maxNet = now.max_net;
   return (
     <LineChart
-      labels={[...points.map((c) => when(c.started_at)), "now"]}
+      times={[...points.map((c) => c.started_at), "now"]}
       series={[
         { name: "Gross", slot: 1, values: [...points.map((c) => pct(c.gross)), pct(now.gross)] },
         { name: "Net", slot: 2, values: [...points.map((c) => pct(c.net)), pct(now.net)] },

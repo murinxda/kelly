@@ -327,6 +327,8 @@ trading.
 - [x] Equity with SPY as the market's reference (both indexed to 100 at the first cycle: one
       axis; not a benchmark, SPY is always 100% long), gross and net exposure against the
       risk engine's limits; each ends at the book now
+- [x] Dates in the visitor's own time zone and language (formatted in the browser: the
+      cached server pages show UTC until then), New York's market time on hover
 - [ ] Open positions table
 - [ ] Decision timeline
 - [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
