@@ -309,7 +309,10 @@ trading.
       README. **Kelly starts trading live.**
 
 ### 10. `read-api` — data for the dashboard
-- [ ] Endpoints: equity, exposure, open positions
+- [x] Unrealized P&L read with each position (for the dashboard; the cycle does not use it)
+- [ ] Endpoint `/portfolio`: the book now from Alpaca (equity, gross and net exposure
+      against the risk engine's limits, positions with their stop), each position with the
+      thesis Kelly holds it for, from the journal (D-044)
 - [ ] Endpoints: list of cycles, one cycle in detail
 
 ### 11. `dashboard` — the read-only view
