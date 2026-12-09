@@ -340,9 +340,11 @@ trading.
 - [x] The journal keeps each cycle's forecasts: 7 quantiles per hour ahead and the last 24
       closes per symbol (about 20 KB a cycle), for the fan charts and live calibration
       (D-046)
-- [ ] Cycle page: signals, the LLM's reasoning and submissions with the risk engine's
+- [x] Cycle page: signals, the LLM's reasoning and submissions with the risk engine's
       verdicts, orders and fills; the timeline links to it
-- [ ] Forecast fan charts on the cycle page, for the cycles that kept their forecasts
+- [x] Forecast fan charts on the cycle page, for the cycles that kept their forecasts:
+      per symbol, the last 24 closes, the median and the 50/80/90% ranges for the 7 hours
+      ahead, and the agent's target and invalidation where it took a position
 - [ ] Deploy on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
