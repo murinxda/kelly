@@ -1045,3 +1045,29 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** the VM polling `main` on a timer (no secret at GitHub and no inbound
   access, but deploys seen only in the VM's logs); deploying by hand after each merge.
 
+## D-044 — The dashboard shows Kelly, not the account
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - The dashboard is about **Kelly's reasoning and cycles**, not a copy of Alpaca's own
+    dashboard: no account details (cash, buying power, entry prices, day P&L) and no equity
+    chart from Alpaca.
+  - `GET /portfolio` gives the book **now**, read live from Alpaca (it moves between cycles:
+    prices, triggered stops): equity, gross and net exposure next to the risk engine's
+    limits (D-003), and per position its side, weight, unrealized P&L and the trailing stop
+    resting at Alpaca.
+  - Each position carries **the thesis Kelly holds it for**, from the journal (the last
+    completed cycle, D-037): confidence, rationale, thesis, target, invalidation and when
+    its horizon passes. A position no thesis explains is still shown, with none.
+  - The equity over time comes later from the journal (the equity at each cycle, with the
+    cycles list): Kelly's curve, marked by its decisions.
+  - **The existing models are reused**, not copied: each position is the broker's
+    `Position` (which only gains the unrealized P&L), its `RestingStop` and its journal
+    `Decision` whole. The logic lives in `portfolio.py`; `main.py` only holds the routes.
+    The API's shape follows the journal's, so there is one definition to keep; Decimal
+    prices arrive as text, which the dashboard turns into numbers.
+- **Why:** what a reviewer cannot see anywhere else is why Kelly holds what it holds and
+  how each cycle decided it.
+- **Alternatives:** the account's equity curve and P&L from Alpaca (already in Alpaca's
+  dashboard); the book from the journal only (stale between cycles).
+

@@ -21,6 +21,7 @@ class Position(BaseModel):
     qty: float
     side: str
     market_value: float
+    unrealized_pl: float | None = None  # for the dashboard; the cycle does not use it
 
 
 def make_client(settings: Settings) -> TradingClient:
@@ -57,6 +58,7 @@ def get_positions(client: TradingClient) -> list[Position]:
                 qty=position.qty,
                 side=position.side.value,
                 market_value=position.market_value,
+                unrealized_pl=position.unrealized_pl,
             )
         )
     return positions

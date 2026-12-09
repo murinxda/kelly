@@ -41,6 +41,7 @@ def test_get_positions_long_and_short() -> None:
             qty="10",
             side=PositionSide.LONG,
             market_value="6000",
+            unrealized_pl="120.5",
         ),
         MagicMock(
             spec=AlpacaPosition,
@@ -48,12 +49,17 @@ def test_get_positions_long_and_short() -> None:
             qty="-5",
             side=PositionSide.SHORT,
             market_value="-2500",
+            unrealized_pl="-40",
         ),
     ]
 
     assert get_positions(client) == [
-        Position(symbol="SPY", qty=10, side="long", market_value=6000),
-        Position(symbol="QQQ", qty=-5, side="short", market_value=-2500),
+        Position(
+            symbol="SPY", qty=10, side="long", market_value=6000, unrealized_pl=120.5
+        ),
+        Position(
+            symbol="QQQ", qty=-5, side="short", market_value=-2500, unrealized_pl=-40
+        ),
     ]
 
 
