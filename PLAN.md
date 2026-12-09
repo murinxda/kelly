@@ -359,7 +359,7 @@ trading.
 - [x] The cycle page shows the whole loop as a chat: reasoning, tool calls, verdicts
 - [x] Deploy, 1/3: the API asks for a token, which the dashboard sends from its server
       (D-049)
-- [ ] Deploy, 2/3: HTTPS in front of the API on the VM (Caddy), port 8000 no longer
+- [x] Deploy, 2/3: HTTPS in front of the API on the VM (Caddy), port 8000 no longer
       published
 - [ ] Deploy, 3/3: the dashboard on Vercel
 

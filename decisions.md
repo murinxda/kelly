@@ -1167,3 +1167,30 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** the prompt alone (reduces the errors, does not guarantee the first
   submission passes); separate schemas for flat and long/short targets (a `oneOf` Mistral's
   strict mode handles poorly, and a bigger change than the problem).
+
+## D-049 — The dashboard on Vercel, the API behind HTTPS and a token
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - The dashboard (Next.js) runs on **Vercel**; it calls the API from its server only, so
+    the API needs one caller, never the visitors' browsers.
+  - On the VM, **Caddy** stands in front of the API: HTTPS with a Let's Encrypt
+    certificate, renewed by itself, relayed to the API over Compose's network. Only port
+    443 opens in Lightsail's firewall (the certificate is checked over TLS on 443); the
+    API's port 8000 is no longer published.
+  - The name: `KELLY_API_HOST`. Without a domain of our own, the VM's IP as an
+    **sslip.io** name (`63-188-221-124.sslip.io`), a free DNS that answers that IP.
+  - A **token**: with `KELLY_API_TOKEN` set, every call but `/health` must carry
+    `Authorization: Bearer <token>`, compared in constant time. The dashboard sends it from
+    its server (no `NEXT_PUBLIC_` prefix: it never reaches a browser). Unset on a laptop.
+- **Why:** Vercel handles the frontend's cache, builds and HTTPS with no server to run
+  (the reason we chose it over serving the dashboard from the VM). The API holds the
+  account's book: on the internet, it must be encrypted and closed to anyone else.
+- **Costs:** a third container (Caddy, a few MB of RAM); the API's door is a single shared
+  token, to rotate by hand on both sides; sslip.io is a third party the name depends on
+  (a domain of our own removes it). The dashboard itself is public, read-only.
+- **Alternatives:** the dashboard on the VM next to the API (no cross-site call, but we
+  run the frontend's server, cache and HTTPS ourselves); Vercel's outgoing IPs allowed in
+  the firewall (they are not fixed on the free plan); a tunnel (Cloudflare, Tailscale:
+  one more account and agent for the same result).
+

@@ -116,15 +116,18 @@ IPv4 (GitHub and some APIs are IPv4 only), SSH by key. Once, on the VM:
    add the user to the `docker` group, and add 2 GB of swap (headroom for the image build).
 2. Secure it: `sudo apt-get full-upgrade` then reboot if asked, `unattended-upgrades` for
    daily security updates, `PermitRootLogin no`, and `ufw` denying all incoming traffic but
-   SSH. In the provider's firewall (Lightsail: Networking), keep only port 22 open.
-   **Docker bypasses `ufw` for published ports**, so the API's port 8000 is closed only by
-   the provider's firewall: do not open it there until the API is protected.
+   SSH. In the provider's firewall (Lightsail: Networking), open only ports 22 and 443.
+   **Docker bypasses `ufw` for published ports**, so the provider's firewall is the one
+   that counts. The API's port 8000 is not published: only Caddy reaches it (D-049).
 3. Clone with a read-only deploy key: `ssh-keygen -t ed25519 -f ~/.ssh/kelly_deploy`, add
    the public key in GitHub (Settings, Deploy keys, write access unticked), point
    `github.com` to that key in `~/.ssh/config`, then `git clone git@github.com:murinxda/kelly.git`.
 4. `cd kelly/backend && cp .env.example .env && chmod 600 .env`, then fill in the
    **production** Alpaca keys, the Mistral key and the Neon URL with `postgresql+psycopg://`
-   in place of `postgresql://`.
+   in place of `postgresql://`. For the dashboard (D-049): `KELLY_API_TOKEN`, a long random
+   string (`openssl rand -hex 32`), and `KELLY_API_HOST`, the API's public name (without a
+   domain, the VM's IP with dashes and `.sslip.io`). Caddy gets its HTTPS certificate on
+   the first start; `curl https://$KELLY_API_HOST/health` answers `{"status":"ok"}`.
 5. Check before trading: `docker compose run --rm worker python -m kelly.broker` must show
    the production account; one `--once --dry-run` cycle creates the tables in Neon and
    downloads the weights; `python -m kelly.journal` reads it back. Then `docker compose up -d`.
