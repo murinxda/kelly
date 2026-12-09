@@ -329,6 +329,8 @@ trading.
       risk engine's limits; each ends at the book now
 - [x] Dates in the visitor's own time zone and language (formatted in the browser: the
       cached server pages show UTC until then), New York's market time on hover
+- [x] Fix seen in the first production cycle: an invalidation within half a cent of the
+      noise or max-loss bound is the agent's own level, not "moved from 717.45 to 717.45"
 - [ ] Open positions table
 - [ ] Decision timeline
 - [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders
