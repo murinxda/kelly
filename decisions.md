@@ -988,3 +988,30 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** a Postgres container next to the worker (a volume and backups to look
   after); SQLite on a VM volume (works, a single writer, but the journal goes with the VM and
   cannot be read from a laptop).
+
+## D-042 — The VM: Lightsail in Frankfurt, 4 GB, locked down to SSH
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:**
+  - An **AWS Lightsail** instance in **Frankfurt**: Ubuntu 24.04 LTS, **4 GB of RAM**, a
+    static IPv4. It runs the Compose stack (D-041) with the production Alpaca account (D-030).
+  - **4 GB, not 2:** a full dry-run cycle in the production image peaks at **2.0 GB** (Linux
+    `VmHWM`, measured 2026-12-09), then holds 1.1 GB. 2 GB of swap covers the image build.
+  - **IPv4:** the image build clones Timestral from GitHub, which has no IPv6; an IPv6-only VM
+    would also depend on every API having IPv6.
+  - **Locked down:** security updates applied and then daily (`unattended-upgrades`), SSH by
+    key only and no root login, `ufw` denying all incoming traffic but SSH, and the Lightsail
+    firewall open on port 22 only. Docker bypasses `ufw` for published ports, so the API's
+    port 8000 is closed by the Lightsail firewall alone until the dashboard needs it.
+  - The repository is cloned with a **read-only deploy key** that lives only on the VM.
+- **Why:** Timestral needs an always-on machine with RAM that free container plans do not
+  give; Mistral serves no Timestral API (checked 2026-12-09), and a third-party host would
+  move the project's core and its covariates out of our hands. Lightsail is a fixed monthly
+  price with the firewall and static IP built in. Frankfurt is the region of the Neon database
+  (D-041): the worker talks to the journal many times a cycle, so they sit side by side; the
+  latency to Alpaca in the US does not matter at three cycles a day.
+- **Costs:** a few dollars a month; the VM's packages are ours to keep updated (automated).
+- **Alternatives:** a 2 GB VM with swap (cheaper, but the 2.0 GB peak would swap during
+  every forecast); a smaller Timestral checkpoint (would need a new calibration check);
+  RDS or a Lightsail database for the journal (more set-up than Neon, D-041).
+

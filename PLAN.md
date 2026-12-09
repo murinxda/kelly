@@ -302,7 +302,7 @@ trading.
       connections checked before use; SQLite stays the local default (D-041)
 - [x] Docker Compose: the API and the worker from the same image, restarted if they stop;
       the database is the remote URL, not a container
-- [ ] Deploy to the VM with the production Alpaca account (D-030), document it in the
+- [x] Deploy to the VM with the production Alpaca account (D-030), document it in the
       README. **Kelly starts trading live.**
 
 ### 10. `read-api` — data for the dashboard
