@@ -164,6 +164,15 @@ def steps(
     )
     theses = latest_theses(engine)  # this cycle is still running: it does not count
     expired = expired_symbols(theses, now, [p.symbol for p in positions])
+    # What Kelly saw, kept before the decision: a cycle whose decision fails keeps it too.
+    cycle.inputs = {
+        "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
+        "positions": [p.model_dump() for p in positions],
+        "equity": equity,
+        "market_open": market_open,
+        "expired": sorted(expired),
+        "forecasts": forecast_record(forecasts),
+    }
     messages: list[Any] = []  # the LLM conversation, for the journal (D-047)
     try:
         prompt, targets, submissions = decide_book(
@@ -183,14 +192,6 @@ def steps(
             cycle.prompt = messages[1]["content"]
             cycle.llm_output = {"submissions": [], "transcript": transcript(messages)}
         raise
-    cycle.inputs = {
-        "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
-        "positions": [p.model_dump() for p in positions],
-        "equity": equity,
-        "market_open": market_open,
-        "expired": sorted(expired),
-        "forecasts": forecast_record(forecasts),
-    }
     cycle.prompt = prompt
     log.info(
         "decision: %s",

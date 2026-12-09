@@ -376,6 +376,7 @@ def test_failed_decision_keeps_its_conversation(
     assert calls == []
     saved = load_cycle(engine, cycle_id)
     assert saved.status == "failed" and saved.prompt == "the prompt"
+    assert saved.inputs["signals"]["SPY"]["p_up"] == 0.62  # what Kelly saw, kept too
     assert saved.llm_output == {
         "submissions": [],
         "transcript": [{"role": "assistant", "content": "SPY looks good."}],
