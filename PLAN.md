@@ -361,7 +361,7 @@ trading.
       (D-049)
 - [x] Deploy, 2/3: HTTPS in front of the API on the VM (Caddy), port 8000 no longer
       published
-- [ ] Deploy, 3/3: the dashboard on Vercel
+- [x] Deploy, 3/3: the dashboard on Vercel
 
 ### 12. `evaluation` — are the decisions sound?
 - [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage

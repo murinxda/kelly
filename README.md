@@ -169,6 +169,17 @@ The dashboard reads Kelly's API on the server, never from the browser. `KELLY_AP
 where it is (default `http://localhost:8000`: run the backend's `uvicorn` alongside). Pages
 are cached and refreshed every minute; without an API they show it as unavailable.
 
+Deploying on Vercel (D-049), once the API answers over HTTPS on the VM (see the backend's
+deployment above):
+
+1. In Vercel, add a project from this GitHub repository, with **Root Directory**
+   `frontend` (the framework, Next.js, is detected).
+2. Set two environment variables, for Production: `KELLY_API_URL`, the API's address
+   (`https://` and `KELLY_API_HOST`), and `KELLY_API_TOKEN`, the same token as in the VM's
+   `backend/.env`. Neither has the `NEXT_PUBLIC_` prefix: they stay on Vercel's server.
+3. Deploy. Every push to `main` deploys again. The server functions run in Frankfurt
+   (`frontend/vercel.json`), next to the VM.
+
 The API's types are generated from the backend's OpenAPI schema, so the pydantic models
 stay the one definition. After changing a model the API returns, regenerate them (needs
 `uv`, as for the backend); CI fails if the committed types are out of date:
