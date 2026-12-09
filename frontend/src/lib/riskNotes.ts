@@ -31,7 +31,8 @@ export function explainNote(note: string): string {
     return `Stop placed at Kelly's invalidation, ${m[1]}.`;
   }
   if ((m = text.match(/^invalidation ([\d.]+) moved to ([\d.]+): the forecast noise$/))) {
-    return `Stop moved from Kelly's invalidation ${m[1]} to ${m[2]}: closer, the forecast's usual swings would hit it.`;
+    // The invalidation sat inside the forecast's noise: the stop moved out, beyond it (D-025).
+    return `Kelly's invalidation ${m[1]} sat within the forecast's usual swings: the stop moved out to ${m[2]}.`;
   }
   if ((m = text.match(/^invalidation ([\d.]+) moved to ([\d.]+): the max loss of ([\d.]+)$/))) {
     return `Stop moved from Kelly's invalidation ${m[1]} to ${m[2]}: the loss is capped at ${pct(Number(m[3]))}.`;

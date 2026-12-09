@@ -50,7 +50,7 @@ test("stops and refusals", () => {
   );
   assert.equal(
     explainNote("invalidation 64.19 moved to 63.80: the forecast noise"),
-    "Stop moved from Kelly's invalidation 64.19 to 63.80: closer, the forecast's usual swings would hit it.",
+    "Kelly's invalidation 64.19 sat within the forecast's usual swings: the stop moved out to 63.80.",
   );
   assert.equal(
     explainNote("invalidation 600.00 moved to 617.50: the max loss of 0.05"),
