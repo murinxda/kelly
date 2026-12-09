@@ -322,7 +322,11 @@ trading.
       a minute (Cache Components); a failed call is shown, not thrown (CI builds with no API)
 - [x] API types generated from the backend's OpenAPI schema (`openapi-typescript`), checked
       in CI: the pydantic models are the one definition
-- [ ] Equity against SPY, gross and net exposure chart
+- [x] The cycles list carries SPY's price and the gross and net exposure each cycle found,
+      from the journal's inputs: what the charts need, nothing new recorded
+- [ ] Equity with SPY as the market's reference (both indexed to 100 at the first cycle: one
+      axis; not a benchmark, SPY is always 100% long), gross and net exposure against the
+      risk engine's limits; each ends at the book now
 - [ ] Open positions table
 - [ ] Decision timeline
 - [ ] Cycle detail: forecast fan charts, rationale, risk-engine changes, orders

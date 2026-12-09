@@ -3,6 +3,7 @@ equity curve, and one cycle in full to see how it decided. The journal's models 
 reused whole."""
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import Engine
@@ -22,6 +23,11 @@ class CycleSummary(BaseModel):
     status: str  # running, done, dry_run, failed or failed_after_orders
     error: str | None
     equity: float | None  # as the cycle saw it; none if it failed before reading it
+    spy: float | None  # SPY's price then: the benchmark for Kelly's equity
+    # The book as the cycle found it, before trading, as fractions of equity: gross is the
+    # sum of absolute positions, net is longs minus shorts (the risk engine's measures).
+    gross: float | None
+    net: float | None
     decisions: list[Decision]
 
 
@@ -54,11 +60,24 @@ def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
             status=c.status,
             error=c.error,
             equity=c.inputs.get("equity"),
+            spy=c.inputs.get("signals", {}).get("SPY", {}).get("price"),
+            **exposure(c.inputs),
             decisions=c.decisions,
         )
         for c in cycles
         if c.id is not None
     ]
+
+
+def exposure(inputs: dict[str, Any]) -> dict[str, float | None]:
+    """Gross and net exposure from the positions and equity a cycle recorded."""
+    equity = inputs.get("equity")
+    positions = inputs.get("positions")
+    if not equity or positions is None:
+        return {"gross": None, "net": None}
+    # market_value is signed: negative for a short.
+    weights = [p["market_value"] / equity for p in positions]
+    return {"gross": sum(abs(w) for w in weights), "net": sum(weights)}
 
 
 def read_cycle(engine: Engine, cycle_id: int) -> CycleDetail:

@@ -137,6 +137,12 @@ export interface components {
             error: string | null;
             /** Equity */
             equity: number | null;
+            /** Spy */
+            spy: number | null;
+            /** Gross */
+            gross: number | null;
+            /** Net */
+            net: number | null;
             /** Decisions */
             decisions: components["schemas"]["Decision"][];
         };

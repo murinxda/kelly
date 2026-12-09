@@ -1073,7 +1073,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-045 — The dashboard's API types are generated from the backend's OpenAPI schema
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - The **pydantic models are the one definition** of what the API sends. FastAPI derives
     an OpenAPI schema from them; `npm run api-types` dumps it (no server needed) and
