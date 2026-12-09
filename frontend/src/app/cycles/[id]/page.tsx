@@ -78,15 +78,11 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
 
       <Figures inputs={inputs} decisions={decisions} orders={orders} />
 
-      <Section title="What Timestral saw">
-        {inputs.signals ? <Signals signals={inputs.signals} /> : <Empty>No forecast.</Empty>}
-      </Section>
-
-      <Section title="Timestral's forecasts">
-        {inputs.forecasts ? (
-          <Fans forecasts={inputs.forecasts} decisions={decisions} />
+      <Section title="Symbol by symbol">
+        {inputs.signals ? (
+          <Cards signals={inputs.signals} forecasts={inputs.forecasts} decisions={decisions} />
         ) : (
-          <Empty>Not kept: this cycle ran before the journal kept the forecasts (D-046).</Empty>
+          <Empty>No forecast.</Empty>
         )}
       </Section>
 
@@ -189,67 +185,81 @@ function Figures({
   );
 }
 
-function Signals({ signals }: { signals: Record<string, Signal> }) {
-  return (
-    <table className="w-full text-sm tabular-nums">
-      <thead className="text-xs text-zinc-500">
-        <tr className="border-b border-zinc-200 dark:border-zinc-800">
-          <Th left>Symbol</Th>
-          <Th>Price</Th>
-          {/* At the horizon, 7 session hours ahead (D-033). */}
-          <Th>P(up)</Th>
-          <Th>Median return</Th>
-          <Th>80% range width</Th>
-        </tr>
-      </thead>
-      <tbody>
-        {Object.entries(signals).map(([symbol, s]) => (
-          <tr key={symbol} className="border-b border-zinc-100 dark:border-zinc-900">
-            <td className="py-1.5 font-medium">{symbol}</td>
-            <td className="text-right">{s.price.toFixed(2)}</td>
-            <td className="text-right">{s.p_up.toFixed(2)}</td>
-            <td className="text-right">{percent(s.median_return, 2)}</td>
-            <td className="text-right">{percent(s.range_width, 1)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-// One fan per symbol, the ones Kelly holds or takes first. Each has its own price scale.
-function Fans({
+// One card per symbol, the ones Kelly holds or takes first: what Timestral forecast for
+// it, as numbers and as a fan (each fan has its own price scale).
+function Cards({
+  signals,
   forecasts,
   decisions,
 }: {
-  forecasts: Record<string, ForecastRecord>;
+  signals: Record<string, Signal>;
+  forecasts?: Record<string, ForecastRecord>; // kept since D-046
   decisions: CycleDetail["decisions"];
 }) {
-  const positioned = new Map(
-    decisions
-      .filter((d) => (d.approved_direction ?? d.direction) !== "flat")
-      .map((d) => [d.symbol, d]),
-  );
-  const symbols = Object.keys(forecasts).sort(
-    (a, b) => Number(positioned.has(b)) - Number(positioned.has(a)),
-  );
+  const bySymbol = new Map(decisions.map((d) => [d.symbol, d]));
+  const held = (symbol: string) => {
+    const d = bySymbol.get(symbol);
+    return d !== undefined && (d.approved_direction ?? d.direction) !== "flat";
+  };
+  const symbols = Object.keys(signals).sort((a, b) => Number(held(b)) - Number(held(a)));
   return (
     <div className="grid gap-4">
-      <FanLegend />
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {symbols.map((symbol) => {
-          const d = positioned.get(symbol);
-          return (
-            <FanChart
-              key={symbol}
-              symbol={d ? `${symbol} · ${d.approved_direction ?? d.direction}` : symbol}
-              record={forecasts[symbol]}
-              target={d?.target ? Number(d.target) : null}
-              invalidation={d?.invalidation ? Number(d.invalidation) : null}
-            />
-          );
-        })}
-      </div>
+      {forecasts ? (
+        <FanLegend />
+      ) : (
+        <Empty>No fan: this cycle ran before the journal kept the forecasts (D-046).</Empty>
+      )}
+      {symbols.map((symbol) => {
+        const s = signals[symbol];
+        const d = bySymbol.get(symbol);
+        const positioned = held(symbol);
+        return (
+          <article
+            key={symbol}
+            className="grid gap-4 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
+          >
+            <header className="flex items-baseline gap-3">
+              <h3 className="text-lg font-semibold">{symbol}</h3>
+              <span className={`text-sm tabular-nums ${positioned ? "font-medium" : "text-zinc-500"}`}>
+                {d ? side(d.approved_direction ?? d.direction, d.approved_size ?? 0) : "flat"}
+              </span>
+            </header>
+            {/* With no fan, the numbers take one row instead of a column beside it. */}
+            <div className={forecasts?.[symbol] ? "grid gap-6 md:grid-cols-[minmax(0,26rem)_1fr]" : ""}>
+              {forecasts?.[symbol] && (
+                <FanChart
+                  symbol={symbol}
+                  caption={false}
+                  record={forecasts[symbol]}
+                  target={positioned && d?.target ? Number(d.target) : null}
+                  invalidation={positioned && d?.invalidation ? Number(d.invalidation) : null}
+                />
+              )}
+              {/* At the horizon, 7 session hours ahead (D-033). */}
+              <dl
+                className={`grid content-start gap-3 text-sm tabular-nums ${forecasts?.[symbol] ? "" : "grid-cols-2 sm:grid-cols-4"}`}
+              >
+                <Stat label="Price" value={s.price.toFixed(2)} />
+                <Stat label="P(up) in 7 h" value={s.p_up.toFixed(2)} hint="chance it ends higher" />
+                <Stat label="Median return in 7 h" value={percent(s.median_return, 2)} />
+                <Stat label="80% range width" value={percent(s.range_width, 1)} hint="how uncertain" />
+              </dl>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-zinc-500">
+        {label}
+        {hint && <span className="text-zinc-400 dark:text-zinc-600"> · {hint}</span>}
+      </dt>
+      <dd className="text-base font-medium">{value}</dd>
     </div>
   );
 }

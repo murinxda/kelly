@@ -366,7 +366,7 @@ trading.
 ### 11b. `cycle-page` — one cycle, read symbol by symbol
 - [x] Header: the cycle's date as its title, then its number, status and duration; key
       figures in tiles (equity, market, the book's exposure before and after the cycle)
-- [ ] One card per symbol: its fan chart beside Timestral's numbers (P(up), median return,
+- [x] One card per symbol: its fan chart beside Timestral's numbers (P(up), median return,
       range width); replaces the signals table and the grid of fans
 - [ ] In each card, the weight before → after with the risk engine's reasons in plain
       words; a panel opens to the thesis, reasoning, levels, raw notes and the orders
