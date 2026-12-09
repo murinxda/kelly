@@ -378,7 +378,7 @@ trading.
       check and the exposure-adjusted return computed from the journal
 - [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by
       `/evaluation` (6 minutes of Timestral: not on each call)
-- [ ] Evaluation page, 3/3: the page in the dashboard
+- [x] Evaluation page, 3/3: the page in the dashboard
 - [ ] Actual closes on each cycle's forecast fans: the API returns the closes of the
       forecast hours once known, the cycle page draws them over the fans (D-050)
 

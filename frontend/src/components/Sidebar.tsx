@@ -25,6 +25,12 @@ const PAGES = [
     // A clock with an arrow around it: the cycles over time.
     icon: "M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2",
   },
+  {
+    href: "/evaluation",
+    title: "Evaluation",
+    // A tick in a circle: are the decisions sound?
+    icon: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM8.5 12.5l2.5 2.5 4.5-5",
+  },
 ];
 
 function current(pathname: string) {
