@@ -93,6 +93,7 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
   holds, not because p_up moved into the band.
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
+  A flat target has size 0 and leaves these null (JSON null, not the text "null").
 - A position's deadline is set when you open it, from its horizon: keeping it does not
   move it. Past the deadline, the code keeps the position only if p_up is outside the band
   on its side, and closes it otherwise; if kept, it gets a new deadline from the horizon
