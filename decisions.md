@@ -1404,12 +1404,15 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     The cycle also records when it read the book (`inputs.book_read_at`).
   - **Benchmark:** between two traded cycles, Kelly holds `net_exposure` (the positions
     read, plus its own trades' fills; not the stops the cycle journaled, already out of
-    those positions) from the first cycle's book read to the next one's. Each stop
-    filled in between changes that exposure from its fill time on, by its fill (quantity
-    × price; a sell lowers it, a buy-back of a short raises it). The benchmark compounds
-    SPY's return over each piece; SPY's price at a stop is the close of the hourly bar
-    it filled in, or the next cycle's live price if that bar has not closed yet. Each
-    segment counts its stops.
+    those positions) from the first cycle's book read to the next one's. At each stop
+    filled in between, the segment is cut and the exposure counted again **in shares**:
+    the book after the cycle's trades, less the shares each stop sold (plus those it
+    bought back on a short), each symbol at its price then, over the equity then (the
+    cash, moved by the stops' fills, plus those shares at those prices). A full stop
+    leaves no share and no exposure, whatever its fill price; a partial one leaves the
+    rest at the current price. A price "then" is the close of the hourly bar the stop
+    filled in, or the next cycle's live price if that bar has not closed yet. The
+    benchmark compounds SPY's return over each piece. Each segment counts its stops.
 - **Why:**
   - **One request per symbol, filtered on the fill time in code:** Alpaca's `after`
     filter is on the time an order was submitted, not filled. A GTC stop placed days ago
@@ -1420,8 +1423,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     after the start (the forecasts come first). A stop filled in those minutes is already
     out of the positions and must not be taken off a second time.
 - **Limits:**
-  - The exposure between stops still drifts with prices, as in D-053: it is not marked
-    to market within a segment.
+  - Between two stops (and before the first one) the exposure is held as a fraction,
+    as in D-053: it is counted again at each stop, not at every price move.
   - The close of the stop's bar is up to an hour after the fill.
   - **A stop filled in several parts** is journaled as one fill at its last fill's time.
     If a cycle read the positions between two of its parts, the shares sold before are

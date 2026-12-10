@@ -12,11 +12,12 @@ Per segment:
 - Kelly: equity at the next cycle over equity at this one, minus 1 (fees, slippage and
   stops included);
 - benchmark: SPY's return between the two cycles' live prices, held at Kelly's net
-  exposure. A trailing stop that filled in between lowers that exposure at its time
-  (D-055): the segment is cut there, SPY's price then being the close of the hourly bar
-  the fill fell in, and the benchmark compounds SPY's return over each piece;
+  exposure. A trailing stop that filled in between changes that exposure at its time
+  (D-055): the segment is cut there, the exposure counted again from the shares left at
+  the prices then (the closes of the hourly bar the fill fell in), and the benchmark
+  compounds SPY's return over each piece;
 - SPY: SPY's return, for reference (held at 100%).
-Returns compound over the segments. Everything comes from the journal but SPY's closes
+Returns compound over the segments. Everything comes from the journal but the closes
 at the stops. Run: `uv run python -m kelly.benchmark`.
 """
 
@@ -56,9 +57,29 @@ def net_exposure(cycle: Cycle) -> float | None:
 
 
 def signed(order: TradeOrder, qty: int, price: float) -> float:
-    """What a fill adds to the net exposure in dollars: a buy adds, a sell takes away. A
-    stop that sells a long lowers the exposure, one that buys back a short raises it."""
+    """What a fill adds to the net exposure in dollars: a buy adds, a sell takes away."""
     return qty * price if order.side == "buy" else -qty * price
+
+
+def held_shares(cycle: Cycle) -> dict[str, float]:
+    """The shares of each position the cycle found, negative for a short (the sign of its
+    market value, whatever the sign of Alpaca's qty)."""
+    return {
+        p["symbol"]: abs(p["qty"]) if p["market_value"] > 0 else -abs(p["qty"])
+        for p in cycle.inputs.get("positions") or []
+    }
+
+
+def book(cycle: Cycle) -> dict[str, float]:
+    """The shares Kelly held just after the cycle's trades: those it found, plus what its
+    own orders filled (a buy adds, a sell takes away). The stops it journaled filled
+    before it read the book: already out of it."""
+    shares = held_shares(cycle)
+    for order in (o for o in cycle.orders if not is_stop(o)):
+        sign = 1 if order.side == "buy" else -1
+        filled = sum(f.qty for f in order.fills)
+        shares[order.symbol] = shares.get(order.symbol, 0.0) + sign * filled
+    return shares
 
 
 def book_read_at(cycle: Cycle) -> datetime:
@@ -71,13 +92,20 @@ def book_read_at(cycle: Cycle) -> datetime:
 @dataclass
 class StopFill:
     filled_at: datetime
-    change: float  # what it adds to the net exposure, in dollars
+    symbol: str
+    shares: int  # positive for a buy (a short bought back), negative for a sell
+    price: float
 
 
 def stop_fills(stops: Iterable[TradeOrder]) -> list[StopFill]:
     """Every fill of the journaled stops, oldest first."""
     found = [
-        StopFill(f.filled_at, signed(o, f.qty, float(f.price)))
+        StopFill(
+            f.filled_at,
+            o.symbol,
+            f.qty if o.side == "buy" else -f.qty,
+            float(f.price),
+        )
         for o in stops
         for f in o.fills
     ]
@@ -87,6 +115,12 @@ def stop_fills(stops: Iterable[TradeOrder]) -> list[StopFill]:
 def bar_start(time: datetime) -> pd.Timestamp:
     """The start of the hourly bar a time falls in (bars start on the hour, in UTC)."""
     return pd.Timestamp(time).tz_convert("UTC").floor("h")
+
+
+def live_prices(cycle: Cycle) -> dict[str, float]:
+    """Each symbol's live price as the cycle read it."""
+    signals = cycle.inputs.get("signals", {})
+    return {s: v["price"] for s, v in signals.items() if v.get("price")}
 
 
 @dataclass
@@ -107,13 +141,15 @@ def segments(
     """One segment per pair of consecutive traded cycles (oldest first), skipping a pair
     with no equity, no SPY price or no book recorded.
 
-    Kelly holds net_exposure(this) from the time `this` read the book; each stop that
-    filled before the next one read it changes that exposure from its fill on. `closes`
-    gives SPY's price at a stop; a stop whose bar has no close (not closed yet) is priced
-    at the next cycle's live price.
+    Kelly holds net_exposure(this) from the time `this` read the book until the first
+    stop that filled before the next one read it. From each stop on, the exposure is
+    counted again in shares: the book after the cycle's trades, less the shares each stop
+    sold (or plus those it bought back), each at its price then, over the equity then
+    (the cash, moved by the stops' fills, plus those shares). A price "then" is the close
+    of the hourly bar the stop filled in, from `closes`; if that bar has not closed, the
+    next cycle's live price, failing that this one's.
     """
     fills = stop_fills(stops)
-    spy_at = spy_closes(fills, closes)
     result = []
     for this, after in pairwise(cycles):
         equity, next_equity = this.inputs.get("equity"), after.inputs.get("equity")
@@ -126,10 +162,26 @@ def segments(
         inside = [f for f in fills if start < f.filled_at <= end]
         # Piece by piece: the exposure held times SPY's return until the next stop.
         held, price, growth = exposure, spy, 1.0
-        for fill in inside:
-            at = spy_at.get(bar_start(fill.filled_at), next_spy)
-            growth *= 1 + held * (at / price - 1)
-            held, price = held + fill.change / equity, at
+        if inside:
+            shares = book(this)
+            cash = equity * (1 - exposure)  # what the positions after the trades leave
+            symbols = {"SPY", *shares, *(f.symbol for f in inside)}
+            then = closes_at(closes, symbols, {bar_start(f.filled_at) for f in inside})
+            fallback = live_prices(this) | live_prices(after)
+            for fill in inside:
+                bar = bar_start(fill.filled_at)
+                prices = fallback | {s: p for (s, b), p in then.items() if b == bar}
+                growth *= 1 + held * (prices["SPY"] / price - 1)
+                shares[fill.symbol] = shares.get(fill.symbol, 0.0) + fill.shares
+                cash -= fill.shares * fill.price
+                # Every symbol Kelly holds is in its universe, whose prices each cycle
+                # records: none is left out in practice.
+                value = sum(
+                    q * prices[s] for s, q in shares.items() if q and s in prices
+                )
+                if cash + value > 0:
+                    held = value / (cash + value)
+                price = prices["SPY"]
         growth *= 1 + held * (next_spy / price - 1)
         result.append(
             Segment(
@@ -144,16 +196,19 @@ def segments(
     return result
 
 
-def spy_closes(
-    fills: list[StopFill], closes: Closes | None
-) -> dict[pd.Timestamp, float]:
-    """SPY's close of each bar a stop filled in, fetched at once."""
-    if not fills or closes is None:
+def closes_at(
+    closes: Closes | None, symbols: set[str], bars: set[pd.Timestamp]
+) -> dict[tuple[str, pd.Timestamp], float]:
+    """The closes of these symbols' bars, keyed by (symbol, bar start): those known."""
+    if closes is None:
         return {}
-    bars = pd.DatetimeIndex(sorted({bar_start(f.filled_at) for f in fills}))
-    found = closes(("SPY",), bars)
+    wanted = sorted(symbols)
+    found = closes(tuple(wanted), pd.DatetimeIndex(sorted(bars)))
     return {
-        bar: float(found[("SPY", bar)]) for bar in bars if ("SPY", bar) in found.index
+        (s, b): float(found[(s, b)])
+        for s in wanted
+        for b in bars
+        if (s, b) in found.index
     }
 
 

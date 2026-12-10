@@ -12,7 +12,15 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 
 from kelly.backtest import RESULTS_FILE
-from kelly.benchmark import Closes, Segment, compound, segments, traded_cycles
+from kelly.benchmark import (
+    Closes,
+    Segment,
+    book,
+    compound,
+    held_shares,
+    segments,
+    traded_cycles,
+)
 from kelly.calibration import (
     forecast_points,
     kept_cycles,
@@ -20,7 +28,7 @@ from kelly.calibration import (
     score_points,
     summarize,
 )
-from kelly.journal import Cycle, TradeOrder, is_stop, stop_orders
+from kelly.journal import Cycle, TradeOrder, stop_orders
 from kelly.rationale_check import Unsupported, check_cycles, checked_cycles
 
 
@@ -101,23 +109,13 @@ class StopsHit(BaseModel):
 
 
 def stops_hit(cycles: list[Cycle], stops: list[TradeOrder]) -> StopsHit:
-    """Openings from each traded cycle's book and fills: a symbol held flat or on the
-    other side when it read the book, and held after its trades. Stops from the journal."""
+    """Openings from each traded cycle's book: a symbol held flat or on the other side
+    when it read the book, and held after its trades. Stops from the journal."""
     openings = 0
     for cycle in cycles:
-        held: dict[str, float] = {}
-        for p in cycle.inputs.get("positions") or []:
-            held[p["symbol"]] = (
-                abs(p["qty"]) if p["market_value"] > 0 else -abs(p["qty"])
-            )
-        after = dict(held)
-        for order in (o for o in cycle.orders if not is_stop(o)):
-            sign = 1 if order.side == "buy" else -1
-            after[order.symbol] = after.get(order.symbol, 0.0) + sign * sum(
-                f.qty for f in order.fills
-            )
+        before = held_shares(cycle)
         openings += sum(
-            1 for s, qty in after.items() if qty and qty * held.get(s, 0.0) <= 0
+            1 for s, qty in book(cycle).items() if qty and qty * before.get(s, 0.0) <= 0
         )
     return StopsHit(stops=sum(1 for o in stops if o.fills), openings=openings)
 
