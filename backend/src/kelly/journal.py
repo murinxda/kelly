@@ -111,6 +111,41 @@ class Fill(SQLModel, table=True):
     price: Decimal = Field(max_digits=12, decimal_places=4)
 
 
+# A trailing stop that filled at Alpaca between cycles (D-055) is journaled as an order of
+# the cycle that found it, with this prefix before its Alpaca id: Kelly's own trades start
+# with "kelly-".
+STOP_PREFIX = "stop-"
+
+
+def is_stop(order: TradeOrder) -> bool:
+    """Whether the order is a trailing stop that filled at Alpaca, not a trade Kelly sent."""
+    return order.client_order_id.startswith(STOP_PREFIX)
+
+
+def journaled(engine: Engine, client_order_ids: Collection[str]) -> set[str]:
+    """The ids among `client_order_ids` the journal already has."""
+    if not client_order_ids:
+        return set()
+    with Session(engine) as session:
+        found = session.exec(
+            select(TradeOrder.client_order_id).where(
+                col(TradeOrder.client_order_id).in_(client_order_ids)
+            )
+        ).all()
+    return set(found)
+
+
+def stop_orders(engine: Engine) -> list[TradeOrder]:
+    """Every stop fill journaled, whichever cycle found it, with its fills."""
+    with Session(engine) as session:
+        orders = session.exec(
+            select(TradeOrder)
+            .where(col(TradeOrder.client_order_id).startswith(STOP_PREFIX))
+            .options(selectinload(TradeOrder.fills))  # type: ignore[arg-type]
+        ).all()
+    return list(orders)
+
+
 def make_engine(database_url: str) -> Engine:
     """Connect to the database and create any missing table.
 

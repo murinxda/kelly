@@ -189,17 +189,39 @@ SPY_VERDICT = Verdict(
 SESSION = pd.date_range("2026-12-08 16:00", periods=20, freq="h", tz="UTC")
 
 
+def stop_fill(alpaca_id: str = "abc") -> TradeOrder:
+    """SPY's trailing stop as filled_stops gives it: it sold 10 shares at $99."""
+    return TradeOrder(
+        client_order_id=f"stop-{alpaca_id}",
+        symbol="SPY",
+        side="sell",
+        qty=10,
+        alpaca_id=alpaca_id,
+        status="filled",
+        fills=[
+            Fill(
+                filled_at=datetime(2026, 12, 8, 15, 10, tzinfo=UTC),
+                qty=10,
+                price=Decimal("99.00"),
+            )
+        ],
+    )
+
+
 def cycle_run(
     monkeypatch: pytest.MonkeyPatch,
     *,
     market_open: bool = True,
     shown: bool = True,
     dry_run: bool = False,
+    engine: Engine | None = None,
+    stops: tuple[str, ...] = (),
     **overrides: Any,
 ) -> tuple[Engine, int, list[dict[str, Any]]]:
     """Run run_cycle with every step faked; return the journal, the cycle id and each
-    execute call, with the journal as it stood when execute was called."""
-    engine = make_engine("sqlite://")
+    execute call, with the journal as it stood when execute was called. `stops` are the
+    Alpaca ids of the stop fills Alpaca reports (none by default)."""
+    engine = engine or make_engine("sqlite://")
     signals = SIGNALS.assign(p_up=[0.62, 0.5], last_bar=pd.Timestamp(NOW))
     submissions = [Submission(targets=[SPY_LONG], verdicts=[SPY_VERDICT])]
     book = Targets(
@@ -238,6 +260,7 @@ def cycle_run(
         "forecast_universe": lambda *args: (signals, {}),
         "get_account": lambda client: account,
         "get_positions": lambda client: [],
+        "filled_stops": lambda client, symbols: [stop_fill(s) for s in stops],
         "market_is_open": lambda client: market_open,
         "decide_book": lambda *args: (
             ("the prompt", book, submissions) if shown else (None, book, [])
@@ -356,6 +379,37 @@ def test_failure_after_orders_went_out_keeps_them(
     assert saved.status == "failed_after_orders"
     assert [o.client_order_id for o in saved.orders] == ["kelly-1-SPY-0-buy-80"]
     assert latest_theses(engine)["SPY"].cycle_id == cycle_id
+
+
+def test_stops_filled_since_the_last_cycle_are_journaled_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The first cycle finds SPY's stop filled; the next one is told of it again, and of
+    # a new one, but saves only the new one.
+    engine, first, _ = cycle_run(monkeypatch, stops=("abc",))
+    _, second, _ = cycle_run(monkeypatch, engine=engine, stops=("abc", "def"))
+
+    saved = load_cycle(engine, first)
+    stop, order = saved.orders  # found before the decision, then the cycle's trade
+    assert (stop.client_order_id, stop.side, stop.qty) == ("stop-abc", "sell", 10)
+    [fill] = stop.fills
+    assert (fill.qty, fill.price) == (10, Decimal("99.00"))
+    assert order.client_order_id.startswith("kelly-")
+    assert "book_read_at" in saved.inputs
+    stops = [o for o in load_cycle(engine, second).orders if o.symbol == "SPY"]
+    assert [
+        o.client_order_id for o in stops if o.client_order_id.startswith("stop")
+    ] == ["stop-def"]
+
+
+def test_a_stop_alone_is_not_an_order_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The cycle journaled a stop, then failed before sending anything: it failed, its
+    # decisions are no theses.
+    engine, cycle_id, _ = cycle_run(monkeypatch, stops=("abc",), execute=fail)
+
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "failed"
+    assert [o.client_order_id for o in saved.orders] == ["stop-abc"]
 
 
 def test_failed_decision_keeps_its_conversation(

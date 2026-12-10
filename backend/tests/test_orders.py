@@ -28,6 +28,7 @@ from kelly.market_data import Quote
 from kelly.orders import (
     apply_stop,
     client_order_id,
+    filled_stops,
     get_resting_stops,
     send_order,
     trade_symbol,
@@ -66,6 +67,68 @@ def test_resting_stops_by_symbol() -> None:
     ]
 
     assert get_resting_stops(client) == {"SPY": STOP}
+
+
+def test_filled_stops_read_each_symbol_and_keep_the_filled_stops() -> None:
+    filled_at = datetime(2026, 12, 9, 15, 10, tzinfo=UTC)
+    stop = order(
+        OrderStatus.FILLED,
+        OLD,
+        filled_qty="10",
+        filled_avg_price="99.5",
+        filled_at=filled_at,
+    )
+    by_symbol = {
+        "SPY": [
+            stop,
+            # A stop cancelled before a close, nothing filled.
+            order(OrderStatus.CANCELED, NEW, filled_qty="0"),
+            order(OrderStatus.FILLED, NEW, kind=OrderType.LIMIT),  # Kelly's trade
+        ],
+        "QQQ": [],
+    }
+    client = MagicMock(spec=TradingClient)
+    client.get_orders.side_effect = lambda request: by_symbol[request.symbols[0]]
+
+    [found] = filled_stops(client, ("SPY", "QQQ"))
+
+    requests = [c.args[0] for c in client.get_orders.call_args_list]
+    assert [(r.symbols, r.status.value) for r in requests] == [
+        (["SPY"], "closed"),
+        (["QQQ"], "closed"),
+    ]
+    assert (found.client_order_id, found.symbol, found.side, found.qty) == (
+        f"stop-{OLD}",
+        "SPY",
+        "sell",
+        10,
+    )
+    assert found.alpaca_id == str(OLD) and found.status == "filled"
+    [fill] = found.fills
+    assert (fill.filled_at, fill.qty, fill.price) == (filled_at, 10, Decimal("99.5"))
+
+
+def test_a_stop_cancelled_after_a_partial_fill_counts_for_what_it_sold() -> None:
+    # It sold 4 of its 10 shares, then a cycle cancelled it before closing the rest.
+    # Alpaca gave no fill time: when it closed stands in, later than the fill.
+    cancelled_at = datetime(2026, 12, 9, 15, 20, tzinfo=UTC)
+    client = MagicMock(spec=TradingClient)
+    client.get_orders.return_value = [
+        order(
+            OrderStatus.CANCELED,
+            OLD,
+            filled_qty="4",
+            filled_avg_price="99.5",
+            filled_at=None,
+            updated_at=cancelled_at,
+        )
+    ]
+
+    [found] = filled_stops(client, ("SPY",))
+
+    assert (found.qty, found.status) == (10, "canceled")
+    [fill] = found.fills
+    assert (fill.filled_at, fill.qty, fill.price) == (cancelled_at, 4, Decimal("99.5"))
 
 
 def test_two_stops_on_one_symbol_fail() -> None:
