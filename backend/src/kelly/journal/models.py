@@ -123,7 +123,7 @@ class TradeOrder(SQLModel, table=True):
     symbol: str
     side: str  # buy or sell
     qty: int  # whole shares
-    # None for a market order: a close sent with no usable quote (D-034).
+    # None for a market order: a close or a reduction (D-057).
     limit_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status

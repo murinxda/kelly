@@ -124,10 +124,11 @@ def send_order(
     client_id: str,
     sleep: Callable[[float], None] = time.sleep,
 ) -> TradeOrder:
-    """Send one IOC trade and wait until it ends (D-016, D-036).
+    """Send one trade and wait until it ends (D-016, D-036).
 
-    A market order when `limit` is None: a close with no usable quote (D-034). An order
-    already at Alpaca with `client_id` was sent before a crash: read back, never resent.
+    An IOC limit order, or a DAY market order when `limit` is None: closes and reductions
+    (D-057). An order already at Alpaca with `client_id` was sent before a crash: read
+    back, never resent.
     """
     try:
         order = client.get_order_by_client_id(client_id)
@@ -135,13 +136,14 @@ def send_order(
         if error.status_code != 404:
             raise
         side = OrderSide(planned.side)
-        tif = TimeInForce.IOC
         if limit is None:
+            # DAY, not IOC: Alpaca's paper account fills part of an order at random, and
+            # an IOC order would cancel the rest (D-057).
             request: OrderRequest = MarketOrderRequest(
                 symbol=planned.symbol,
                 qty=planned.qty,
                 side=side,
-                time_in_force=tif,
+                time_in_force=TimeInForce.DAY,
                 client_order_id=client_id,
             )
         else:
@@ -149,7 +151,7 @@ def send_order(
                 symbol=planned.symbol,
                 qty=planned.qty,
                 side=side,
-                time_in_force=tif,
+                time_in_force=TimeInForce.IOC,
                 limit_price=float(limit),
                 client_order_id=client_id,
             )
@@ -162,7 +164,13 @@ def send_order(
         if sent != (planned.symbol, planned.side, planned.qty):
             raise RuntimeError(f"order {client_id} at Alpaca is {sent}, not {planned}")
     assert isinstance(order, Order)
-    final = wait_for(client, order.id, ENDED, sleep)
+    try:
+        final = wait_for(client, order.id, ENDED, sleep)
+    except TimeoutError:
+        # A DAY order still open could fill after the stop is set: cancel it, and keep
+        # what filled before (D-057).
+        cancel(client, order.id, sleep)
+        final = wait_for(client, order.id, GONE, sleep)  # gone: read it once more
     trade = TradeOrder(
         client_order_id=client_id,
         symbol=planned.symbol,
@@ -336,7 +344,10 @@ def trade_symbol(
         orders = []
     failure: BaseException | None = None
     for index, planned in enumerate(orders):
-        limit = limit_price(planned.side, quote) if quote is not None else None
+        # Closes and reductions at market: getting out matters more than the price (D-057).
+        limit = None
+        if planned.opens and quote is not None:
+            limit = limit_price(planned.side, quote)
         try:
             trade = send_order(
                 client, planned, limit, client_order_id(cycle_id, index, planned), sleep

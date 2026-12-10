@@ -328,20 +328,58 @@ def test_order_that_did_not_fill_has_no_fill() -> None:
     )
 
 
-def test_close_without_a_quote_goes_as_a_market_order(engine: Engine) -> None:
-    client = new_order_client(trade(OrderStatus.FILLED, "10", "680.10"))
-    close = PlannedOrder(symbol="SPY", side="sell", qty=10, opens=False)
+CLOSE = PlannedOrder(symbol="SPY", side="sell", qty=10, opens=False)
 
-    sent = send_order(client, close, None, "kelly-42-SPY-0", no_wait)
+
+def test_market_order_is_sent_day(engine: Engine) -> None:
+    client = new_order_client(trade(OrderStatus.FILLED, "10", "680.10"))
+
+    sent = send_order(client, CLOSE, None, "kelly-42-SPY-0", no_wait)
 
     [request] = client.submit_order.call_args.args
     assert isinstance(request, MarketOrderRequest)
-    assert request.time_in_force == TimeInForce.IOC
+    # DAY: what Alpaca's first fill leaves fills next, where IOC would cancel it.
+    assert request.time_in_force == TimeInForce.DAY
     # The journal takes an order with no limit price.
     cycle_id = save_cycle(
         engine, Cycle(started_at=FILLED_AT, status="done", orders=[sent])
     )
     assert load_cycle(engine, cycle_id).orders[0].limit_price is None
+
+
+def test_market_order_waits_for_the_rest_of_its_fill() -> None:
+    client = new_order_client(
+        trade(OrderStatus.PARTIALLY_FILLED, "4", "680.10", SELL),
+        trade(OrderStatus.FILLED, "10", "680.05", SELL),
+    )
+
+    sent = send_order(client, CLOSE, None, "kelly-42-SPY-0", no_wait)
+
+    assert (sent.status, [f.qty for f in sent.fills]) == ("filled", [10])
+
+
+def test_market_order_still_open_is_cancelled_keeping_its_fill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A DAY order left open would fill after the stop is set, under no stop.
+    now = [0.0]
+    monkeypatch.setattr("kelly.execution.orders.monotonic", lambda: now[0])
+    client = new_order_client()
+
+    def read(order_id: UUID) -> MagicMock:
+        if client.cancel_order_by_id.called:
+            return trade(OrderStatus.CANCELED, "4", "680.10", SELL)
+        return trade(OrderStatus.PARTIALLY_FILLED, "4", "680.10", SELL)
+
+    def wait(seconds: float) -> None:
+        now[0] += seconds
+
+    client.get_order_by_id.side_effect = read
+
+    sent = send_order(client, CLOSE, None, "kelly-42-SPY-0", wait)
+
+    client.cancel_order_by_id.assert_called_once()
+    assert (sent.status, [f.qty for f in sent.fills]) == ("canceled", [4])
 
 
 def test_order_already_sent_is_read_back_not_sent_again() -> None:
@@ -472,6 +510,15 @@ def test_flip_cancels_the_stop_then_closes_then_opens() -> None:
     )
 
     assert sent == ["cancel stop", "trade sell 10", "trade sell 50", "stop buy 50"]
+    # The close at market, the opening at a limit (D-057).
+    kinds = [
+        (type(c.args[0]), c.args[0].time_in_force)
+        for c in client.submit_order.call_args_list[:2]
+    ]
+    assert kinds == [
+        (MarketOrderRequest, TimeInForce.DAY),
+        (LimitOrderRequest, TimeInForce.IOC),
+    ]
     ids = [c.args[0].client_order_id for c in client.submit_order.call_args_list[:2]]
     assert ids == ["kelly-42-SPY-0-sell-10", "kelly-42-SPY-1-sell-50"]
 
