@@ -231,8 +231,8 @@ function RationaleList({ rationale }: { rationale: RationaleCheck }) {
           : "Not found: a computation of Kelly's, or an invention. Read the sentence."}
       </p>
       <ul className="space-y-2">
-        {rationale.unsupported.map((u) => (
-          <li key={`${u.cycle}-${u.symbol}-${u.number}`}>
+        {rationale.unsupported.map((u, i) => (
+          <li key={i}>
             <Link
               href={`/cycles/${u.cycle}`}
               className="font-medium hover:underline"
