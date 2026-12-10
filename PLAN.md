@@ -386,6 +386,9 @@ trading.
 - [x] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
       cycles; the gap is what its picks and sides added (noise over a few days: say so)
       (D-053)
+- [x] Stops between cycles: each cycle journals the trailing stops that filled at Alpaca
+      since the last one, and the exposure-adjusted benchmark cuts its segments at them
+      (D-055); the evaluation counts the stops hit against the positions opened (D-025)
 - [x] Evaluation page, 1/3: `/evaluation` in the API, the live calibration, the rationale
       check and the exposure-adjusted return computed from the journal
 - [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by

@@ -1,5 +1,6 @@
 """The evaluation page's numbers (D-051, D-052, D-053), computed from the journal on each
-call: the live calibration, the rationale check and the exposure-adjusted return. The
+call: the live calibration, the rationale check, the exposure-adjusted return and how
+often the stops were hit (D-025, D-055). The
 same functions as the scripts, gathered into one response, with the backtest's last
 results (D-028), read from the file it froze them in."""
 
@@ -19,7 +20,7 @@ from kelly.calibration import (
     score_points,
     summarize,
 )
-from kelly.journal import stop_orders
+from kelly.journal import Cycle, TradeOrder, is_stop, stop_orders
 from kelly.rationale_check import Unsupported, check_cycles, checked_cycles
 
 
@@ -91,6 +92,36 @@ class ExposureAdjusted(BaseModel):
     spy: float
 
 
+class StopsHit(BaseModel):
+    """How often a stop closed a position (D-025 expects about 1 in 5 from the noise
+    alone): the stops that filled, against the positions Kelly opened."""
+
+    stops: int
+    openings: int  # a flip counts as one
+
+
+def stops_hit(cycles: list[Cycle], stops: list[TradeOrder]) -> StopsHit:
+    """Openings from each traded cycle's book and fills: a symbol held flat or on the
+    other side when it read the book, and held after its trades. Stops from the journal."""
+    openings = 0
+    for cycle in cycles:
+        held: dict[str, float] = {}
+        for p in cycle.inputs.get("positions") or []:
+            held[p["symbol"]] = (
+                abs(p["qty"]) if p["market_value"] > 0 else -abs(p["qty"])
+            )
+        after = dict(held)
+        for order in (o for o in cycle.orders if not is_stop(o)):
+            sign = 1 if order.side == "buy" else -1
+            after[order.symbol] = after.get(order.symbol, 0.0) + sign * sum(
+                f.qty for f in order.fills
+            )
+        openings += sum(
+            1 for s, qty in after.items() if qty and qty * held.get(s, 0.0) <= 0
+        )
+    return StopsHit(stops=sum(1 for o in stops if o.fills), openings=openings)
+
+
 class BacktestScores(BaseModel):
     """The backtest's mean scores for one step ahead or one symbol (D-028): CRPS in basis
     points, MASE, and the share inside the 80% range, for Timestral and its baselines."""
@@ -133,6 +164,7 @@ class Evaluation(BaseModel):
     calibration: LiveCalibration
     rationale: RationaleCheck
     exposure_adjusted: ExposureAdjusted
+    stops_hit: StopsHit
 
 
 def live_calibration(engine: Engine, closes: Closes) -> LiveCalibration:
@@ -156,7 +188,8 @@ def live_calibration(engine: Engine, closes: Closes) -> LiveCalibration:
 def read_evaluation(engine: Engine, closes: Closes) -> Evaluation:
     cycles = checked_cycles(engine)
     checked, unsupported = check_cycles(cycles)
-    found = segments(traded_cycles(engine), stop_orders(engine), closes)
+    traded, stops = traded_cycles(engine), stop_orders(engine)
+    found = segments(traded, stops, closes)
     return Evaluation(
         backtest=frozen_backtest(),
         calibration=live_calibration(engine, closes),
@@ -169,4 +202,5 @@ def read_evaluation(engine: Engine, closes: Closes) -> Evaluation:
             benchmark=compound([s.benchmark for s in found]),
             spy=compound([s.spy for s in found]),
         ),
+        stops_hit=stops_hit(traded, stops),
     )

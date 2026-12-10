@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from kelly.backtest import SCORE_COLUMNS, frozen
-from kelly.evaluation import frozen_backtest, remembered
-from kelly.journal import Cycle, Decision, make_engine, save_cycle
+from kelly.evaluation import frozen_backtest, remembered, stops_hit
+from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
 from kelly.main import api_token, app, bar_closes, journal
 from kelly.pipeline import HORIZON
 
@@ -40,7 +40,13 @@ def traded(hour: int, equity: float, spy: float, exposure: float) -> Cycle:
         status="done",
         inputs={
             "equity": equity,
-            "positions": [{"symbol": "SPY", "market_value": exposure * equity}],
+            "positions": [
+                {
+                    "symbol": "SPY",
+                    "qty": exposure * equity / spy,
+                    "market_value": exposure * equity,
+                }
+            ],
             "signals": {"SPY": {"p_up": 0.6, "price": spy}},
             "forecasts": {
                 "SPY": {
@@ -102,6 +108,7 @@ def test_evaluation_gathers_the_three_checks(api: TestClient) -> None:
     assert exposure["kelly"] == pytest.approx(0.01)
     assert exposure["benchmark"] == pytest.approx(0.005)  # half of SPY's +1%
     assert exposure["spy"] == pytest.approx(0.01)
+    assert body["stops_hit"] == {"stops": 0, "openings": 0}  # SPY held, not opened
 
 
 def test_evaluation_of_an_empty_journal(tmp_path: Path) -> None:
@@ -127,6 +134,52 @@ def test_evaluation_of_an_empty_journal(tmp_path: Path) -> None:
     }
     assert body["rationale"] == {"cycles": 0, "checked": 0, "unsupported": []}
     assert body["exposure_adjusted"]["segments"] == []
+    assert body["stops_hit"] == {"stops": 0, "openings": 0}
+
+
+def filled(client_id: str, symbol: str, side: str, qty: int) -> TradeOrder:
+    """An order of `qty` shares, filled in full at $100 (none filled if qty is 0)."""
+    at = datetime(2026, 12, 9, 15, tzinfo=UTC)
+    return TradeOrder(
+        client_order_id=client_id,
+        symbol=symbol,
+        side=side,
+        qty=qty or 10,
+        status="filled" if qty else "canceled",
+        fills=[Fill(filled_at=at, qty=qty, price=Decimal(100))] if qty else [],
+    )
+
+
+def test_stops_hit_against_the_positions_opened() -> None:
+    # Flat at first: a long SPY and a short XLE open. Next cycle: SPY flips to a short
+    # (an opening), XLE's stop already filled, and a QQQ buy fills nothing.
+    first = Cycle(
+        started_at=datetime(2026, 12, 9, 14, 20, tzinfo=UTC),
+        status="done",
+        inputs={"positions": []},
+        orders=[
+            filled("kelly-1-SPY-0-buy-10", "SPY", "buy", 10),
+            filled("kelly-1-XLE-0-sell-5", "XLE", "sell", 5),
+        ],
+    )
+    stop = filled("stop-abc", "XLE", "buy", 5)
+    second = Cycle(
+        started_at=datetime(2026, 12, 9, 16, 20, tzinfo=UTC),
+        status="done",
+        inputs={
+            "positions": [{"symbol": "SPY", "qty": 10, "market_value": 1_000}],
+        },
+        orders=[
+            stop,
+            filled("kelly-2-SPY-0-sell-20", "SPY", "sell", 20),
+            filled("kelly-2-QQQ-0-buy-10", "QQQ", "buy", 0),
+        ],
+    )
+
+    assert stops_hit([first, second], [stop]).model_dump() == {
+        "stops": 1,
+        "openings": 3,
+    }
 
 
 def test_frozen_backtest_round_trip(tmp_path: Path) -> None:

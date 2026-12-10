@@ -9,6 +9,7 @@ import type {
   LiveCalibration,
   PUpBand,
   RationaleCheck,
+  StopsHit,
 } from "@/lib/api-types";
 
 // Are Kelly's decisions sound? Four checks, each with its own card: Timestral replayed on
@@ -19,7 +20,7 @@ export default async function EvaluationPage() {
   if (!evaluation.ok) {
     return <Unavailable error={evaluation.error} />;
   }
-  const { backtest, calibration, rationale, exposure_adjusted } =
+  const { backtest, calibration, rationale, exposure_adjusted, stops_hit } =
     evaluation.data;
   return (
     <div className="grid gap-6 md:grid-cols-2">
@@ -40,7 +41,7 @@ export default async function EvaluationPage() {
         <RationaleList rationale={rationale} />
       </Section>
       <Section title="Return at Kelly's own exposure">
-        <ExposureTable exposure={exposure_adjusted} />
+        <ExposureTable exposure={exposure_adjusted} stops={stops_hit} />
       </Section>
     </div>
   );
@@ -248,31 +249,46 @@ function RationaleList({ rationale }: { rationale: RationaleCheck }) {
   );
 }
 
-function ExposureTable({ exposure }: { exposure: ExposureAdjusted }) {
+function ExposureTable({
+  exposure,
+  stops,
+}: {
+  exposure: ExposureAdjusted;
+  stops: StopsHit;
+}) {
+  // D-025 expects about 1 stop in 5 positions from the forecast's noise alone.
+  const hit = stops.openings
+    ? `${stops.stops} stops hit for ${stops.openings} positions opened (${percent(stops.stops / stops.openings)}; about 1 in 5 expected from noise alone).`
+    : null;
   if (exposure.segments.length === 0) {
     return (
-      <Empty>Needs two cycles that traded (dry runs change nothing).</Empty>
+      <div className="space-y-4 text-sm">
+        <Empty>Needs two cycles that traded (dry runs change nothing).</Empty>
+        {hit && <p className="text-zinc-500">{hit}</p>}
+      </div>
     );
   }
   return (
     <div className="space-y-4 text-sm">
       <p className="text-zinc-500">
         Between two cycles, the benchmark holds SPY at the net exposure Kelly
-        held after the first one&apos;s trades. Kelly{" "}
-        <strong>{signedPercent(exposure.kelly)}</strong>, benchmark{" "}
-        <strong>{signedPercent(exposure.benchmark)}</strong>, SPY held{" "}
+        held after the first one&apos;s trades, lowered at each stop that filled
+        in between. Kelly <strong>{signedPercent(exposure.kelly)}</strong>,
+        benchmark <strong>{signedPercent(exposure.benchmark)}</strong>, SPY held{" "}
         {signedPercent(exposure.spy)}.
       </p>
       <Table
-        head={["From", "Net exposure", "Kelly", "Benchmark", "SPY"]}
+        head={["From", "Net exposure", "Kelly", "Benchmark", "SPY", "Stops"]}
         rows={exposure.segments.map((s) => [
           <LocalTime key="t" iso={s.start} />,
           signedPercent(s.exposure, 0),
           signedPercent(s.kelly),
           signedPercent(s.benchmark),
           signedPercent(s.spy),
+          s.stops,
         ])}
       />
+      {hit && <p className="text-zinc-500">{hit}</p>}
     </div>
   );
 }
