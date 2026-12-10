@@ -407,8 +407,13 @@ trading.
       saved in the journal and shown to the next cycles (D-022)
 
 ### 14. `hardening` — ready to hand over
-- [ ] Retries and error alerts for the worker
-- [ ] README: how to run, test and deploy; link to the dashboard
+- [x] Retries, 1/2: a Mistral call that gets a 429 or 5xx, or loses its connection, is
+      tried again for up to 2 minutes (D-056)
+- [x] Retries, 2/2: a cycle that failed before sending any order runs again once, 5 minutes
+      later, if the market stays open 30 minutes more (D-056)
+- [ ] Optional: real alerts. For now a failed cycle is an error in the worker's log;
+      D-056 says how to send one (webhook or ntfy, a dead man's switch)
+- [x] README: how to run, test and deploy; link to the dashboard
 - [ ] Evaluation report (results of step 12, written for the reviewers)
 
 Presentation prep happens outside the repository.

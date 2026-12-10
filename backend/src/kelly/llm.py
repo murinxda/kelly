@@ -23,6 +23,7 @@ from mistralai.client.models import (
     Tool,
     ToolMessage,
 )
+from mistralai.client.utils import BackoffStrategy, RetryConfig
 from mistralai.extra import response_format_from_pydantic_model
 from pydantic import BaseModel
 from sqlalchemy import Engine
@@ -63,6 +64,17 @@ TARGETS_SCHEMA = cast(dict[str, Any], response_format_from_pydantic_model(Target
 ]["schema"]
 # The most cycles the recent-decisions tool returns: enough context, bounded cost.
 MAX_RECENT_CYCLES = 5
+# Mistral's SDK retries nothing unless asked. With this, a call that gets a 429 (rate
+# limit) or 5xx, or loses its connection, is tried again after 1, 2, 4... s (at most 30 s
+# apart) for up to 2 minutes; then the cycle fails as before. A chat call changes nothing
+# on Mistral's side, so trying it again is safe. The cycle's time limit still holds.
+RETRY = RetryConfig(
+    "backoff",
+    BackoffStrategy(
+        initial_interval=1000, max_interval=30_000, exponent=2, max_elapsed_time=120_000
+    ),
+    retry_connection_errors=True,
+)
 
 SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
@@ -488,7 +500,9 @@ if __name__ == "__main__":
     positions = get_positions(trading)
     engine = make_engine(settings.database_url)
     prompt, targets, submissions = decide_book(
-        Mistral(api_key=settings.mistral_api_key.get_secret_value()),
+        Mistral(
+            api_key=settings.mistral_api_key.get_secret_value(), retry_config=RETRY
+        ),
         signals,
         positions,
         get_account(trading).equity,

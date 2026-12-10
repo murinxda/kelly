@@ -82,12 +82,13 @@ def run(
         cycle_id: int,
         symbol: str,
         orders: list[PlannedOrder],
+        trades: list[TradeOrder],
         **kwargs: Any,
-    ) -> list[TradeOrder]:
+    ) -> None:
         calls.append(
             {"symbol": symbol, "orders": orders, "cycle_id": cycle_id} | kwargs
         )
-        return [
+        trades += [
             TradeOrder(
                 client_order_id=f"{symbol}-{i}",
                 symbol=symbol,
@@ -400,6 +401,41 @@ def test_stops_filled_since_the_last_cycle_are_journaled_once(
     assert [
         o.client_order_id for o in stops if o.client_order_id.startswith("stop")
     ] == ["stop-def"]
+
+
+def test_an_order_only_alpaca_knows_is_journaled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The time limit fired while an order waited for its fill: the journal has no order,
+    # Alpaca does. It is journaled, and the cycle sent orders: no rerun (D-056).
+    asked: list[int] = []
+
+    def missed_orders(
+        client: Any, cycle_id: int, since: datetime, journaled: set[str]
+    ) -> list[TradeOrder]:
+        asked.append(cycle_id)
+        cid = f"kelly-{cycle_id}-SPY-0-buy-80"
+        return [
+            TradeOrder(
+                client_order_id=cid,
+                symbol="SPY",
+                side="buy",
+                qty=80,
+                status="filled",
+                fills=[],
+            )
+        ]
+
+    engine, cycle_id, _ = cycle_run(
+        monkeypatch, execute=fail, missed_orders=missed_orders
+    )
+
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "failed_after_orders"
+    assert [o.client_order_id for o in saved.orders] == [
+        f"kelly-{cycle_id}-SPY-0-buy-80"
+    ]
+    assert asked == [cycle_id]
 
 
 def test_a_stop_alone_is_not_an_order_sent(monkeypatch: pytest.MonkeyPatch) -> None:

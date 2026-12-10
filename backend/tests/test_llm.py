@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import httpx2 as httpx
 import pandas as pd
 import pytest
 from mistralai.client import Mistral
@@ -13,6 +14,7 @@ from mistralai.client.models import (
     FunctionCall,
     ToolCall,
     UsageInfo,
+    UserMessage,
 )
 
 from kelly.broker import Position
@@ -22,6 +24,7 @@ from kelly.llm import (
     MAX_ROUNDS,
     MAX_SUBMISSIONS,
     MODEL,
+    RETRY,
     SYSTEM_PROMPT,
     ToolContext,
     build_prompt,
@@ -497,3 +500,45 @@ def test_position_outside_the_universe_is_left_aside(
     assert prompt is not None and "TSLA" not in prompt
     assert [t.symbol for t in targets.targets] == list(UNIVERSE)
     assert "TSLA position is outside the universe" in caplog.text
+
+
+def test_a_failed_mistral_call_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Mistral answers 503 then 429, then the completion: with RETRY the call succeeds.
+    # The SDK's waits are skipped.
+    monkeypatch.setattr("mistralai.client.utils.retries.time.sleep", lambda _: None)
+    completion = {
+        "id": "x",
+        "object": "chat.completion",
+        "model": MODEL,
+        "created": 0,
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "ok"},
+                "finish_reason": "stop",
+            }
+        ],
+    }
+    answers = [
+        httpx.Response(503),
+        httpx.Response(429),
+        httpx.Response(200, json=completion),
+    ]
+    seen = []
+
+    def mistral_api(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return answers.pop(0)
+
+    client = Mistral(
+        api_key="key",
+        client=httpx.Client(transport=httpx.MockTransport(mistral_api)),
+        retry_config=RETRY,
+    )
+    response = client.chat.complete(model=MODEL, messages=[UserMessage(content="hi")])
+
+    message = response.choices[0].message
+    assert message is not None
+    assert message.content == "ok"
+    assert len(seen) == 3

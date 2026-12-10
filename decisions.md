@@ -933,8 +933,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
     before execution sends no order; the next cycle starts afresh from the positions at
     Alpaca.
-  - **Trades are journaled as they are done:** each symbol's trades go into the cycle as
-    soon as `trade_symbol` returns, so an error on a later symbol keeps the earlier ones.
+  - **Trades are journaled as they are done:** each trade goes into the cycle as soon as
+    it is done, so an error on a later order keeps the earlier ones, also within one
+    symbol (a flip whose close filled and whose opening was refused).
     A cycle that fails **after some orders went out** ends as `failed_after_orders`, and
     its decisions **stand as theses** like a done cycle's: the positions now follow them,
     at least in part. A thesis for a position that did not change is harmless: theses are
@@ -1435,3 +1436,46 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     account activities, one record per execution.
   - Stops that filled before this change are journaled on the first cycle after it, up
     to 50 closed orders back per symbol.
+
+## D-056 — A failed call is tried again; a failed cycle is logged, not alerted
+
+- **Date:** 2026-12-10 · **Status:** Decided
+- **Choice:**
+  - **Mistral:** its SDK retries nothing unless asked. The worker's client gets a
+    `RetryConfig`: a 429 (rate limit), a 500/502/503/504 or a lost connection is tried
+    again after 1, 2, 4... seconds (at most 30 s apart), for up to 2 minutes per call.
+    After that the cycle fails as before (D-038).
+  - **Alpaca:** left as its SDK does it (3 tries, 3 s apart, on 429 and 504 only). Its
+    clients take no other retry setting; changing it would mean writing to a private
+    attribute.
+  - **A cycle that fails before sending any order** (`failed`, not `failed_after_orders`)
+    runs again once, as a new cycle, 5 minutes later, if Alpaca's clock says the market
+    stays open 30 minutes more (about what the 15:20 cycle has for its orders). A rerun
+    that fails too is not run again: the next cycle comes at its usual time.
+  - **No alert for now:** a failed cycle is an error in the worker's log (`docker compose
+    logs worker`) and a `failed` cycle in the journal and on the dashboard.
+- **Why:** a chat call changes nothing on Mistral's side, so trying it again is safe; a
+  passing 429 or 503 should not cost one of the day's three cycles. Two minutes stay well
+  inside the cycle's 20-minute limit, which still holds. Alerts were judged not worth
+  their set-up for a one-week paper run that the user watches on the dashboard.
+  - **Rerun only before any order:** such a cycle changed nothing at Alpaca, so running it
+    again from scratch is safe. After an order, the positions already follow part of its
+    decisions (D-038): a rerun would decide again on top of them. "No order" is checked
+    twice: no trade in the journal (each trade is journaled as soon as it is done), and
+    none at Alpaca with the cycle's ids (`kelly-<cycle_id>-`): an order sent just before
+    the time limit fired is journaled then, with its fill. If Alpaca cannot be asked, the
+    journal decides. A rerun ends at the latest 45 minutes after its cycle's start
+    (20 + 5 + 20), well before the next cycle, at least two hours later.
+- **To add a real alert later:**
+  - **On a failure:** where the worker logs `cycle %s failed` (`run_cycle`) and `could not
+    schedule the next cycle` (`main`), POST a short message to a webhook whose URL is in
+    an environment variable (a Slack or Discord webhook, or `https://ntfy.sh/<secret
+    topic>` for a phone notification without an account). `httpx`, already installed
+    with Mistral's SDK, is enough; skip the POST when the variable is unset.
+  - **On silence:** a crashed or stopped worker logs nothing. A dead man's switch
+    (healthchecks.io, free) catches it: the worker pings its URL after each cycle, and the
+    service alerts when no ping came in the expected time (one cycle missed, about 3
+    hours on a trading day).
+- **Alternatives:** the `tenacity` library around each call (a new dependency, for what
+  the SDK already does); retrying the whole cycle only (a passing error would redo the
+  forecasts and the whole decision, 5 minutes later).
