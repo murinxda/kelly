@@ -57,6 +57,9 @@ export default function FanChart({
   const { closes, forecast } = record;
   // One step per session hour: nights and weekends are not drawn, as Timestral reads bars.
   const times = [...closes.map(([t]) => t), ...forecast.map((f) => f.time)];
+  // The journal names a bar by its start (9:00 for 9:00–10:00), but its price is the close,
+  // an hour later: shown at the bar's end, so the axis reads "the price at that time".
+  const ends = times.map((t) => new Date(Date.parse(t) + 3_600_000).toISOString());
   const last = closes.length - 1; // the fan opens from the last close
   // Each real close at its hour's place in the fan (times compared as instants: the API
   // and the journal write UTC differently).
@@ -146,7 +149,7 @@ export default function FanChart({
         {/* Where the cycle ran: the past on the left, the forecast on the right. */}
         <line x1={x(last)} x2={x(last)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="var(--grid)" />
         <text x={PAD.left} y={HEIGHT - 6} fontSize="11" fill="var(--text-secondary)">
-          {formatWhen(times[0], inBrowser)}
+          {formatWhen(ends[0], inBrowser)}
         </text>
         <text x={WIDTH - PAD.right} y={HEIGHT - 6} textAnchor="end" fontSize="11" fill="var(--text-secondary)">
           +{forecast.length} h
@@ -217,7 +220,7 @@ export default function FanChart({
               : { left: `${(x(hover) / WIDTH) * 100}%` }
           }
         >
-          <div className="text-zinc-500">{formatWhen(times[hover], inBrowser)}</div>
+          <div className="text-zinc-500">{formatWhen(ends[hover], inBrowser)}</div>
           {ahead ? (
             <>
               {actual !== undefined && <div className="font-medium">actual {actual.toFixed(2)}</div>}

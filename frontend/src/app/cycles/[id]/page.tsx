@@ -7,11 +7,11 @@ import Conversation from "@/components/Conversation";
 import { STATUS } from "@/components/DecisionTimeline";
 import FanChart, { FanLegend, type ForecastRecord } from "@/components/FanChart";
 import { Figure } from "@/components/KeyFigures";
-import { LocalDateTime } from "@/components/LocalTime";
+import LocalTime, { LocalDateTime } from "@/components/LocalTime";
 import Pill from "@/components/Pill";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycle, type CycleDetail } from "@/lib/api";
-import { orderStatus } from "@/lib/orderStatus";
+import { isStop, orderStatus } from "@/lib/orderStatus";
 import { explainNotes } from "@/lib/riskNotes";
 
 // The journal keeps these as JSON (backend/src/kelly/cycle.py): their shape is not in the
@@ -421,42 +421,59 @@ function Submissions({ submissions }: { submissions: Submission[] }) {
 function Orders({ orders }: { orders: CycleDetail["orders"] }) {
   if (orders.length === 0) return <Empty>No order.</Empty>;
   return (
-    <table className="w-full text-sm tabular-nums">
-      <thead className="text-xs text-zinc-500">
-        <tr className="border-b border-zinc-200 dark:border-zinc-800">
-          <Th left>Symbol</Th>
-          <Th left>Side</Th>
-          <Th>Limit</Th>
-          <Th>Filled</Th>
-          <Th>Average price</Th>
-          <th className="pb-2 pl-4 text-left font-normal">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {orders.map(({ order, fills }) => {
-          const filled = fills.reduce((total, f) => total + f.qty, 0);
-          const average =
-            filled > 0 ? fills.reduce((total, f) => total + f.qty * Number(f.price), 0) / filled : null;
-          return (
-            <tr key={order.client_order_id} className="border-b border-zinc-100 dark:border-zinc-900">
-              <td className="py-1.5 font-medium">{order.symbol}</td>
-              <td>{order.side}</td>
-              <td className="text-right">{price(order.limit_price)}</td>
-              <td className="text-right">
-                {filled} / {order.qty}
-              </td>
-              <td className="text-right">{average === null ? "–" : average.toFixed(2)}</td>
-              <td className="pl-4 text-zinc-500">{orderStatus(order.status, filled, order.qty)}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    // In a symbol's card: no symbol column. Cells do not wrap; a narrow screen scrolls.
+    <div className="overflow-x-auto">
+      <table className="w-full whitespace-nowrap text-sm tabular-nums">
+        <thead className="text-xs text-zinc-500">
+          <tr className="border-b border-zinc-200 dark:border-zinc-800">
+            <Th left>Side</Th>
+            <Th>Limit</Th>
+            <Th>Filled</Th>
+            <Th>Average price</Th>
+            <th className="pb-2 pl-4 text-left font-normal">Filled at</th>
+            <th className="pb-2 pl-4 text-left font-normal">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders.map(({ order, fills }) => {
+            const filled = fills.reduce((total, f) => total + f.qty, 0);
+            const average =
+              filled > 0 ? fills.reduce((total, f) => total + f.qty * Number(f.price), 0) / filled : null;
+            // The last fill, as in the order history; ISO times in UTC sort as text.
+            const lastFill = fills.map((f) => f.filled_at).sort().at(-1);
+            return (
+              <tr key={order.client_order_id} className="border-b border-zinc-100 dark:border-zinc-900">
+                <td className="py-1.5">
+                  {order.side}
+                  {/* A trailing stop that filled between cycles, journaled by the cycle that
+                      found it filled, not a trade this cycle sent (D-055). */}
+                  {isStop(order.client_order_id) && (
+                    <span
+                      className="ml-1.5 rounded bg-amber-500/15 px-1 text-xs text-amber-700 dark:text-amber-300"
+                      title="a trailing stop that filled before this cycle, not an order it sent"
+                    >
+                      stop
+                    </span>
+                  )}
+                </td>
+                <td className="pl-4 text-right">{price(order.limit_price)}</td>
+                <td className="pl-4 text-right">
+                  {filled} / {order.qty}
+                </td>
+                <td className="pl-4 text-right">{average === null ? "–" : average.toFixed(2)}</td>
+                <td className="pl-4 text-zinc-500">{lastFill ? <LocalTime iso={lastFill} /> : "–"}</td>
+                <td className="pl-4 text-zinc-500">{orderStatus(order.status, filled, order.qty)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function Th({ children, left = false }: { children: React.ReactNode; left?: boolean }) {
-  return <th className={`pb-2 font-normal ${left ? "text-left" : "text-right"}`}>{children}</th>;
+  return <th className={`pb-2 font-normal ${left ? "text-left" : "pl-4 text-right"}`}>{children}</th>;
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
