@@ -36,14 +36,16 @@ from kelly.journal import (
     TradeOrder,
     decision_change,
     expired_symbols,
+    is_stop,
+    journaled,
     latest_theses,
     save_cycle,
     set_deadline,
 )
 from kelly.known_future import session_bar_starts
 from kelly.llm import ToolContext, decide_book, transcript
-from kelly.market_data import get_latest_quotes
-from kelly.orders import get_resting_stops, trade_symbol
+from kelly.market_data import UNIVERSE, get_latest_quotes
+from kelly.orders import filled_stops, get_resting_stops, trade_symbol
 from kelly.pipeline import forecast_record, forecast_universe
 from kelly.risk import Verdict
 
@@ -102,8 +104,10 @@ def run_cycle(
     except (Exception, CycleTimeout) as error:
         log.exception("cycle %s failed", cycle_id)
         # Once orders went out, the positions follow this cycle's decisions, at least in
-        # part: they stand as theses, like a done cycle's (D-038).
-        cycle.status = "failed_after_orders" if cycle.orders else "failed"
+        # part: they stand as theses, like a done cycle's (D-038). A stop it journaled
+        # filled at Alpaca on its own: it does not count.
+        sent = any(not is_stop(o) for o in cycle.orders)
+        cycle.status = "failed_after_orders" if sent else "failed"
         cycle.error = f"{type(error).__name__}: {error}"
     cycle.finished_at = datetime.now(UTC)
     save_cycle(engine, cycle)
@@ -130,8 +134,9 @@ def summary(cycle: Cycle) -> str:
         lines.append(f"  flat: {', '.join(quiet)}")
     for o in cycle.orders:
         filled = sum(f.qty for f in o.fills)
+        kind = "stop" if is_stop(o) else "order"
         lines.append(
-            f"  order {o.symbol} {o.side} {o.qty}: {o.status}, {filled} filled"
+            f"  {kind} {o.symbol} {o.side} {o.qty}: {o.status}, {filled} filled"
         )
     return "\n".join(lines)
 
@@ -157,7 +162,21 @@ def steps(
     signals, forecasts = forecast_universe(trading, data, forecaster, today)
     log.info("forecast: %d symbols", len(signals))
     equity = get_account(trading).equity
+    book_read_at = datetime.now(UTC)
     positions = get_positions(trading)
+    # The stops that filled since the last cycle: the journal sees them now, with their
+    # time, for the benchmark (D-055). It splits Kelly's exposure at book_read_at: a stop
+    # filled before it is out of these positions, one filled after (between the two
+    # reads) counts from the next segment. One already journaled is not saved again.
+    # Bookkeeping only: if Alpaca fails here, the cycle goes on, and the next one reads
+    # them (50 closed orders back per symbol). A timeout is no Exception: it still stops.
+    try:
+        stops = filled_stops(trading, UNIVERSE)
+    except Exception:
+        log.warning("stop fills not read, the next cycle will", exc_info=True)
+        stops = []
+    known = journaled(engine, [s.client_order_id for s in stops])
+    cycle.orders += [s for s in stops if s.client_order_id not in known]
     market_open = market_is_open(trading)
     log.info(
         "equity %.2f, %d positions, market %s",
@@ -172,6 +191,7 @@ def steps(
         "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
         "positions": [p.model_dump() for p in positions],
         "equity": equity,
+        "book_read_at": book_read_at.isoformat(),
         "market_open": market_open,
         "expired": sorted(expired),
         "forecasts": forecast_record(forecasts),

@@ -297,6 +297,7 @@ export interface components {
             calibration: components["schemas"]["LiveCalibration"];
             rationale: components["schemas"]["RationaleCheck"];
             exposure_adjusted: components["schemas"]["ExposureAdjusted"];
+            stops_hit: components["schemas"]["StopsHit"];
         };
         /** ExposureAdjusted */
         ExposureAdjusted: {
@@ -439,6 +440,11 @@ export interface components {
             benchmark: number;
             /** Spy */
             spy: number;
+            /**
+             * Stops
+             * @default 0
+             */
+            stops: number;
         };
         /**
          * StepScores
@@ -461,6 +467,17 @@ export interface components {
             median_error_bps: number;
             /** Random Walk Error Bps */
             random_walk_error_bps: number;
+        };
+        /**
+         * StopsHit
+         * @description How often a stop closed a position (D-025 expects about 1 in 5 from the noise
+         *     alone): the stops that filled, against the positions Kelly opened.
+         */
+        StopsHit: {
+            /** Stops */
+            stops: number;
+            /** Openings */
+            openings: number;
         };
         /**
          * TradeOrder
@@ -539,6 +556,7 @@ export type RationaleCheck = components['schemas']['RationaleCheck'];
 export type RestingStop = components['schemas']['RestingStop'];
 export type Segment = components['schemas']['Segment'];
 export type StepScores = components['schemas']['StepScores'];
+export type StopsHit = components['schemas']['StopsHit'];
 export type TradeOrder = components['schemas']['TradeOrder'];
 export type Unsupported = components['schemas']['Unsupported'];
 export type ValidationError = components['schemas']['ValidationError'];

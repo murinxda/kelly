@@ -34,7 +34,7 @@ from alpaca.trading.requests import (
 )
 
 from kelly.execution import PlannedOrder, limit_price
-from kelly.journal import Fill, TradeOrder
+from kelly.journal import STOP_PREFIX, Fill, TradeOrder
 from kelly.market_data import Quote
 from kelly.stops import RestingStop, StopOrder, after_trade, before_trade
 
@@ -144,6 +144,55 @@ def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:
             f"more than one trailing stop on {order.symbol}"
         )
         stops[order.symbol] = resting(order)
+    return stops
+
+
+def filled_stops(client: TradingClient, symbols: tuple[str, ...]) -> list[TradeOrder]:
+    """The trailing stops that filled at Alpaca, in full or in part, as orders for the
+    journal (D-055), each with one fill (Alpaca's total and average price, like a trade's).
+
+    One request per symbol, not one for all: Alpaca filters orders on when they were
+    submitted, not when they filled, and a GTC stop can rest for days while the other
+    symbols trade. On its own symbol a stop is the latest order: each trade there cancels
+    or replaces it first (D-025), so the last 50 closed orders hold it. The caller keeps
+    the ones it has not journaled yet.
+
+    Closed orders only: what they filled is final, so a stop journaled once never needs
+    updating. A stop that filled in part and was then cancelled or replaced (a cycle
+    closing or resizing the position meanwhile) counts for the shares it sold."""
+    stops = []
+    for symbol in symbols:
+        request = GetOrdersRequest(
+            status=QueryOrderStatus.CLOSED, symbols=[symbol], limit=50
+        )
+        for order in client.get_orders(request):
+            assert isinstance(order, Order)
+            if order.type != OrderType.TRAILING_STOP:
+                continue
+            filled = int(float(order.filled_qty or 0))
+            if not filled:
+                continue
+            # The time of its last fill; failing that, when it closed (cancelled after a
+            # part filled): later than the fill, never earlier.
+            filled_at = order.filled_at or order.updated_at
+            assert filled_at is not None and order.filled_avg_price is not None
+            stops.append(
+                TradeOrder(
+                    client_order_id=f"{STOP_PREFIX}{order.id}",
+                    symbol=symbol,
+                    side=OrderSide(order.side).value,
+                    qty=int(float(order.qty or filled)),
+                    alpaca_id=str(order.id),
+                    status=order.status.value,
+                    fills=[
+                        Fill(
+                            filled_at=filled_at,
+                            qty=filled,
+                            price=Decimal(str(order.filled_avg_price)),
+                        )
+                    ],
+                )
+            )
     return stops
 
 

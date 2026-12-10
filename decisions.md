@@ -1354,9 +1354,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     printed with that warning.
   - **Beta:** SPY stands for the market, but QQQ, XLK or NVDA move more than SPY. Part of
     the gap can be that extra market move, not skill.
-  - **Stops between cycles:** a stop that triggers lowers Kelly's exposure at once, while
-    the benchmark keeps the exposure until the next cycle reads the book again. The
-    journal does not see the stop before that.
+  - **Stops between cycles:** a stop that triggers lowers Kelly's exposure at once; the
+    benchmark used to keep the exposure until the next cycle read the book again. Since
+    D-055 the journal has each stop fill with its time and the benchmark cuts the segment
+    there; what is left is the hour SPY's price is read at (the close of the stop's bar).
   - The first local run had no traded cycle (only dry runs): the real numbers come from
     the production journal.
 - **Alternatives:** regress Kelly's returns on SPY's (a measured beta, but not with a
@@ -1382,3 +1383,55 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   dashboard and in the thesis Kelly reads at the next cycles.
 - **Alternatives:** only reword the prompt (still a computation left to the LLM); drop
   last_close from the table (it explains the live price's distance from the bars).
+
+## D-055 — Stops that fill between cycles: journaled, and the benchmark cut at them
+
+- **Date:** 2026-12-10 · **Status:** Proposed
+- **Context:** each position's trailing stop rests at Alpaca and can fill at any time
+  (D-021, D-025). The journal only saw it through the next cycle's positions, so the
+  exposure-adjusted benchmark (D-053) kept Kelly's old exposure until then.
+- **Choice:**
+  - **Journal:** each cycle, just after it reads the positions, reads the closed orders of
+    each symbol of the universe at Alpaca and keeps the `trailing_stop` ones that filled,
+    in full or in part (one cancelled or replaced after a partial fill, by a cycle closing
+    or resizing the position, counts for the shares it sold). Closed orders only: what
+    they filled is final. Each one not journaled yet is saved as an order of that cycle,
+    with one fill (time of its last fill, quantity, average price; when it closed if
+    Alpaca gives no fill time) and `client_order_id` `stop-<Alpaca id>` (Kelly's own trades
+    start with `kelly-`, D-036). The unique id makes it idempotent: a stop already
+    journaled is not saved again. A dry run journals stops too: they happened. A stop
+    does not count as an order sent: a cycle that fails before trading stays `failed`.
+    The cycle also records when it read the book (`inputs.book_read_at`). A failed read
+    is logged and the cycle goes on: it is bookkeeping, and the next cycle reads the
+    stops again (50 closed orders back per symbol).
+  - **Benchmark:** between two traded cycles, Kelly holds `net_exposure` (the positions
+    read, plus its own trades' fills; not the stops the cycle journaled, already out of
+    those positions) from the first cycle's book read to the next one's. At each stop
+    filled in between, the segment is cut and the exposure counted again **in shares**:
+    the book after the cycle's trades, less the shares each stop sold (plus those it
+    bought back on a short), each symbol at its price then, over the equity then (the
+    cash, moved by the stops' fills, plus those shares at those prices). A full stop
+    leaves no share and no exposure, whatever its fill price; a partial one leaves the
+    rest at the current price. A price "then" is the close of the hourly bar the stop
+    filled in, or the next cycle's live price if that bar has not closed yet. The
+    benchmark compounds SPY's return over each piece. Each segment counts its stops.
+- **Why:**
+  - **One request per symbol, filtered on the fill time in code:** Alpaca's `after`
+    filter is on the time an order was submitted, not filled. A GTC stop placed days ago
+    and filled since would be missed by "after the previous cycle". On its own symbol a
+    stop is the latest order (each trade there cancels or replaces it first, D-025), so
+    the last 50 closed orders hold it. 9 short requests per cycle.
+  - **The book read time, not the cycle's start:** the positions are read a few minutes
+    after the start (the forecasts come first). A stop filled in those minutes is already
+    out of the positions and must not be taken off a second time.
+- **Limits:**
+  - Between two stops (and before the first one) the exposure is held as a fraction,
+    as in D-053: it is counted again at each stop, not at every price move.
+  - The close of the stop's bar is up to an hour after the fill.
+  - **A stop filled in several parts** is journaled as one fill at its last fill's time.
+    If a cycle read the positions between two of its parts, the shares sold before are
+    already out of those positions and are taken off once more from that time. Rare
+    (the parts of one market order are seconds apart); exact times would need Alpaca's
+    account activities, one record per execution.
+  - Stops that filled before this change are journaled on the first cycle after it, up
+    to 50 closed orders back per symbol.
