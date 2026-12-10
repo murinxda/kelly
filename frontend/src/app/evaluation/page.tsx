@@ -254,10 +254,12 @@ function ExposureTable({
   stops,
 }: {
   exposure: ExposureAdjusted;
-  stops: StopsHit;
+  // Missing from an API older than the page: Vercel can deploy the page before the
+  // backend is (D-055), and builds it against the live API.
+  stops: StopsHit | undefined;
 }) {
   // D-025 expects about 1 stop in 5 positions from the forecast's noise alone.
-  const hit = stops.openings
+  const hit = stops?.openings
     ? `${stops.stops} stops hit for ${stops.openings} positions opened (${percent(stops.stops / stops.openings)}; about 1 in 5 expected from noise alone).`
     : null;
   if (exposure.segments.length === 0) {
@@ -285,7 +287,7 @@ function ExposureTable({
           signedPercent(s.kelly),
           signedPercent(s.benchmark),
           signedPercent(s.spy),
-          s.stops,
+          s.stops ?? "–",
         ])}
       />
       {hit && <p className="text-zinc-500">{hit}</p>}
