@@ -394,6 +394,13 @@ trading.
 - [x] Cycles page: one card per cycle with its outcome (status, equity, the book it kept)
       and a clear link to its page; the proposals and the risk engine's notes stay there
 
+### 11e. `cycles-list` — what each cycle changed
+- [x] What a cycle changed in the book, against the last cycle before it that traded:
+      opened, closed, flipped, grown or cut by 2 points or more (drift below that is not a
+      change); weights signed, a short is "−4.5%"; tested
+- [ ] Cycles page: one line per cycle (time, equity and its change, what changed, net
+      exposure), the whole line a link; the status only when it is not "done"
+
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
