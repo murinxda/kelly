@@ -701,7 +701,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     `kelly`, not root.
   - **Timestral weights downloaded at the first forecast, not baked in:** `HF_HOME` is
     `/data/huggingface`; mount a volume there so the download (about 840 MB) happens once.
-  - **Start:** `uvicorn kelly.main:app --host 0.0.0.0 --port 8000`. Secrets come from the
+  - **Start:** `uvicorn kelly.api.app:app --host 0.0.0.0 --port 8000`. Secrets come from the
     environment (`--env-file .env`), never from the image.
 - **Why:**
   - Weights in a volume keep the image smaller and the build fast, and code changes never
@@ -1283,7 +1283,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - p_up in the risk engine's bands, at the horizon, against how often the price ended
     above the live price the signals used (D-033).
   Tables per hour ahead and per symbol, printed like the backtest's. Run by hand:
-  `uv run python -m kelly.calibration`, with DATABASE_URL pointing at the journal.
+  `uv run python -m kelly.evaluation.calibration`, with DATABASE_URL pointing at the journal.
   The API (`/evaluation`, and the actual closes on a cycle's fans) keeps each close it
   fetched for as long as it runs: a closed bar does not change, so the public pages ask
   Alpaca once per bar, not once per visit, and leave the worker's rate limit (same key)
@@ -1311,7 +1311,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   (0.4348 from 0.43477), sign aside: "0.0019 below the price" cites a median_return of
   -0.0019, and a Unicode minus (−0.0019) is read as no sign. It prints the share found and, for each number not found, the
   cycle, the symbol and the sentence around it. Run by hand:
-  `uv run python -m kelly.rationale_check`.
+  `uv run python -m kelly.evaluation.rationale_check`.
   - Not checked: integers (hours, counts: a match would be a coincidence), percentages
     (Kelly computes them), quantile labels (q0.10), Kelly's own outputs in the same
     decision (size, confidence, invalidation, target) and rationales written by code.
@@ -1345,7 +1345,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **SPY** held at 100%, for reference.
   Returns compound over the segments; the gap Kelly − benchmark is what its picks and
   sides added. Everything comes from the journal (equity and SPY's live price are in each
-  cycle's inputs): no data is fetched. Run by hand: `uv run python -m kelly.benchmark`.
+  cycle's inputs): no data is fetched. Run by hand: `uv run python -m kelly.evaluation.benchmark`.
 - **Why:** a book net long in a rising market gains without skill, and Kelly's net
   exposure moves from cycle to cycle. Comparing with SPY at 100% would reward or punish
   the exposure, not the choices; holding SPY at Kelly's own exposure keeps the market's

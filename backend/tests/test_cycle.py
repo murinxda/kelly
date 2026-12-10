@@ -13,9 +13,11 @@ from alpaca.trading.client import TradingClient
 from sqlalchemy import Engine
 
 from kelly import cycle
-from kelly.broker import Account, Position
-from kelly.decision import TargetPosition, Targets
-from kelly.execution import PlannedOrder
+from kelly.agent.decision import TargetPosition, Targets
+from kelly.agent.llm import Submission, no_edge
+from kelly.data.market_data import UNIVERSE, Quote
+from kelly.execution.broker import Account, Position
+from kelly.execution.planning import PlannedOrder
 from kelly.journal import (
     Cycle,
     Decision,
@@ -25,10 +27,8 @@ from kelly.journal import (
     load_cycle,
     make_engine,
 )
-from kelly.llm import Submission, no_edge
-from kelly.market_data import UNIVERSE, Quote
-from kelly.risk import Verdict
-from kelly.stops import RestingStop
+from kelly.risk.engine import Verdict
+from kelly.risk.stops import RestingStop
 
 EQUITY = 100_000.0
 NOW = datetime(2026, 12, 8, 15, 21, tzinfo=UTC)

@@ -22,14 +22,24 @@ from alpaca.trading.client import TradingClient
 from mistralai.client import Mistral
 from sqlalchemy import Engine
 
-from kelly.broker import (
+from kelly.agent.llm import ToolContext, decide_book, transcript
+from kelly.data.calendar import session_bar_starts
+from kelly.data.market_data import UNIVERSE, get_latest_quotes
+from kelly.execution.broker import (
     Position,
     get_account,
     get_borrowable,
     get_positions,
     market_is_open,
 )
-from kelly.execution import check_prices, plan_orders
+from kelly.execution.orders import (
+    filled_stops,
+    get_resting_stops,
+    missed_orders,
+    trade_symbol,
+)
+from kelly.execution.planning import check_prices, plan_orders
+from kelly.forecast.pipeline import forecast_record, forecast_universe
 from kelly.journal import (
     Cycle,
     Decision,
@@ -42,14 +52,9 @@ from kelly.journal import (
     save_cycle,
     set_deadline,
 )
-from kelly.known_future import session_bar_starts
-from kelly.llm import ToolContext, decide_book, transcript
-from kelly.market_data import UNIVERSE, get_latest_quotes
-from kelly.orders import filled_stops, get_resting_stops, missed_orders, trade_symbol
-from kelly.pipeline import forecast_record, forecast_universe
-from kelly.risk import Verdict
+from kelly.risk.engine import Verdict
 
-if TYPE_CHECKING:  # loaded only when the model is (forecast.load_forecaster): the
+if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): the
     # API imports this module and must not load Timestral and torch
     from timestral import TimestralForecaster
 

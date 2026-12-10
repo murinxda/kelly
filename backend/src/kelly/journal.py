@@ -16,8 +16,8 @@ from sqlalchemy import JSON, Column, DateTime, Dialect, Engine, TypeDecorator, e
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, Session, SQLModel, col, create_engine, select
 
-from kelly.decision import TargetPosition
-from kelly.risk import deadline
+from kelly.agent.decision import TargetPosition
+from kelly.risk.engine import deadline
 
 
 class UTCDateTime(TypeDecorator[datetime]):

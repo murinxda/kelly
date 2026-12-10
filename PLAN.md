@@ -435,6 +435,36 @@ trading.
 - [x] README: how to run, test and deploy; link to the dashboard
 - [ ] Evaluation report (results of step 12, written for the reviewers)
 
+### 15. `backend-structure` — a backend a reviewer can read
+Allowed exception to the 5-file rule for this step: moving modules touches every import and
+test, and splitting such a commit would leave the code broken in between. Each commit still
+does one thing, and says in its message which files only moved.
+- [x] Folders instead of a flat package: `data/`, `forecast/`, `agent/`, `risk/`,
+      `execution/`, `evaluation/`, `api/`, with `cycle.py`, `worker.py`, `settings.py` and
+      `journal.py` at the root (the journal becomes a folder when it is split, below);
+      `paper_checks` goes to `scripts/`; the tests follow the same folders. Files move, no
+      logic changes; `main` becomes `api/app`, `known_future` `data/calendar`, and a module
+      named like its folder takes the name of its role (`forecast/timestral`,
+      `risk/engine`, `execution/planning`, `evaluation/report`); README, Dockerfile, CI and
+      the frontend's `api-types` follow the new module paths
+- [ ] Shared settings and constants in one place: `UNIVERSE`, `NEW_YORK`, one cached
+      `Settings`, one function that builds the Mistral client
+- [ ] Journal split: tables, queries (one cycle query with its status filter instead of
+      five) and the text view of a cycle; the deadline rules move to the risk engine
+- [ ] Each function where it belongs: `execute` moves from `cycle.py` to execution; the
+      shared scores (CRPS, p_up bands, summaries) to `evaluation/metrics.py`, no longer
+      imported from the backtest
+- [ ] Duplicates removed: one `has_edge(p_up)`, one weights/exposure function, one parser
+      for tool arguments, one reader for SPY's price in a cycle's inputs
+- [ ] A cycle's inputs as a typed model instead of a free dict
+- [ ] Checks that protect money raise explicit errors, not `assert` (skipped under
+      `python -O`); the gross limit handles a book of fixed positions alone above it
+- [ ] Tests: a `conftest.py` (journal engine) and shared factories instead of helpers
+      copied in each file
+- [ ] Comments keep the why and drop what the code already says
+- [ ] `decisions.md` matches the code (no news step yet, statuses up to date), with a
+      one-page summary of the decisions that matter
+
 Presentation prep happens outside the repository.
 
 ## To do outside the code (you)

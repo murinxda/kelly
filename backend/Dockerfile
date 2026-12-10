@@ -47,4 +47,4 @@ WORKDIR /app
 EXPOSE 8000
 
 # Secrets come from the environment (docker run --env-file .env), never from the image.
-CMD ["uvicorn", "kelly.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "kelly.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

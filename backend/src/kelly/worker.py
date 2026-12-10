@@ -102,12 +102,12 @@ def main() -> None:
     # Imported here: they load Timestral and the API clients, which the tests do not need.
     from mistralai.client import Mistral
 
-    from kelly.broker import make_client
+    from kelly.agent.llm import RETRY
     from kelly.cycle import run_cycle
-    from kelly.forecast import load_forecaster
+    from kelly.data.market_data import make_data_client
+    from kelly.execution.broker import make_client
+    from kelly.forecast.timestral import load_forecaster
     from kelly.journal import load_cycle, make_engine
-    from kelly.llm import RETRY
-    from kelly.market_data import make_data_client
     from kelly.settings import Settings
 
     parser = argparse.ArgumentParser(description="Run Kelly's cycles on schedule.")
