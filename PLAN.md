@@ -385,6 +385,15 @@ trading.
 - [x] Order history on the Positions page: one row per order, a link to its cycle, stops
       marked, its fills when opened; "Newer / Older" links in the URL (`?page=2`)
 
+### 11d. `dashboard-polish` — clearer and live
+- [x] Menu: a blue dot beside the active page
+- [x] Order history: a skeleton of rows while the orders load, so the page does not jump
+- [x] Overview and Positions refresh on their own every minute while the tab is visible
+- [x] `/portfolio` gives SPY's last trade: on the Overview, SPY's curve ends now, like
+      Kelly's, to compare them live
+- [x] Cycles page: one card per cycle with its outcome (status, equity, the book it kept)
+      and a clear link to its page; the proposals and the risk engine's notes stay there
+
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)

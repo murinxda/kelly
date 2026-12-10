@@ -8,6 +8,7 @@ import { STATUS } from "@/components/DecisionTimeline";
 import FanChart, { FanLegend, type ForecastRecord } from "@/components/FanChart";
 import { Figure } from "@/components/KeyFigures";
 import { LocalDateTime } from "@/components/LocalTime";
+import Pill from "@/components/Pill";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycle, type CycleDetail } from "@/lib/api";
 import { orderStatus } from "@/lib/orderStatus";
@@ -360,21 +361,6 @@ function toneColor(tone: number): string {
     : tone < 0
       ? "text-red-600 dark:text-red-400"
       : "";
-}
-
-// A position's side: green for a long, red for a short, grey when flat.
-function Pill({ direction, children }: { direction: string; children: React.ReactNode }) {
-  const colors =
-    direction === "long"
-      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-      : direction === "short"
-        ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
-        : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400";
-  return (
-    <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium tabular-nums ${colors}`}>
-      {children}
-    </span>
-  );
 }
 
 // Each position's signed weight (market value / equity: negative for a short), as the

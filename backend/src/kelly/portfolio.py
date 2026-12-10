@@ -25,10 +25,15 @@ class Portfolio(BaseModel):
     net: float  # longs minus shorts
     max_gross: float  # the risk engine's limits (D-003), to show Kelly's room
     max_net: float
+    # SPY's last trade now, to end the market's curve at the same time as Kelly's; none if
+    # Alpaca's market data did not answer.
+    spy: float | None
     positions: list[HeldPosition]
 
 
-def read_portfolio(client: TradingClient, engine: Engine) -> Portfolio:
+def read_portfolio(
+    client: TradingClient, engine: Engine, spy: float | None
+) -> Portfolio:
     """The book now, read live from Alpaca (it moves between cycles: prices, triggered
     stops), each position with the thesis of the last completed cycle (D-037)."""
     equity = get_account(client).equity
@@ -43,6 +48,7 @@ def read_portfolio(client: TradingClient, engine: Engine) -> Portfolio:
         net=sum(weights),
         max_gross=MAX_GROSS,
         max_net=MAX_NET,
+        spy=spy,
         positions=[
             HeldPosition(
                 position=p, stop=stops.get(p.symbol), thesis=theses.get(p.symbol)

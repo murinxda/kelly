@@ -10,7 +10,8 @@ export default function KeyFigures({ cycles, now }: { cycles: CycleSummary[]; no
   const measured = cycles.filter((c) => c.equity !== null).reverse();
   const first = measured[0];
   const spyFirst = measured.find((c) => c.spy !== null);
-  const spyLast = measured.findLast((c) => c.spy !== null);
+  // SPY now, like Kelly's equity; the last cycle's price if Alpaca's market data failed.
+  const spyLast = now.spy ?? measured.findLast((c) => c.spy !== null)?.spy ?? null;
   const last = cycles[0]; // the newest, even if it failed before reading the account
 
   const pnl = first ? now.equity - first.equity! : null;
@@ -30,8 +31,8 @@ export default function KeyFigures({ cycles, now }: { cycles: CycleSummary[]; no
           first && pnl !== null ? (
             <>
               {signedPercent(pnl / first.equity!)} since <LocalTime iso={first.started_at} />
-              {spyFirst && spyLast && spyFirst !== spyLast && (
-                <> · SPY {signedPercent(spyLast.spy! / spyFirst.spy! - 1)}</>
+              {spyFirst && spyLast !== null && (
+                <> · SPY {signedPercent(spyLast / spyFirst.spy! - 1)}</>
               )}
             </>
           ) : (

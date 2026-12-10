@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import OrderHistory from "@/components/OrderHistory";
+import AutoRefresh from "@/components/AutoRefresh";
+import OrderHistory, { OrderHistorySkeleton } from "@/components/OrderHistory";
 import PositionsTable from "@/components/PositionsTable";
 import Section, { Unavailable } from "@/components/Section";
 import { getOrders, getPortfolio } from "@/lib/api";
@@ -10,6 +11,9 @@ export default async function PositionsPage({ searchParams }: PageProps<"/positi
   const portfolio = await getPortfolio();
   return (
     <div className="grid gap-6">
+      <div className="-mb-4">
+        <AutoRefresh />
+      </div>
       <Section title="Open positions">
         {portfolio.ok ? (
           <PositionsTable positions={portfolio.data.positions} equity={portfolio.data.equity} />
@@ -19,7 +23,7 @@ export default async function PositionsPage({ searchParams }: PageProps<"/positi
       </Section>
       <Section title="Order history">
         {/* The page number is only known when the page is asked for. */}
-        <Suspense fallback={<p className="text-sm text-zinc-500">Loading the orders…</p>}>
+        <Suspense fallback={<OrderHistorySkeleton />}>
           <Orders searchParams={searchParams} />
         </Suspense>
       </Section>

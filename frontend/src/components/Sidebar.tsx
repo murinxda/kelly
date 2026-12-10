@@ -4,6 +4,7 @@
 // path. Client-side only to know that path; the icons are inline SVG, no icon library.
 // On a wide screen each icon has its page's name beside it; a phone shows icons only.
 import Link from "next/link";
+import KellyAvatar from "@/components/KellyAvatar";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
@@ -66,9 +67,7 @@ function Menu({ active }: { active?: (typeof PAGES)[number] }) {
         aria-label="Kelly"
         className="mr-2 flex items-center gap-3 md:mr-0 md:mb-4 md:px-0.5"
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 font-semibold text-white">
-          K
-        </span>
+        <KellyAvatar className="h-9 w-9" />
         <span className="hidden font-semibold md:inline">Kelly</span>
       </Link>
       {PAGES.map((page) => {
@@ -80,7 +79,7 @@ function Menu({ active }: { active?: (typeof PAGES)[number] }) {
             title={page.title}
             aria-label={page.title}
             aria-current={isActive ? "page" : undefined}
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm transition-colors md:w-full md:justify-start md:gap-3 md:px-2.5 ${
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm transition-colors md:w-full md:justify-start md:gap-3 md:px-2.5 ${
               isActive
                 ? "bg-zinc-200 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
                 : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
@@ -99,6 +98,14 @@ function Menu({ active }: { active?: (typeof PAGES)[number] }) {
               <path d={page.icon} />
             </svg>
             <span className="hidden md:inline">{page.title}</span>
+            {/* The active page's dot: under the icon on a phone, at the end of the row on a
+                wide screen. */}
+            {isActive && (
+              <span
+                aria-hidden
+                className="absolute bottom-0.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-blue-600 md:static md:ml-auto md:translate-x-0 dark:bg-blue-400"
+              />
+            )}
           </Link>
         );
       })}
