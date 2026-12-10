@@ -462,7 +462,7 @@ does one thing, and says in its message which files only moved.
 - [x] Tests: a `conftest.py` (journal engine) and shared factories instead of helpers
       copied in each file
 - [x] Comments keep the why and drop what the code already says
-- [ ] `decisions.md` matches the code (no news step yet, statuses up to date), with a
+- [x] `decisions.md` matches the code (no news step yet, statuses up to date), with a
       one-page summary of the decisions that matter
 
 Presentation prep happens outside the repository.

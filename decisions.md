@@ -4,6 +4,42 @@ Why the project is built the way it is. One entry per decision, newest at the bo
 
 Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confirmed).
 
+## Summary: the decisions that matter
+
+**What Kelly is.** A fixed pipeline, not a free-roaming agent (D-006): three times a
+trading day, at 10:20, 12:20 and 15:20 New York (D-040), it reads hourly bars (D-008,
+D-015), forecasts them with Timestral-209M on CPU (D-009), lets Mistral Large 4 decide
+(D-002), and sends what the risk engine approves to an Alpaca paper account.
+
+**The LLM proposes, code decides (D-005).** Mistral sees the forecasts and positions and
+submits one target per symbol, each with a thesis, a stop and a horizon (D-021). The risk
+engine, plain code without I/O, enforces the limits and sends its verdict back; the LLM may
+revise twice, and the last verdict is executed (D-022, D-024).
+
+**The book.** Long/short to use the whole forecast, without leverage: at most 15% per
+symbol, gross 100%, net ±50% (D-003). No position opens on a near coin flip: p_up must be
+at least 0.55 or at most 0.45 (D-023). Past its horizon, a position must re-qualify as if
+new (D-027). Nothing changes while the market is closed (D-026).
+
+**Protection.** Every position has a trailing stop resting at Alpaca, outside the
+forecast's noise and within a 5% max loss (D-025). Trades are IOC limit orders capped by
+the live quote, never chased (D-016, D-034); an opening waits if the price moved too far
+since the decision (D-032).
+
+**Failure.** Fail loud, at cycle level (D-014): any error or the 20-minute limit ends the
+cycle as failed, journaled; the next starts afresh from Alpaca's positions (D-038). A cycle
+that failed before any order runs once more (D-056).
+
+**Everything is auditable.** The journal keeps each cycle in full: inputs, forecasts,
+the LLM conversation, decisions, verdicts and orders (D-020, D-037, D-046, D-047).
+
+**Is it any good? Measured, not assumed.** The backtest scores Timestral against naive
+baselines (D-028); live calibration checks the forecasts Kelly actually saw (D-051); the
+rationale check looks up every number Kelly cites (D-052); the return is compared with
+SPY held at Kelly's own net exposure (D-053).
+
+**Not built.** The news step and the end-of-day reflection (step 13, D-002, D-022).
+
 ---
 
 ## D-001 — Backend in FastAPI (Python), frontend in Next.js
@@ -24,6 +60,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Why:** it is a Mistral assignment. Large 4 is the most capable model for multi-step
   reasoning with tools; Small 4 is cheap enough to run over many news articles. The $20 of
   credit covers the week comfortably.
+- *Update 2026-12-10: the news step (step 13) is not built, so Small 4 is not used yet.*
 
 ## D-003 — Long/short book instead of long-only
 
@@ -38,7 +75,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - It uses the whole Timestral forecast. A confident "down" forecast becomes a short instead
     of being thrown away.
   - It is simple to explain: for each symbol, Timestral says where the price is likely to go
-    and how sure it is; the LLM checks that against news and context, then goes long or short,
+    and how sure it is; the LLM checks that against context, then goes long or short,
     sized by conviction.
   - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
 - **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap
@@ -69,8 +106,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 ## D-006 — Fixed pipeline with one decision step, not a free-roaming agent
 
 - **Date:** 2026-12-07 · **Status:** Decided
-- **Choice:** each cycle runs data → Timestral → news → LLM decision → risk → execution →
+- **Choice:** each cycle runs data → Timestral → LLM decision → risk → execution →
   journal. The LLM has tools to inspect the inputs, but the order of steps is fixed in code.
+  *Update 2026-12-10: a news step was planned between Timestral and the LLM (step 13);
+  it is not built.*
 - **Why:** predictable, testable, and every cycle can be replayed from the journal. That is
   what lets us show that decisions are sound.
 
@@ -687,7 +726,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:** `backend/Dockerfile`, two stages.
   - **Base image:** `python:3.12-slim` (Debian). Same Python as `.python-version`; torch
     and pandas ship Linux wheels for it (Alpine's musl would force builds from source).
@@ -1018,7 +1057,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-041 — Production journal on a managed Postgres (Neon); Docker for the API and worker only
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:**
   - In production the journal lives on a **managed Postgres, Neon's free plan**, reached
     through `DATABASE_URL` (`postgresql+psycopg://...?sslmode=require`) with the **psycopg**
@@ -1072,7 +1111,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-043 — Deploy on merge: GitHub Actions runs a script on the VM, never during a cycle
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - When **CI passes on `main`** (a merged pull request), a Deploy workflow connects to the
     VM over SSH and runs `backend/deploy.sh` for **the commit whose CI passed**: fast-forward
@@ -1149,7 +1188,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-046 — The journal keeps each cycle's forecasts
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - Each cycle's `inputs` gains `forecasts`: per symbol, the **last 24 hourly closes** and,
     for each of the 7 bars ahead, its time and **7 quantiles** (0.05, 0.1, 0.25, 0.5,
@@ -1171,7 +1210,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-047 — The journal keeps each cycle's LLM conversation
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - Each cycle's `llm_output` gains `transcript`: the conversation after the prompt, turn
     by turn. The agent's messages (its text, and the tool calls it makes with their
@@ -1201,7 +1240,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-048 — A flat target's thesis, levels and horizon are dropped, not refused
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - When the agent's answer is read, a **flat** target's thesis, invalidation, target and
     horizon are set to none, whatever it wrote there. Before, any of them refused the
@@ -1225,7 +1264,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-049 — The dashboard on Vercel, the API behind HTTPS and a token
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - The dashboard (Next.js) runs on **Vercel**; it calls the API from its server only, so
     the API needs one caller, never the visitors' browsers.
@@ -1251,7 +1290,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-050 — The risk engine's notes in plain words, translated by the dashboard
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:**
   - The journal keeps the risk engine's notes as the backend writes them, terse for logs
     ("kept at +0.0546: change below 0.02"). The dashboard turns each into a sentence for a
@@ -1387,7 +1426,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-055 — Stops that fill between cycles: journaled, and the benchmark cut at them
 
-- **Date:** 2026-12-10 · **Status:** Proposed
+- **Date:** 2026-12-10 · **Status:** Decided
 - **Context:** each position's trailing stop rests at Alpaca and can fill at any time
   (D-021, D-025). The journal only saw it through the next cycle's positions, so the
   exposure-adjusted benchmark (D-053) kept Kelly's old exposure until then.
