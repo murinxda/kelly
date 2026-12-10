@@ -413,7 +413,7 @@ trading.
       later, if the market stays open 30 minutes more (D-056)
 - [ ] Optional: real alerts. For now a failed cycle is an error in the worker's log;
       D-056 says how to send one (webhook or ntfy, a dead man's switch)
-- [ ] README: how to run, test and deploy; link to the dashboard
+- [x] README: how to run, test and deploy; link to the dashboard
 - [ ] Evaluation report (results of step 12, written for the reviewers)
 
 Presentation prep happens outside the repository.
