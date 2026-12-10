@@ -258,8 +258,9 @@ function ExposureTable({ exposure }: { exposure: ExposureAdjusted }) {
     <div className="space-y-4 text-sm">
       <p className="text-zinc-500">
         Between two cycles, the benchmark holds SPY at the net exposure Kelly
-        decided. Kelly <strong>{signedPercent(exposure.kelly)}</strong>,
-        benchmark <strong>{signedPercent(exposure.benchmark)}</strong>, SPY held{" "}
+        held after the first one&apos;s trades. Kelly{" "}
+        <strong>{signedPercent(exposure.kelly)}</strong>, benchmark{" "}
+        <strong>{signedPercent(exposure.benchmark)}</strong>, SPY held{" "}
         {signedPercent(exposure.spy)}.
       </p>
       <Table

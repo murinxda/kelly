@@ -2,9 +2,11 @@
 
 Kelly's return alone says little: a book 30% net long in a rising market gains without
 any skill. So between two cycles that traded, the benchmark holds SPY at the net exposure
-Kelly decided at the first one (the sum of its approved sizes, longs positive, shorts
-negative). The gap between the two returns is what Kelly's picks and sides added on top
-of the market, at the risk it chose.
+Kelly held just after the first one's trades: the positions it found, plus what its
+orders filled (longs positive, shorts negative). Not what the risk engine approved: an
+opening skipped or an order partly filled leaves the book short of it. The gap between
+the two returns is what Kelly's picks and sides added on top of the market, at the risk
+it took.
 
 Per segment, from the journal alone (no data fetched):
 - Kelly: equity at the next cycle over equity at this one, minus 1 (fees, slippage and
@@ -22,18 +24,25 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
-from kelly.journal import Cycle
+from kelly.journal import Cycle, TradeOrder
 
 TRADED = ("done", "failed_after_orders")  # dry runs change nothing on the account
 
 
-def net_exposure(cycle: Cycle) -> float:
-    """The net exposure Kelly decided: approved sizes, longs positive, shorts negative."""
-    sign = {"long": 1.0, "short": -1.0}
-    return sum(
-        sign.get(d.approved_direction or "flat", 0.0) * (d.approved_size or 0.0)
-        for d in cycle.decisions
-    )
+def net_exposure(cycle: Cycle) -> float | None:
+    """Kelly's net exposure just after the cycle's trades, as a fraction of its equity:
+    the market value of the positions it found (signed: negative for a short), plus each
+    fill at its price (a buy adds, a sell takes away). None when the cycle did not record
+    its book."""
+    equity = cycle.inputs.get("equity")
+    positions = cycle.inputs.get("positions")
+    if not equity or positions is None:
+        return None
+    value = sum(p["market_value"] for p in positions)
+    for order in cycle.orders:
+        sign = 1.0 if order.side == "buy" else -1.0
+        value += sum(sign * f.qty * float(f.price) for f in order.fills)
+    return value / equity
 
 
 @dataclass
@@ -47,15 +56,15 @@ class Segment:
 
 def segments(cycles: list[Cycle]) -> list[Segment]:
     """One segment per pair of consecutive traded cycles (oldest first), skipping a pair
-    with no equity or no SPY price."""
+    with no equity, no SPY price or no book recorded."""
     result = []
     for this, after in pairwise(cycles):
         equity, next_equity = this.inputs.get("equity"), after.inputs.get("equity")
         spy = this.inputs.get("signals", {}).get("SPY", {}).get("price")
         next_spy = after.inputs.get("signals", {}).get("SPY", {}).get("price")
-        if not (equity and next_equity and spy and next_spy):
-            continue
         exposure = net_exposure(this)
+        if not (equity and next_equity and spy and next_spy) or exposure is None:
+            continue
         spy_return = next_spy / spy - 1
         result.append(
             Segment(
@@ -77,13 +86,16 @@ def compound(returns: list[float]) -> float:
 
 
 def traded_cycles(engine: Engine) -> list[Cycle]:
-    """Every cycle whose decisions went to the account, oldest first, decisions loaded."""
+    """Every cycle whose decisions went to the account, oldest first, its orders and
+    their fills loaded."""
     with Session(engine) as session:
         cycles = session.exec(
             select(Cycle)
             .where(col(Cycle.status).in_(TRADED))
             .order_by(col(Cycle.started_at))
-            .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
+            .options(
+                selectinload(Cycle.orders).selectinload(TradeOrder.fills)  # type: ignore[arg-type]
+            )
         ).all()
     return list(cycles)
 

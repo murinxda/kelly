@@ -20,7 +20,7 @@ T1 = "2026-12-09T15:00:00+00:00"
 
 def traded(hour: int, equity: float, spy: float, exposure: float) -> Cycle:
     """A traded cycle with a forecast kept for SPY, a conversation, and a long SPY of
-    `exposure`."""
+    `exposure` held (the book the cycle found, no order sent)."""
     long = Decision(
         symbol="SPY",
         direction="long",
@@ -40,6 +40,7 @@ def traded(hour: int, equity: float, spy: float, exposure: float) -> Cycle:
         status="done",
         inputs={
             "equity": equity,
+            "positions": [{"symbol": "SPY", "market_value": exposure * equity}],
             "signals": {"SPY": {"p_up": 0.6, "price": spy}},
             "forecasts": {
                 "SPY": {

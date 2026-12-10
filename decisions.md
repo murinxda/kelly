@@ -1330,8 +1330,12 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   orders; dry runs change nothing on the account) into segments, from one cycle to the
   next. Per segment:
   - **Kelly:** the account's equity at the next cycle over its equity at this one, minus 1;
-  - **benchmark:** the net exposure Kelly decided at this cycle (approved sizes, longs
-    positive, shorts negative) times SPY's return between the two cycles' live prices;
+  - **benchmark:** the net exposure Kelly held just after this cycle's trades times SPY's
+    return between the two cycles' live prices. That exposure is the market value of the
+    positions the cycle found (negative for a short), plus each fill at its price (a buy
+    adds, a sell takes away), over the equity: what the account held, not what the risk
+    engine approved. An opening skipped at execution, a dry run's orders or an order that
+    filled only partly count for what filled;
   - **SPY** held at 100%, for reference.
   Returns compound over the segments; the gap Kelly − benchmark is what its picks and
   sides added. Everything comes from the journal (equity and SPY's live price are in each
@@ -1345,8 +1349,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     printed with that warning.
   - **Beta:** SPY stands for the market, but QQQ, XLK or NVDA move more than SPY. Part of
     the gap can be that extra market move, not skill.
-  - **Intended, not held, exposure:** the approved sizes, not the positions after the
-    fills; a partial fill or a stop between cycles makes them differ.
+  - **Stops between cycles:** a stop that triggers lowers Kelly's exposure at once, while
+    the benchmark keeps the exposure until the next cycle reads the book again. The
+    journal does not see the stop before that.
   - The first local run had no traded cycle (only dry runs): the real numbers come from
     the production journal.
 - **Alternatives:** regress Kelly's returns on SPY's (a measured beta, but not with a
