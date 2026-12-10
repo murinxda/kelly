@@ -379,11 +379,11 @@ trading.
 - [x] Menu: each page's name beside its icon on a wide screen; icons only on a phone
 - [x] P&L in color: green for a gain, red for a loss, the sign kept beside the color; on a
       phone the stop moves to the second line, so the table fits without scrolling
-- [ ] `GET /orders`: the finished orders, newest first, by pages of 50, each with its
-      fills, average price, cycle, and the P&L it realized on a reduction or a close
-      (average cost per symbol, from the journal's fills)
-- [ ] Order history on the Positions page: one row per order, its realized P&L in color,
-      a link to its cycle, stops marked; "Newer / Older" links in the URL (`?page=2`)
+- [x] `GET /orders`: Kelly's trades and the stops that filled, newest first, by pages of
+      50 read from the journal, each with its fills, average price and cycle (no realized
+      P&L: Alpaca gives none, and computing it needs the whole history)
+- [ ] Order history on the Positions page: one row per order, a link to its cycle, stops
+      marked; "Newer / Older" links in the URL (`?page=2`)
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
