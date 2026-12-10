@@ -377,7 +377,8 @@ trading.
 
 ### 11c. `positions-page` — the book and its history
 - [x] Menu: each page's name beside its icon on a wide screen; icons only on a phone
-- [ ] P&L in color: green for a gain, red for a loss, the sign kept beside the color
+- [x] P&L in color: green for a gain, red for a loss, the sign kept beside the color; on a
+      phone the stop moves to the second line, so the table fits without scrolling
 - [ ] `GET /orders`: the finished orders, newest first, by pages of 50, each with its
       fills, average price, cycle, and the P&L it realized on a reduction or a close
       (average cost per symbol, from the journal's fills)
