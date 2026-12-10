@@ -4,6 +4,7 @@
 import Link from "next/link";
 import LocalTime from "@/components/LocalTime";
 import type { OrderPage, OrderRow } from "@/lib/api";
+import { orderStatus } from "@/lib/orderStatus";
 
 // Decimal prices arrive as text from the API.
 function price(value: number | string | null | undefined): string {
@@ -43,9 +44,10 @@ export default function OrderHistory({ page }: { page: OrderPage }) {
 }
 
 function Order({ order }: { order: OrderRow }) {
+  const statusText = orderStatus(order.status, order.filled_qty, order.qty);
   const status = (
     <>
-      {order.status}
+      {statusText}
       {order.filled_qty > 0 && <> · avg {price(order.avg_price)}</>}
     </>
   );
@@ -75,7 +77,7 @@ function Order({ order }: { order: OrderRow }) {
           <span className="text-zinc-500">/{order.qty}</span>
         </span>
         <span className="hidden text-right md:block">{price(order.avg_price)}</span>
-        <span className="hidden text-zinc-600 md:block dark:text-zinc-400">{order.status}</span>
+        <span className="hidden text-zinc-600 md:block dark:text-zinc-400">{statusText}</span>
         <span className="hidden md:block">
           <CycleLink order={order} />
         </span>

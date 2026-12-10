@@ -10,6 +10,7 @@ import { Figure } from "@/components/KeyFigures";
 import { LocalDateTime } from "@/components/LocalTime";
 import Section, { Unavailable } from "@/components/Section";
 import { getCycle, type CycleDetail } from "@/lib/api";
+import { orderStatus } from "@/lib/orderStatus";
 import { explainNotes } from "@/lib/riskNotes";
 
 // The journal keeps these as JSON (backend/src/kelly/cycle.py): their shape is not in the
@@ -459,13 +460,7 @@ function Orders({ orders }: { orders: CycleDetail["orders"] }) {
                 {filled} / {order.qty}
               </td>
               <td className="text-right">{average === null ? "–" : average.toFixed(2)}</td>
-              {/* IOC orders: the part not filled at once is canceled, and Alpaca reports the
-                  order "canceled" even when some of it filled. */}
-              <td className="pl-4 text-zinc-500">
-                {order.status === "canceled" && filled > 0 && filled < order.qty
-                  ? "partial fill"
-                  : order.status}
-              </td>
+              <td className="pl-4 text-zinc-500">{orderStatus(order.status, filled, order.qty)}</td>
             </tr>
           );
         })}
