@@ -229,7 +229,7 @@ def steps(
 
     if market_open and verdicts:
         log.info("planning orders, dry run" if dry_run else "sending orders")
-        # Filled as they go: a later failure still journals the trades that went out.
+        # Journaled as they go: a later failure keeps the trades that went out.
         _, notes = execute(
             trading,
             data,
