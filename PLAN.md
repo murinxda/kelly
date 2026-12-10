@@ -400,6 +400,8 @@ trading.
       change); weights signed, a short is "−4.5%"; tested
 - [x] Cycles page: one line per cycle (time, equity and its change, what changed, net
       exposure), the whole line a link; the status only when it is not "done"
+- [x] A cycle's orders, in each symbol's card: when the last fill came, and "stop" on a
+      trailing stop that filled between cycles, as in the order history; no symbol column
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
