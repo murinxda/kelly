@@ -5,12 +5,15 @@ import secrets
 from functools import cache
 from typing import Annotated
 
+import pandas as pd
 from alpaca.trading.client import TradingClient
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Engine
 
 from kelly.broker import make_client
+from kelly.evaluation import Closes, Evaluation, read_evaluation, remembered
 from kelly.journal import make_engine
+from kelly.market_data import get_hourly_bars, make_data_client
 from kelly.portfolio import Portfolio, read_portfolio
 from kelly.settings import Settings
 from kelly.timeline import CycleDetail, CycleSummary, list_cycles, read_cycle
@@ -28,6 +31,24 @@ def trading_client() -> TradingClient:
 def journal() -> Engine:
     """One connection pool to the journal for the API's life; tests replace it."""
     return make_engine(Settings().database_url)
+
+
+@cache
+def bar_closes() -> Closes:
+    """Alpaca's closes of the forecast bars, for the live calibration and the fans, each
+    fetched once (remembered); tests replace it."""
+    data = make_data_client(Settings())
+
+    def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
+        # Bars not closed yet are not asked for: Alpaca would answer with no column.
+        closed = bar_starts[
+            bar_starts + pd.Timedelta(hours=1) <= pd.Timestamp.now("UTC")
+        ]
+        if closed.empty:
+            return pd.Series(dtype=float)
+        return get_hourly_bars(data, symbols, closed)["close"]
+
+    return remembered(closes)
 
 
 @cache
@@ -77,8 +98,22 @@ def cycles(
 
 
 @app.get("/cycles/{cycle_id}", dependencies=PROTECTED)
-def cycle(engine: Annotated[Engine, Depends(journal)], cycle_id: int) -> CycleDetail:
+def cycle(
+    engine: Annotated[Engine, Depends(journal)],
+    closes: Annotated[Closes, Depends(bar_closes)],
+    cycle_id: int,
+) -> CycleDetail:
     try:
-        return read_cycle(engine, cycle_id)
+        return read_cycle(engine, cycle_id, closes)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@app.get("/evaluation", dependencies=PROTECTED)
+def evaluation(
+    engine: Annotated[Engine, Depends(journal)],
+    closes: Annotated[Closes, Depends(bar_closes)],
+) -> Evaluation:
+    """Are the decisions sound? Computed from the journal on each call (D-051 to D-053);
+    the dashboard caches it."""
+    return read_evaluation(engine, closes)

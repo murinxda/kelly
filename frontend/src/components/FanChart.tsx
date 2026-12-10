@@ -2,7 +2,8 @@
 
 // Timestral's forecast for one symbol as a fan: the last closes, then, for each session
 // hour ahead, its median and its 50%, 80% and 90% ranges, nested in one hue from dark to
-// light. The agent's target and invalidation are drawn when it took a position. Plain SVG
+// light. The agent's target and invalidation are drawn when it took a position, and the
+// real closes of the hours ahead once they are known: what happened. Plain SVG
 // like LineChart, with a crosshair and a tooltip on hover.
 import { useState } from "react";
 
@@ -29,6 +30,7 @@ type Props = {
   target?: number | null; // the agent's, when it took a position
   invalidation?: number | null;
   caption?: boolean; // false where the symbol is already named, as in a card's header
+  actuals?: [string, number][]; // the real closes of the hours ahead, once known
 };
 
 const WIDTH = 360;
@@ -42,13 +44,28 @@ const RANGES = [
   { name: "50%", low: "q25", high: "q75", opacity: 0.4 },
 ] as const;
 
-export default function FanChart({ symbol, record, target, invalidation, caption = true }: Props) {
+export default function FanChart({
+  symbol,
+  record,
+  target,
+  invalidation,
+  caption = true,
+  actuals = [],
+}: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const inBrowser = useInBrowser();
   const { closes, forecast } = record;
   // One step per session hour: nights and weekends are not drawn, as Timestral reads bars.
   const times = [...closes.map(([t]) => t), ...forecast.map((f) => f.time)];
   const last = closes.length - 1; // the fan opens from the last close
+  // Each real close at its hour's place in the fan (times compared as instants: the API
+  // and the journal write UTC differently).
+  const happened = new Map(
+    actuals.flatMap(([t, v]) => {
+      const k = forecast.findIndex((f) => Date.parse(f.time) === Date.parse(t));
+      return k < 0 ? [] : [[last + 1 + k, v] as const];
+    }),
+  );
 
   const references = [
     target != null && { value: target, label: `target ${target.toFixed(2)}` },
@@ -58,6 +75,7 @@ export default function FanChart({ symbol, record, target, invalidation, caption
     ...closes.map(([, v]) => v),
     ...forecast.flatMap((f) => [f.q05, f.q95]),
     ...references.map((r) => r.value),
+    ...happened.values(),
   ];
   let low = Math.min(...values);
   let high = Math.max(...values);
@@ -94,6 +112,11 @@ export default function FanChart({ symbol, record, target, invalidation, caption
     setHover(Math.round(((event.clientX - box.left) / box.width) * (times.length - 1)));
   }
   const ahead = hover !== null && hover > last ? forecast[hover - last - 1] : null;
+  const actual = hover !== null ? happened.get(hover) : undefined;
+  // From the last close through the known hours, in the order they came.
+  const realized = [...happened].sort(([a], [b]) => a - b);
+  const realizedPath =
+    `M${x(last)},${y(lastClose)}` + realized.map(([i, v]) => `L${x(i)},${y(v)}`).join("");
 
   return (
     <figure className="viz-root relative">
@@ -157,6 +180,21 @@ export default function FanChart({ symbol, record, target, invalidation, caption
         ))}
         <path d={history} fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" />
         <path d={median} fill="none" stroke="var(--series-1)" strokeWidth={2} strokeLinejoin="round" />
+        {/* What happened: the closes' own ink, dashed, with a dot ringed by the surface at
+            each known hour so it reads over the bands. */}
+        {realized.length > 0 && (
+          <path
+            d={realizedPath}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeDasharray="3 3"
+            strokeLinejoin="round"
+          />
+        )}
+        {realized.map(([i, v]) => (
+          <circle key={i} cx={x(i)} cy={y(v)} r={4} fill="currentColor" stroke="var(--surface-1)" strokeWidth={2} />
+        ))}
         {hover !== null && (
           <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="var(--text-secondary)" />
         )}
@@ -182,6 +220,7 @@ export default function FanChart({ symbol, record, target, invalidation, caption
           <div className="text-zinc-500">{formatWhen(times[hover], inBrowser)}</div>
           {ahead ? (
             <>
+              {actual !== undefined && <div className="font-medium">actual {actual.toFixed(2)}</div>}
               <div>median {ahead.q50.toFixed(2)}</div>
               {[...RANGES].reverse().map((r) => (
                 <div key={r.name}>
@@ -219,6 +258,10 @@ export function FanLegend() {
           {r.name} range
         </span>
       ))}
+      <span className="flex items-center gap-1.5">
+        <span className="inline-block h-2 w-2 rounded-full bg-current" />
+        what happened (once the hour has closed)
+      </span>
       <span className="flex items-center gap-1.5">
         <span className="inline-block w-3 border-t border-dashed border-current" />
         the agent&apos;s target and invalidation

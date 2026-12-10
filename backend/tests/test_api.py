@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -6,6 +8,7 @@ from typing import Literal
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import pandas as pd
 import pytest
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import OrderSide, OrderStatus, OrderType, PositionSide
@@ -15,7 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
-from kelly.main import api_token, app, journal, trading_client
+from kelly.main import api_token, app, bar_closes, journal, trading_client
 
 EXPIRES = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
 
@@ -111,6 +114,8 @@ def api(alpaca: MagicMock, engine: Engine) -> Iterator[TestClient]:
     app.dependency_overrides[trading_client] = lambda: alpaca
     app.dependency_overrides[journal] = lambda: engine
     app.dependency_overrides[api_token] = lambda: None  # open, as on a laptop
+    # No close known yet: the actual closes are tested in test_evaluation.
+    app.dependency_overrides[bar_closes] = lambda: lambda *_: pd.Series(dtype=float)
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -266,3 +271,14 @@ def test_with_a_token_set_a_call_must_carry_it(api: TestClient) -> None:
     )
     # The health check stays open: the deploy script calls it without a token.
     assert api.get("/health").status_code == 200
+
+
+def test_the_api_does_not_load_timestral() -> None:
+    # In a fresh interpreter: this one has loaded it already for other tests. Timestral
+    # and torch cost the API about 190 MB of RAM it never uses (only the worker forecasts).
+    code = "import sys, kelly.main; print('torch' in sys.modules, 'timestral' in sys.modules)"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+
+    assert result.stdout.split() == ["False", "False"]

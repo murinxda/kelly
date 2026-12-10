@@ -12,12 +12,13 @@ const API_TOKEN = process.env.KELLY_API_TOKEN;
 // The shapes the API sends, generated from its OpenAPI schema (`npm run api-types`): the
 // backend's pydantic models are the one definition. Decimal prices arrive as text: turn
 // them into numbers with Number() before computing with them.
-import type { CycleDetail, CycleSummary, Portfolio } from "./api-types";
+import type { CycleDetail, CycleSummary, Evaluation, Portfolio } from "./api-types";
 
 export type {
   CycleDetail,
   CycleSummary,
   Decision,
+  Evaluation,
   Fill,
   HeldPosition,
   Portfolio,
@@ -62,4 +63,12 @@ export async function getCycle(id: number): Promise<Result<CycleDetail>> {
   "use cache";
   cacheLife("minutes");
   return get<CycleDetail>(`/cycles/${id}`);
+}
+
+// Are the decisions sound (D-028, D-051 to D-053)? Recomputed from the journal by the API:
+// a minute is fresh enough, and the backtest inside it is frozen anyway.
+export async function getEvaluation(): Promise<Result<Evaluation>> {
+  "use cache";
+  cacheLife("minutes");
+  return get<Evaluation>("/evaluation");
 }

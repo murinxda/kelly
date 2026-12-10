@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import FrameType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -21,7 +21,6 @@ from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
 from mistralai.client import Mistral
 from sqlalchemy import Engine
-from timestral import TimestralForecaster
 
 from kelly.broker import (
     Position,
@@ -48,6 +47,10 @@ from kelly.orders import get_resting_stops, trade_symbol
 from kelly.pipeline import forecast_record, forecast_universe
 from kelly.risk import Verdict
 
+if TYPE_CHECKING:  # loaded only when the model is (forecast.load_forecaster): the
+    # API imports this module and must not load Timestral and torch
+    from timestral import TimestralForecaster
+
 NEW_YORK = ZoneInfo("America/New_York")
 # A normal cycle takes a few minutes; the next one starts an hour later (D-038).
 TIME_LIMIT = 20 * 60
@@ -58,7 +61,7 @@ log = logging.getLogger(__name__)
 def run_cycle(
     trading: TradingClient,
     data: StockHistoricalDataClient,
-    forecaster: TimestralForecaster,
+    forecaster: "TimestralForecaster",
     mistral: Mistral,
     engine: Engine,
     now: datetime,
@@ -138,7 +141,7 @@ def steps(
     cycle_id: int,
     trading: TradingClient,
     data: StockHistoricalDataClient,
-    forecaster: TimestralForecaster,
+    forecaster: "TimestralForecaster",
     mistral: Mistral,
     engine: Engine,
     now: datetime,

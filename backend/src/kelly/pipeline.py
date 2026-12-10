@@ -3,19 +3,22 @@
 import logging
 from datetime import date, datetime, timedelta
 from math import isclose
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
-from timestral import TimestralForecaster
 
 from kelly.forecast import forecast_prices
 from kelly.fred import FRED_SERIES, align_to_bars, get_fred_series
 from kelly.known_future import holiday_flags, known_covariates, session_bar_starts
 from kelly.market_data import UNIVERSE, Quote, get_hourly_bars, get_latest_quotes
 from kelly.signals import compute_signals
+
+if TYPE_CHECKING:  # loaded only when the model is (forecast.load_forecaster): the
+    # API imports this module and must not load Timestral and torch
+    from timestral import TimestralForecaster
 
 HORIZON = 7  # hourly bars ahead: about one session
 HISTORY_DAYS = 180  # context Timestral reads: about 900 hourly bars
@@ -31,7 +34,7 @@ log = logging.getLogger(__name__)
 def forecast_universe(
     trading: TradingClient,
     data: StockHistoricalDataClient,
-    forecaster: TimestralForecaster,
+    forecaster: "TimestralForecaster",
     today: date,
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
     """The signals table (one row per symbol: last bar, last close, live price, signals at

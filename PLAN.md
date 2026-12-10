@@ -376,15 +376,24 @@ trading.
       and after starts closed
 
 ### 12. `evaluation` — are the decisions sound?
-- [ ] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage
-- [ ] Live calibration: compare past forecasts with what happened
-- [ ] Rationale check: every number cited by Kelly appears in its inputs
+- [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
+      and p_up calibration in the risk engine's bands (D-028)
+- [x] Live calibration: compare past forecasts with what happened (D-051)
+- [x] Rationale check: every number cited by Kelly appears in its inputs (D-052)
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
-- [ ] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
+- [x] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
       cycles; the gap is what its picks and sides added (noise over a few days: say so)
-- [ ] Evaluation page in the dashboard
+      (D-053)
+- [x] Evaluation page, 1/3: `/evaluation` in the API, the live calibration, the rationale
+      check and the exposure-adjusted return computed from the journal
+- [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by
+      `/evaluation` (6 minutes of Timestral: not on each call)
+- [x] Evaluation page, 3/3: the page in the dashboard
+- [x] Actual closes on the fans, 1/2: `/cycles/{id}` returns the closes of the forecast
+      hours once known (D-051)
+- [x] Actual closes on the fans, 2/2: the cycle page draws them over the fans
 
 ### 13. `news-and-reflection` — bonus, optional
 - [ ] Fetch news (Alpaca news API, GDELT)

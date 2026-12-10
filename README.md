@@ -157,6 +157,37 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy src tests
 ```
 
+## Evaluation
+
+Are Kelly's decisions sound? Four scripts, run by hand from `backend/`; the dashboard's
+Evaluation page (`/evaluation` in the API) shows the same numbers.
+
+The **backtest** replays Timestral at the cycle hours of the last 30 sessions and scores
+it against naive baselines (D-028). It takes about 7 minutes of Timestral, too long for
+the API, so it is frozen: `--json` writes its results to
+`backend/src/kelly/backtest_results.json`, which goes into the image and is served by
+`/evaluation`. To refresh it (before a demo, say): run it locally, commit the file, merge.
+
+```bash
+cd backend
+uv run python -m kelly.backtest --json
+```
+
+The other three read the journal at `DATABASE_URL`, so they are computed on each call by
+the API too: the live forecasts against the closes that followed (D-051), the numbers
+Kelly cites looked up in what it saw (D-052), and Kelly's return against SPY held at its
+own net exposure (D-053).
+
+```bash
+cd backend
+uv run python -m kelly.calibration
+uv run python -m kelly.rationale_check
+uv run python -m kelly.benchmark
+```
+
+On the production journal, run them on the server, e.g.
+`docker compose run --rm worker python -m kelly.calibration`.
+
 ## Frontend
 
 ```bash

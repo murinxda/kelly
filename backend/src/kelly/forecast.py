@@ -1,19 +1,26 @@
 """Probabilistic price forecasts from Timestral, Mistral's time-series foundation model."""
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pandas as pd
-from timestral import TimestralForecaster
+
+if TYPE_CHECKING:  # loaded only when the model is (forecast.load_forecaster): the
+    # API imports this module and must not load Timestral and torch
+    from timestral import TimestralForecaster
 
 MODEL_ID = "mistralai/Timestral-209M"
 
 
-def load_forecaster(model_id: str = MODEL_ID) -> TimestralForecaster:
+def load_forecaster(model_id: str = MODEL_ID) -> "TimestralForecaster":
     """Load Timestral on CPU. The weights are downloaded once to the Hugging Face cache."""
+    from timestral import TimestralForecaster
+
     return TimestralForecaster.from_pretrained(model_id)
 
 
 def forecast_prices(
-    forecaster: TimestralForecaster,
+    forecaster: "TimestralForecaster",
     closes: np.ndarray,
     horizon: int,
     past: pd.DataFrame | None = None,

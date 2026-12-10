@@ -631,6 +631,60 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** close at the deadline and let the agent reopen (a round trip for
   nothing); renew the deadline at every keep (fires only when Kelly is down).
 
+## D-028 — Rolling backtest: how Timestral's forecasts are scored
+
+- **Date:** 2026-12-08 · **Status:** Decided
+- **Choice:** `backtest.py` replays the live forecast at past origins and scores it against
+  what happened:
+  - **Origins:** the bars at 10:00, 12:00 and 15:00 New York (the first forecast bar of the
+    3 daily cycles) over the last 30 sessions: about 80 origins × 9 symbols. Each forecast
+    is made exactly as live: same context (`HISTORY_DAYS` of bars, all before the origin),
+    same covariates with their publication lags (D-017), same 7-bar horizon.
+  - **Baselines:** random walk (the last close) and seasonal naive (the same session hour
+    a day earlier) for the median; for the distribution, the last close times the
+    quantiles of the symbol's past h-bar returns over the same context (empirical).
+  - **Metrics**, per symbol and per step ahead: CRPS from the 21 quantiles (twice the mean
+    pinball loss, in basis points of the price); MASE (absolute error divided by the
+    context's mean one-bar change; the random walk's MASE is the bar to beat); coverage of
+    the 80% range (share of outcomes between the 10% and 90% quantiles, should be ~0.80);
+    p_up calibration at the horizon in the risk engine's bands (D-023).
+- **What the metrics mean** (lower is better for both):
+  - **MASE** (mean absolute scaled error) judges the median only: |actual − median|,
+    divided by the symbol's typical one-hour move over the context, so symbols compare
+    (a $2 miss is large on XLF, small on NVDA). Read against the random walk ("the next
+    price is the last price") scored the same way: lower than it means a better guess.
+  - **CRPS** (continuous ranked probability score) judges the whole range: each of the 21
+    quantiles pays for the outcome landing on its wrong side (the 90% quantile pays a lot
+    when the price ends above it), averaged and doubled. It rewards a range that is
+    centred and narrow, but only if outcomes fall inside it: a huge range is always right
+    and scores badly. For a point forecast it equals the absolute error: CRPS is the
+    absolute error generalised to a range.
+- **Why:**
+  - CRPS scores the whole distribution, which is what Kelly uses (p_up, range width,
+    stops beyond the noise, D-025); MASE alone would only judge the median.
+  - The random walk is the honest baseline for prices: a forecaster that does not beat it
+    adds nothing to the median. The empirical baseline is the cheapest distribution Kelly
+    could use instead of Timestral.
+  - Origins at the cycle hours score the forecasts Kelly would actually have traded on.
+- **First results** (run of 2026-12-08, 83 origins, 747 forecasts, 390 s on a laptop CPU):
+  - **Median: no better than the random walk** (MASE 1.16 vs 1.16 at step 1, 4.51 vs 4.51
+    at step 7). Expected: the median stays near the last price. Seasonal naive is worse.
+  - **Distribution: slightly better than the empirical baseline** (CRPS about 2% lower,
+    at every step), and **the 80% range is calibrated**: 0.79 of outcomes inside it,
+    0.76 to 0.84 per symbol, against 0.67 for the empirical baseline (too narrow: the
+    recent weeks were more volatile than the 180-day history).
+  - **p_up is not calibrated at the edge:** p_up ≥ 0.55 (mean 0.58) went up 48% of the
+    time; p_up ≤ 0.45 (mean 0.43) went up 43%; no edge 41%. The market mostly fell over
+    the window (43% of outcomes up), so the long band still rose more often than average,
+    but much less than it claimed. Kelly's edge comes from the ranges (sizing, stops), not
+    from a reliable direction.
+- **Limits:** the origins overlap (a 7-bar horizon, origins 2 or 3 bars apart) and the 9
+  symbols move together, so the effective sample is much smaller than 747; one 6-week
+  window is one regime. Differences of a few percent in CRPS are not proven. A longer
+  window (more sessions) costs about 5 s per origin.
+- **Consequences to discuss:** D-023's 0.55 threshold is not supported by this window
+  (raise it, or treat p_up as a weak tilt); re-run before tuning, on more sessions.
+
 ## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
 
 - **Date:** 2026-12-08 · **Status:** Proposed
@@ -1194,7 +1248,6 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   the firewall (they are not fixed on the free plan); a tunnel (Cloudflare, Tailscale:
   one more account and agent for the same result).
 
-
 ## D-050 — The risk engine's notes in plain words, translated by the dashboard
 
 - **Date:** 2026-12-09 · **Status:** Proposed
@@ -1216,3 +1269,116 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 - **Alternatives:** the API sends a plain sentence with each note, tested with pytest next
   to the code that writes them (one place for both, but the API schema and generated
   types change); Vitest (more familiar, one more dependency).
+
+## D-051 — Live calibration: the forecasts Kelly saw, against what happened
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:** `calibration.py` reads every cycle that kept its forecasts (D-046), dry runs
+  included, fetches the closes of the bars they forecast, and scores each point (cycle,
+  symbol, hour ahead) whose bar has closed:
+  - coverage of the 50%, 80% and 90% ranges (q25–q75, q10–q90, q05–q95);
+  - CRPS from the 7 kept quantiles, and the median's absolute error next to the random
+    walk's (the last close), in basis points of the last close;
+  - p_up in the risk engine's bands, at the horizon, against how often the price ended
+    above the live price the signals used (D-033).
+  Tables per hour ahead and per symbol, printed like the backtest's. Run by hand:
+  `uv run python -m kelly.calibration`, with DATABASE_URL pointing at the journal.
+  The API (`/evaluation`, and the actual closes on a cycle's fans) keeps each close it
+  fetched for as long as it runs: a closed bar does not change, so the public pages ask
+  Alpaca once per bar, not once per visit, and leave the worker's rate limit (same key)
+  alone.
+- **Why:** the backtest (D-028) replays Timestral on the past; this checks the forecasts
+  Kelly actually traded on, with no replay to get wrong. Same metrics as the backtest, so
+  the two read side by side.
+- **Costs and limits:** only 7 of the 21 quantiles are kept, so the CRPS is coarser than
+  the backtest's (compare it with itself over time, not with D-028's numbers). Until the
+  journal holds many cycles, the sample is tiny and the points overlap (a cycle's 7 hours,
+  9 correlated symbols): a few days say little. First local run (4 dry-run cycles, 81
+  points with a known close): ranges too narrow at one hour ahead (0.69 inside the 80%
+  range), median no better than the random walk, no point yet at the 7-hour horizon.
+- **Alternatives:** replay the backtest on the recent days (re-forecasts, does not check
+  what was really seen); store the scores in the journal at each cycle (one more table
+  and a write in the cycle, for numbers a script computes in seconds).
+
+## D-052 — Rationale check: the numbers Kelly cites, looked up in what it saw
+
+- **Date:** 2026-12-09 · **Status:** Decided
+- **Choice:** `rationale_check.py` takes every decision the LLM wrote and looks up each
+  decimal number of its rationale and thesis in what Kelly saw that cycle: the system
+  prompt, the cycle's prompt and every tool result of its conversation (D-047), the risk
+  engine's verdicts included. A number is supported when a given number rounds to it
+  (0.4348 from 0.43477), sign aside: "0.0019 below the price" cites a median_return of
+  -0.0019, and a Unicode minus (−0.0019) is read as no sign. It prints the share found and, for each number not found, the
+  cycle, the symbol and the sentence around it. Run by hand:
+  `uv run python -m kelly.rationale_check`.
+  - Not checked: integers (hours, counts: a match would be a coincidence), percentages
+    (Kelly computes them), quantile labels (q0.10), Kelly's own outputs in the same
+    decision (size, confidence, invalidation, target) and rationales written by code.
+- **Why:** the prompt asks Kelly to cite its numbers exactly as given. A number found
+  nowhere is either a computation (to read: is it right?) or an invention. This is the
+  direct answer to "does the LLM make numbers up?", on the real decisions.
+- **First local run** (2 cycles with a conversation, 138 cited numbers): 96.4% found.
+  The 5 not found are all computations, e.g. "Target ~721.29*1.0048 = 724.75": 1.0048 is
+  1 + a median_return of 0.0048. None was invented.
+- **Limits:** a number found somewhere is not proof it was used for the right symbol (a
+  coincidence among hundreds of given numbers is possible, mostly for short numbers like
+  0.05); a computation is flagged but not verified. The check reads text, so a
+  rationale's wording can hide a number (written as words) from it.
+- **Alternatives:** match each number to its symbol's own inputs only (stricter, but the
+  rationale compares symbols, so cross-symbol citations are legitimate); ask an LLM to
+  judge the rationale (costly, and itself unverified).
+
+## D-053 — Exposure-adjusted return: Kelly against SPY at its own net exposure
+
+- **Date:** 2026-12-10 · **Status:** Decided
+- **Choice:** `benchmark.py` cuts the journal's traded cycles (done or failed after
+  orders; dry runs change nothing on the account) into segments, from one cycle to the
+  next. Per segment:
+  - **Kelly:** the account's equity at the next cycle over its equity at this one, minus 1;
+  - **benchmark:** the net exposure Kelly held just after this cycle's trades times SPY's
+    return between the two cycles' live prices. That exposure is the market value of the
+    positions the cycle found (negative for a short), plus each fill at its price (a buy
+    adds, a sell takes away), over the equity: what the account held, not what the risk
+    engine approved. An opening skipped at execution, a dry run's orders or an order that
+    filled only partly count for what filled;
+  - **SPY** held at 100%, for reference.
+  Returns compound over the segments; the gap Kelly − benchmark is what its picks and
+  sides added. Everything comes from the journal (equity and SPY's live price are in each
+  cycle's inputs): no data is fetched. Run by hand: `uv run python -m kelly.benchmark`.
+- **Why:** a book net long in a rising market gains without skill, and Kelly's net
+  exposure moves from cycle to cycle. Comparing with SPY at 100% would reward or punish
+  the exposure, not the choices; holding SPY at Kelly's own exposure keeps the market's
+  share out of the gap.
+- **Limits:**
+  - **Noise:** over a few days, a gap of a few tenths of a percent says nothing; it is
+    printed with that warning.
+  - **Beta:** SPY stands for the market, but QQQ, XLK or NVDA move more than SPY. Part of
+    the gap can be that extra market move, not skill.
+  - **Stops between cycles:** a stop that triggers lowers Kelly's exposure at once, while
+    the benchmark keeps the exposure until the next cycle reads the book again. The
+    journal does not see the stop before that.
+  - The first local run had no traded cycle (only dry runs): the real numbers come from
+    the production journal.
+- **Alternatives:** regress Kelly's returns on SPY's (a measured beta, but not with a
+  few dozen segments); a benchmark per symbol, each position against its own ETF (closer,
+  but a cross-asset book has no single "own" benchmark).
+
+## D-054 — The signals give the median forecast price; Kelly reads its target from it
+
+- **Date:** 2026-12-10 · **Status:** Decided
+- **Choice:** each symbol's signals gain `median_price`, the median forecast price at the
+  horizon, next to `median_return`. The prompt asks Kelly to take its target from the
+  forecast's prices (median_price, or a quantile from the forecast tool) as given, not to
+  compute it from median_return and last_close. `compute_signals` names its reference
+  `price` (the live price in a cycle, D-033) and its comments no longer say "last close".
+- **Why:** the rationale check (D-052) flagged 5 numbers of cycle 5, all target
+  computations: Kelly multiplied **last_close** by 1 + median_return, which is measured
+  from the **live price**. Its targets sat 0.2% to 0.9% above Timestral's actual median
+  (SPY: 724.75 for a forecast median of 721.18), about the whole expected move. In cycle
+  6, it read quantiles instead: the method varied. Giving the price removes the
+  computation and its wrong base.
+- **Costs:** one more column in the signals table of every prompt. The target still has
+  no mechanical effect (the stop comes from the invalidation level); it is shown in the
+  dashboard and in the thesis Kelly reads at the next cycles.
+- **Alternatives:** only reword the prompt (still a computation left to the LLM); drop
+  last_close from the table (it explains the live price's distance from the bars).
