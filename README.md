@@ -66,7 +66,7 @@ cp .env.example .env                       # then fill in your Alpaca paper and 
 uv run python -m kelly.worker --dry-run    # start Kelly; drop --dry-run to send paper orders
 
 # Only for the dashboard (see Frontend), in another terminal from backend/:
-uv run uvicorn kelly.main:app --reload     # the API, http://localhost:8000/health
+uv run uvicorn kelly.api.app:app --reload  # the API, http://localhost:8000/health
 ```
 
 The worker runs a cycle at 10:20, 12:20 and 15:20 New York time on each trading day
@@ -88,9 +88,9 @@ Optional, to check the set-up or look inside Kelly. Run them from `backend/` wit
 
 | Module | What it does |
 |---|---|
-| `kelly.broker` | Checks the Alpaca connection: prints the paper account and its open positions. |
-| `kelly.pipeline` | Forecasts the whole universe with Timestral and prints the signals. |
-| `kelly.llm` | Asks Kelly for one decision (forecasts, account, Mistral Large 4) and prints the prompt, the targets and the risk engine's verdict on each submission. Sends no order. |
+| `kelly.execution.broker` | Checks the Alpaca connection: prints the paper account and its open positions. |
+| `kelly.forecast.pipeline` | Forecasts the whole universe with Timestral and prints the signals. |
+| `kelly.agent.llm` | Asks Kelly for one decision (forecasts, account, Mistral Large 4) and prints the prompt, the targets and the risk engine's verdict on each submission. Sends no order. |
 | `kelly.worker --once --dry-run` | Runs one full cycle now, journals it and stops, without sending orders. Outside market hours (9:30 to 16:00 New York) it decides but plans no order. **Without `--dry-run`, `--once` sends real orders on the paper account.** |
 | `kelly.journal [cycle_id]` | Prints a cycle from the journal (inputs, prompt, submissions and verdicts, decisions, orders and fills); without an id, the last one. |
 
@@ -108,7 +108,7 @@ docker run --rm -p 8000:8000 --env-file .env -v kelly-hf:/data/huggingface kelly
 ```
 
 The same image runs the modules above, for example
-`docker run --rm --env-file .env -v kelly-hf:/data/huggingface kelly-backend python -m kelly.pipeline`.
+`docker run --rm --env-file .env -v kelly-hf:/data/huggingface kelly-backend python -m kelly.forecast.pipeline`.
 
 ### Production
 
@@ -133,7 +133,7 @@ Open only HTTPS (443) and SSH to the internet: the API's port is not published, 
 reaches it. Then, from `backend/`, check before trading:
 
 ```bash
-docker compose run --rm worker python -m kelly.broker    # must show the production account
+docker compose run --rm worker python -m kelly.execution.broker    # must show the production account
 docker compose run --rm worker python -m kelly.worker --once --dry-run   # creates the tables, downloads the weights
 ```
 
@@ -170,7 +170,7 @@ pull request and on `main`:
 cd backend
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
-uv run mypy src tests
+uv run mypy src tests scripts
 ```
 
 ## Evaluation
@@ -186,7 +186,7 @@ the API, so it is frozen: `--json` writes its results to
 
 ```bash
 cd backend
-uv run python -m kelly.backtest --json
+uv run python -m kelly.evaluation.backtest --json
 ```
 
 The other three read the journal at `DATABASE_URL`, so they are computed on each call by
@@ -196,13 +196,13 @@ own net exposure (D-053).
 
 ```bash
 cd backend
-uv run python -m kelly.calibration
-uv run python -m kelly.rationale_check
-uv run python -m kelly.benchmark
+uv run python -m kelly.evaluation.calibration
+uv run python -m kelly.evaluation.rationale_check
+uv run python -m kelly.evaluation.benchmark
 ```
 
 On the production journal, run them on the server, e.g.
-`docker compose run --rm worker python -m kelly.calibration`.
+`docker compose run --rm worker python -m kelly.evaluation.calibration`.
 
 ## Frontend
 

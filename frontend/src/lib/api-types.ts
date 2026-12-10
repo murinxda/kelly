@@ -512,7 +512,7 @@ export interface components {
         };
         /**
          * StepScores
-         * @description Live calibration at one hour ahead (calibration.summarize's columns).
+         * @description Live calibration at one hour ahead (calibration.SCORES, with their count).
          */
         StepScores: {
             /** Step */

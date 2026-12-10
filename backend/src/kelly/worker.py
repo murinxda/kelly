@@ -1,10 +1,6 @@
-"""The worker: runs Kelly's cycles on schedule, one after the other (D-040).
+"""Runs the cycles on schedule, in its own process and main thread (D-038, D-040).
 
-A plain loop in its own process, next to the API: it loads Timestral once, sleeps until the
-next cycle, runs it, and starts again. The cycles run in its main thread, where the time
-limit's alarm works (D-038).
-
-    uv run python -m kelly.worker [--dry-run] [--once]
+uv run python -m kelly.worker [--dry-run] [--once]
 """
 
 import argparse
@@ -13,20 +9,19 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock_time
-from zoneinfo import ZoneInfo
 
 from alpaca.trading.client import TradingClient
 from alpaca.trading.models import Calendar, Clock
 from alpaca.trading.requests import GetCalendarRequest
 
-NEW_YORK = ZoneInfo("America/New_York")
+from kelly.settings import NEW_YORK, get_settings
+
 # New York times. 10:20 is the first moment the 9:00 bar is complete in the SIP feed, 15
 # minutes delayed (D-015); 15:20 leaves 40 minutes for the orders before the close.
 CYCLE_TIMES = (clock_time(10, 20), clock_time(12, 20), clock_time(15, 20))
 RETRY_SECONDS = 5 * 60  # after the schedule could not be read
-# A cycle that failed before sending any order runs again once, this long after (D-056),
-# if the market stays open long enough after that for its orders: 30 minutes, about what
-# the 15:20 cycle has.
+# A cycle that failed before any order runs again once, this long after, if the market
+# stays open long enough (D-056).
 RERUN_SECONDS = 5 * 60
 RERUN_MARGIN = timedelta(minutes=30)
 
@@ -60,7 +55,8 @@ def next_cycle(trading: TradingClient, now: datetime) -> datetime:
         if at >= now
     ]
     # Ten days without a session would be a calendar error, not a long holiday (D-014).
-    assert later, f"no cycle in Alpaca's calendar in the 10 days from {today}"
+    if not later:
+        raise RuntimeError(f"no cycle in Alpaca's calendar in the 10 days from {today}")
     return later[0]
 
 
@@ -79,12 +75,8 @@ def wait_and_run(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Sleep until the next cycle, then run it. `run` returns the cycle's status.
-
-    A cycle that failed before sending any order changed nothing at Alpaca: it runs again
-    once, RERUN_SECONDS later, if the market is still open long enough (D-056). One that
-    failed after orders does not: the next cycle starts from the positions it left.
-    """
+    """Sleep until the next cycle and run it; rerun once a cycle that failed before any
+    order (D-056)."""
     at = next_cycle(trading, clock())
     log.info("next cycle at %s", at.astimezone(NEW_YORK))
     sleep(max(0.0, (at - clock()).total_seconds()))
@@ -100,15 +92,12 @@ def wait_and_run(
 
 def main() -> None:
     # Imported here: they load Timestral and the API clients, which the tests do not need.
-    from mistralai.client import Mistral
-
-    from kelly.broker import make_client
+    from kelly.agent.llm import make_mistral
     from kelly.cycle import run_cycle
-    from kelly.forecast import load_forecaster
-    from kelly.journal import load_cycle, make_engine
-    from kelly.llm import RETRY
-    from kelly.market_data import make_data_client
-    from kelly.settings import Settings
+    from kelly.data.market_data import make_data_client
+    from kelly.execution.broker import make_client
+    from kelly.forecast.timestral import load_forecaster
+    from kelly.journal.queries import load_cycle, make_engine
 
     parser = argparse.ArgumentParser(description="Run Kelly's cycles on schedule.")
     parser.add_argument(
@@ -120,13 +109,11 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
-    settings = Settings()
+    settings = get_settings()
     trading = make_client(settings)
     data = make_data_client(settings)
     forecaster = load_forecaster()  # once: about 1.4 GB, ten seconds to load
-    mistral = Mistral(
-        api_key=settings.mistral_api_key.get_secret_value(), retry_config=RETRY
-    )
+    mistral = make_mistral(settings)
     engine = make_engine(settings.database_url)
 
     def run(now: datetime) -> str:

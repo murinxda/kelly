@@ -1,0 +1,126 @@
+"""Live calibration: the forecasts the journal kept (D-046) against the closes that
+followed. Coverage of the 50/80/90% ranges, CRPS and median error against the random
+walk, and p_up per risk band against how often the price went up.
+
+Run: `uv run python -m kelly.evaluation.calibration`.
+"""
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from sqlalchemy import Engine
+
+from kelly.evaluation.metrics import calibration_table, mean_scores, quantile_crps
+from kelly.forecast.pipeline import HORIZON, RECORDED_QUANTILES
+from kelly.journal.models import Cycle, RecordedSignal
+from kelly.journal.queries import find_cycles
+
+# The journal's names for the kept quantiles: q05 for 0.05... (pipeline.forecast_record).
+QUANTILES = {f"q{round(level * 100):02d}": level for level in RECORDED_QUANTILES}
+RANGES = {"in50": ("q25", "q75"), "in80": ("q10", "q90"), "in90": ("q05", "q95")}
+
+
+def kept_cycles(engine: Engine) -> list[Cycle]:
+    """Every cycle that kept its forecasts, oldest first. Dry runs count: their forecast
+    is the one a real cycle would have made."""
+    return [c for c in find_cycles(engine) if c.read_inputs().forecasts]
+
+
+def forecast_points(cycles: list[Cycle]) -> pd.DataFrame:
+    """One row per (cycle, symbol, hour ahead): the bar's time, its kept quantiles, the
+    last close the forecast followed, and the symbol's p_up and live price that cycle."""
+    rows: list[dict[str, Any]] = []
+    for cycle in cycles:
+        inputs = cycle.read_inputs()
+        for symbol, record in inputs.forecasts.items():
+            last_close = record["closes"][-1][1]
+            signal = inputs.signals.get(symbol, RecordedSignal())
+            for step, point in enumerate(record["forecast"], start=1):
+                rows.append(
+                    {
+                        "cycle": cycle.id,
+                        "symbol": symbol,
+                        "step": step,
+                        "time": pd.Timestamp(point["time"]),
+                        "last_close": last_close,
+                        "p_up": signal.p_up if signal.p_up is not None else np.nan,
+                        "price": signal.price or last_close,
+                    }
+                    | {name: point[name] for name in QUANTILES}
+                )
+    return pd.DataFrame(rows)
+
+
+def score_points(points: pd.DataFrame, closes: pd.Series) -> pd.DataFrame:
+    """The points whose bar has closed, with their scores. `closes` is indexed by (symbol,
+    bar start in UTC); a point with no close yet (the future, or a missing bar) is left out."""
+    keys = pd.MultiIndex.from_arrays([points["symbol"], points["time"]])
+    scored = points.assign(actual=closes.reindex(keys).to_numpy())
+    scored = scored.dropna(subset=["actual"]).reset_index(drop=True)
+    levels = np.array(list(QUANTILES.values()))
+    for name, (low, high) in RANGES.items():
+        scored[name] = (
+            (scored[low] <= scored["actual"]) & (scored["actual"] <= scored[high])
+        ).astype(float)
+    scored["crps_bps"] = [
+        quantile_crps(row[list(QUANTILES)].to_numpy(float), levels, row["actual"])
+        / row["last_close"]
+        * 10_000
+        for _, row in scored.iterrows()
+    ]
+    scored["median_error_bps"] = (
+        (scored["actual"] - scored["q50"]).abs() / scored["last_close"] * 10_000
+    )
+    scored["random_walk_error_bps"] = (
+        (scored["actual"] - scored["last_close"]).abs() / scored["last_close"] * 10_000
+    )
+    # Against the live price, as p_up was measured from it (D-033).
+    scored["went_up"] = (scored["actual"] > scored["price"]).astype(float)
+    return scored
+
+
+SCORES = [
+    *RANGES,
+    "crps_bps",
+    "median_error_bps",
+    "random_walk_error_bps",
+]
+
+
+def p_up_table(scored: pd.DataFrame) -> pd.DataFrame:
+    """p_up in the risk engine's bands against how often the price ended above the live
+    price, at the horizon only (where p_up is measured)."""
+    return calibration_table(scored[scored["step"] == HORIZON].dropna(subset=["p_up"]))
+
+
+if __name__ == "__main__":
+    from kelly.data.market_data import get_hourly_bars, make_data_client
+    from kelly.journal.queries import make_engine
+    from kelly.settings import get_settings
+
+    settings = get_settings()
+    cycles = kept_cycles(make_engine(settings.database_url))
+    points = forecast_points(cycles)
+    if points.empty:
+        raise SystemExit("No cycle has kept its forecasts yet (D-046).")
+    bar_starts = pd.DatetimeIndex(sorted(points["time"].unique()))
+    bars = get_hourly_bars(
+        make_data_client(settings), tuple(points["symbol"].unique()), bar_starts
+    )
+    scored = score_points(points, bars["close"])
+    print(
+        f"{len(cycles)} cycles, {len(points)} forecast points, {len(scored)} with their "
+        f"close known (cycles {cycles[0].id} to {cycles[-1].id})\n"
+    )
+    print(
+        "in50/in80/in90: share inside the 50/80/90% range (should be 0.50/0.80/0.90);"
+    )
+    print("CRPS and errors in bps of the last close (lower is better).\n")
+    print("Per hour ahead:")
+    print(mean_scores(scored, "step", SCORES).to_string(float_format="{:.3f}".format))
+    print("\nPer symbol:")
+    print(mean_scores(scored, "symbol", SCORES).to_string(float_format="{:.3f}".format))
+    print(f"\np_up at the horizon ({HORIZON} bars) against the live price:")
+    table = p_up_table(scored)
+    print("none yet" if table.empty else table.to_string(float_format="{:.3f}".format))

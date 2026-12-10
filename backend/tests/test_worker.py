@@ -4,7 +4,8 @@ from unittest.mock import MagicMock
 from alpaca.trading.client import TradingClient
 from alpaca.trading.models import Calendar, Clock
 
-from kelly.worker import NEW_YORK, cycle_times, next_cycle, wait_and_run
+from kelly.settings import NEW_YORK
+from kelly.worker import cycle_times, next_cycle, wait_and_run
 
 
 def session(day: str, close: str = "16:00") -> Calendar:
