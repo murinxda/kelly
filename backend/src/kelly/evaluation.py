@@ -1,4 +1,4 @@
-"""The evaluation page's numbers (D-050, D-051, D-052), computed from the journal on each
+"""The evaluation page's numbers (D-051, D-052, D-053), computed from the journal on each
 call: the live calibration, the rationale check and the exposure-adjusted return. The
 same functions as the scripts, gathered into one response, with the backtest's last
 results (D-028), read from the file it froze them in."""

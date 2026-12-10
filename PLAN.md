@@ -363,24 +363,36 @@ trading.
       published
 - [x] Deploy, 3/3: the dashboard on Vercel
 
+### 11b. `cycle-page` — one cycle, read symbol by symbol
+- [x] Header: the cycle's date as its title, then its number, status and duration; key
+      figures in tiles (equity, market, the book's exposure before and after the cycle)
+- [x] One card per symbol: its fan chart beside Timestral's numbers (P(up), median return,
+      range width); replaces the signals table and the grid of fans
+- [x] The risk engine's notes in plain words ("kept at +0.0546: change below 0.02" →
+      "Kept at long 5.5%: the change was under 2 points, too small to trade"), tested
+      with Node's own test runner, run in CI (D-050)
+- [x] In each card, the position before → after in its header, with those reasons; a
+      panel opens to the reasoning, levels, raw notes and the orders; a symbol flat before
+      and after starts closed
+
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
-- [x] Live calibration: compare past forecasts with what happened (D-050)
-- [x] Rationale check: every number cited by Kelly appears in its inputs (D-051)
+- [x] Live calibration: compare past forecasts with what happened (D-051)
+- [x] Rationale check: every number cited by Kelly appears in its inputs (D-052)
 - [ ] Self-consistency: sample several decisions, measure agreement
 - [ ] Ablation replay (full agent, Timestral-only, LLM-only, buy-and-hold) with hidden tickers
 - [ ] Target comparison: Timestral on prices vs on returns, compared on calibration (D-019)
 - [x] Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure between
       cycles; the gap is what its picks and sides added (noise over a few days: say so)
-      (D-052)
+      (D-053)
 - [x] Evaluation page, 1/3: `/evaluation` in the API, the live calibration, the rationale
       check and the exposure-adjusted return computed from the journal
 - [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by
       `/evaluation` (6 minutes of Timestral: not on each call)
 - [x] Evaluation page, 3/3: the page in the dashboard
 - [x] Actual closes on the fans, 1/2: `/cycles/{id}` returns the closes of the forecast
-      hours once known (D-050)
+      hours once known (D-051)
 - [ ] Actual closes on the fans, 2/2: the cycle page draws them over the fans
 
 ### 13. `news-and-reflection` — bonus, optional

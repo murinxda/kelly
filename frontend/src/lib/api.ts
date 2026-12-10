@@ -65,7 +65,7 @@ export async function getCycle(id: number): Promise<Result<CycleDetail>> {
   return get<CycleDetail>(`/cycles/${id}`);
 }
 
-// Are the decisions sound (D-028, D-050 to D-052)? Recomputed from the journal by the API:
+// Are the decisions sound (D-028, D-051 to D-053)? Recomputed from the journal by the API:
 // a minute is fresh enough, and the backtest inside it is frozen anyway.
 export async function getEvaluation(): Promise<Result<Evaluation>> {
   "use cache";

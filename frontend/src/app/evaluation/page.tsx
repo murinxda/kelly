@@ -12,8 +12,8 @@ import type {
 } from "@/lib/api-types";
 
 // Are Kelly's decisions sound? Four checks, each with its own card: Timestral replayed on
-// the past (D-028), the live forecasts against what happened (D-050), the numbers Kelly
-// cites (D-051), and its return against the market at its own exposure (D-052).
+// the past (D-028), the live forecasts against what happened (D-051), the numbers Kelly
+// cites (D-052), and its return against the market at its own exposure (D-053).
 export default async function EvaluationPage() {
   const evaluation = await getEvaluation();
   if (!evaluation.ok) {

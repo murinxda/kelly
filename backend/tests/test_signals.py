@@ -15,7 +15,7 @@ def test_signals_at_horizon() -> None:
 
     signals = compute_signals(forecast, price=100.0)
 
-    assert signals.median_price == pytest.approx(101.0)  # read, not computed (D-053)
+    assert signals.median_price == pytest.approx(101.0)  # read, not computed (D-054)
     assert signals.median_return == pytest.approx(0.01)
     # 100 sits halfway between the 10% (99) and 50% (101) quantiles: 30% below, 70% above.
     assert signals.p_up == pytest.approx(0.7)

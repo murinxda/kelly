@@ -10,7 +10,7 @@ class Signals(BaseModel):
     reference price: the live price in a cycle (D-033), the last close in the backtest."""
 
     # The median forecast price itself, so the agent reads its target instead of computing
-    # it from median_return and the wrong base (D-053).
+    # it from median_return and the wrong base (D-054).
     median_price: float
     median_return: float  # median forecast price vs the reference: -0.004 = -0.4%
     p_up: float  # probability the price ends above the reference, 0.01 to 0.99

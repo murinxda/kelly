@@ -1248,7 +1248,29 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   the firewall (they are not fixed on the free plan); a tunnel (Cloudflare, Tailscale:
   one more account and agent for the same result).
 
-## D-050 — Live calibration: the forecasts Kelly saw, against what happened
+## D-050 — The risk engine's notes in plain words, translated by the dashboard
+
+- **Date:** 2026-12-09 · **Status:** Proposed
+- **Choice:**
+  - The journal keeps the risk engine's notes as the backend writes them, terse for logs
+    ("kept at +0.0546: change below 0.02"). The dashboard turns each into a sentence for a
+    visitor ("Kept at long 5.5%: the change was under 2 points, too small to trade"), in
+    `frontend/src/lib/riskNotes.ts`. A note in a format it does not know is shown as
+    written.
+  - The dashboard's first tests: **Node's own test runner** (`node --test`, which reads
+    TypeScript since Node 22), run by `npm test` and in CI. No new dependency.
+- **Why:** the notes are the risk engine's reasons, the part of a decision a reviewer
+  questions first; as written, they read as code. Translating them on display covers the
+  cycles already in the journal, with nothing to migrate.
+- **Costs:** the note formats live in the backend and their reading in the frontend: a
+  format changed in the backend falls back to its raw text until `riskNotes.ts` follows.
+  The tests import `riskNotes.ts` with its extension, as Node needs: `tsconfig.json`
+  allows it.
+- **Alternatives:** the API sends a plain sentence with each note, tested with pytest next
+  to the code that writes them (one place for both, but the API schema and generated
+  types change); Vitest (more familiar, one more dependency).
+
+## D-051 — Live calibration: the forecasts Kelly saw, against what happened
 
 - **Date:** 2026-12-09 · **Status:** Proposed
 - **Choice:** `calibration.py` reads every cycle that kept its forecasts (D-046), dry runs
@@ -1274,7 +1296,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   what was really seen); store the scores in the journal at each cycle (one more table
   and a write in the cycle, for numbers a script computes in seconds).
 
-## D-051 — Rationale check: the numbers Kelly cites, looked up in what it saw
+## D-052 — Rationale check: the numbers Kelly cites, looked up in what it saw
 
 - **Date:** 2026-12-09 · **Status:** Proposed
 - **Choice:** `rationale_check.py` takes every decision the LLM wrote and looks up each
@@ -1301,7 +1323,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   rationale compares symbols, so cross-symbol citations are legitimate); ask an LLM to
   judge the rationale (costly, and itself unverified).
 
-## D-052 — Exposure-adjusted return: Kelly against SPY at its own net exposure
+## D-053 — Exposure-adjusted return: Kelly against SPY at its own net exposure
 
 - **Date:** 2026-12-10 · **Status:** Proposed
 - **Choice:** `benchmark.py` cuts the journal's traded cycles (done or failed after
@@ -1331,7 +1353,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   few dozen segments); a benchmark per symbol, each position against its own ETF (closer,
   but a cross-asset book has no single "own" benchmark).
 
-## D-053 — The signals give the median forecast price; Kelly reads its target from it
+## D-054 — The signals give the median forecast price; Kelly reads its target from it
 
 - **Date:** 2026-12-10 · **Status:** Proposed
 - **Choice:** each symbol's signals gain `median_price`, the median forecast price at the
@@ -1339,7 +1361,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   forecast's prices (median_price, or a quantile from the forecast tool) as given, not to
   compute it from median_return and last_close. `compute_signals` names its reference
   `price` (the live price in a cycle, D-033) and its comments no longer say "last close".
-- **Why:** the rationale check (D-051) flagged 5 numbers of cycle 5, all target
+- **Why:** the rationale check (D-052) flagged 5 numbers of cycle 5, all target
   computations: Kelly multiplied **last_close** by 1 + median_return, which is measured
   from the **live price**. Its targets sat 0.2% to 0.9% above Timestral's actual median
   (SPY: 724.75 for a forecast median of 721.18), about the whole expected move. In cycle
@@ -1350,4 +1372,3 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   dashboard and in the thesis Kelly reads at the next cycles.
 - **Alternatives:** only reword the prompt (still a computation left to the LLM); drop
   last_close from the table (it explains the live price's distance from the bars).
-

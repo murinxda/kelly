@@ -113,6 +113,6 @@ def evaluation(
     engine: Annotated[Engine, Depends(journal)],
     closes: Annotated[Closes, Depends(bar_closes)],
 ) -> Evaluation:
-    """Are the decisions sound? Computed from the journal on each call (D-050 to D-052);
+    """Are the decisions sound? Computed from the journal on each call (D-051 to D-053);
     the dashboard caches it."""
     return read_evaluation(engine, closes)

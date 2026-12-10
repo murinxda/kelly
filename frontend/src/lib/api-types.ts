@@ -84,7 +84,7 @@ export interface paths {
         };
         /**
          * Evaluation
-         * @description Are the decisions sound? Computed from the journal on each call (D-050 to D-052);
+         * @description Are the decisions sound? Computed from the journal on each call (D-051 to D-053);
          *     the dashboard caches it.
          */
         get: operations["evaluation_evaluation_get"];

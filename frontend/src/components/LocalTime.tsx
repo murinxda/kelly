@@ -42,6 +42,26 @@ export default function LocalTime({ iso }: { iso: string }) {
   );
 }
 
+/** "Tuesday, December 8, 4:20 PM CET", for a page's title (in UTC on the server, as
+ * formatWhen). */
+export function LocalDateTime({ iso }: { iso: string }) {
+  const inBrowser = useInBrowser();
+  const text = new Date(iso).toLocaleString(inBrowser ? undefined : "en-US", {
+    timeZone: inBrowser ? undefined : "UTC",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  return (
+    <time dateTime={iso} title={formatWhen(iso, inBrowser, "America/New_York")}>
+      {text}
+    </time>
+  );
+}
+
 /** "4:20 PM", in the browser's zone and language (UTC on the server, as formatWhen). */
 export function LocalClock({ iso }: { iso: string }) {
   const inBrowser = useInBrowser();

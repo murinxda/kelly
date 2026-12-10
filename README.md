@@ -163,6 +163,7 @@ uv run mypy src tests
 cd frontend
 npm install
 npm run dev   # http://localhost:3000
+npm test      # Node's own test runner, no browser
 ```
 
 The dashboard reads Kelly's API on the server, never from the browser. `KELLY_API_URL` sets
