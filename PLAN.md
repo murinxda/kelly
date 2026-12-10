@@ -393,7 +393,7 @@ trading.
 - [x] Evaluation page, 3/3: the page in the dashboard
 - [x] Actual closes on the fans, 1/2: `/cycles/{id}` returns the closes of the forecast
       hours once known (D-051)
-- [ ] Actual closes on the fans, 2/2: the cycle page draws them over the fans
+- [x] Actual closes on the fans, 2/2: the cycle page draws them over the fans
 
 ### 13. `news-and-reflection` — bonus, optional
 - [ ] Fetch news (Alpaca news API, GDELT)

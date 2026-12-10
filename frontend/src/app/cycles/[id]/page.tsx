@@ -47,7 +47,7 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
     if (result.error.endsWith("HTTP 404")) notFound();
     return <Unavailable error={result.error} />;
   }
-  const { cycle, decisions, orders } = result.data;
+  const { cycle, decisions, orders, actuals } = result.data;
   const inputs = cycle.inputs as {
     signals?: Record<string, Signal>;
     forecasts?: Record<string, ForecastRecord>; // kept since D-046
@@ -86,6 +86,7 @@ async function Cycle({ params }: { params: Promise<{ id: string }> }) {
             forecasts={inputs.forecasts}
             decisions={decisions}
             orders={orders}
+            actuals={actuals}
             before={weights(inputs.positions, inputs.equity)}
           />
         ) : (
@@ -198,12 +199,14 @@ function Cards({
   decisions,
   orders,
   before,
+  actuals,
 }: {
   signals: Record<string, Signal>;
   forecasts?: Record<string, ForecastRecord>; // kept since D-046
   decisions: CycleDetail["decisions"];
   orders: CycleDetail["orders"];
   before: Map<string, number> | null; // each position's signed weight as the cycle found it
+  actuals: CycleDetail["actuals"];
 }) {
   const bySymbol = new Map(decisions.map((d) => [d.symbol, d]));
   const held = (symbol: string) => {
@@ -264,6 +267,7 @@ function Cards({
                     record={fan}
                     target={positioned && d?.target ? Number(d.target) : null}
                     invalidation={positioned && d?.invalidation ? Number(d.invalidation) : null}
+                    actuals={actuals?.[symbol]}
                   />
                 )}
                 <div className="grid content-start gap-4 text-sm">
