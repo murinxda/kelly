@@ -4,7 +4,9 @@ The system prompt asks Kelly to "cite the numbers you used, exactly as given". F
 decision the LLM wrote, every decimal number in its rationale and thesis is looked up in
 what Kelly saw that cycle: the system prompt, the cycle's prompt and every tool result in
 its conversation (D-047), the risk engine's verdicts included. A number is supported when
-some given number rounds to it (0.4348 is supported by 0.43477). Not checked:
+some given number rounds to it (0.4348 is supported by 0.43477), sign aside: "0.0019
+below the price" cites a median_return of -0.0019, and a Unicode minus (−0.0019) is not
+read as one. Not checked:
 - integers (hours, counts, years: too common to tell a citation from a coincidence);
 - percentages (Kelly computes them, e.g. a target 1.6% below the price);
 - quantile labels (q0.10) and Kelly's own outputs in the same decision (size,
@@ -48,10 +50,11 @@ def given_numbers(cycle: Cycle) -> set[Decimal]:
 
 
 def is_supported(cited: str, given: set[Decimal]) -> bool:
-    """True when some given number, rounded to the cited number's decimals, equals it."""
-    value = Decimal(cited)
+    """True when some given number, rounded to the cited number's decimals, equals it,
+    sign aside."""
+    value = abs(Decimal(cited))
     step = Decimal(1).scaleb(value.as_tuple().exponent)  # type: ignore[arg-type]
-    return any(abs(g - value) <= step / 2 for g in given)
+    return any(abs(abs(g) - value) <= step / 2 for g in given)
 
 
 @dataclass

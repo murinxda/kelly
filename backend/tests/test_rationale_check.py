@@ -27,6 +27,16 @@ def test_is_supported_by_rounding_only() -> None:
     assert not is_supported("0.51", given)
 
 
+def test_is_supported_sign_aside() -> None:
+    # "0.0017 below the price" cites a median_return of -0.0017; so does "−0.0017" with a
+    # Unicode minus, which the regex reads as 0.0017.
+    given = {Decimal("-0.0017")}
+
+    assert is_supported("0.0017", given)
+    assert cited_numbers("median_return −0.0017") == ["0.0017"]
+    assert is_supported("-0.0017", {Decimal("0.0017")})
+
+
 def cycle(rationale: str, tool_result: str = "SPY p_up 0.4348") -> Cycle:
     decision = Decision(
         symbol="SPY",

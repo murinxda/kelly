@@ -1303,7 +1303,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   decimal number of its rationale and thesis in what Kelly saw that cycle: the system
   prompt, the cycle's prompt and every tool result of its conversation (D-047), the risk
   engine's verdicts included. A number is supported when a given number rounds to it
-  (0.4348 from 0.43477). It prints the share found and, for each number not found, the
+  (0.4348 from 0.43477), sign aside: "0.0019 below the price" cites a median_return of
+  -0.0019, and a Unicode minus (−0.0019) is read as no sign. It prints the share found and, for each number not found, the
   cycle, the symbol and the sentence around it. Run by hand:
   `uv run python -m kelly.rationale_check`.
   - Not checked: integers (hours, counts: a match would be a coincidence), percentages
