@@ -1447,14 +1447,21 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   - **Alpaca:** left as its SDK does it (3 tries, 3 s apart, on 429 and 504 only). Its
     clients take no other retry setting; changing it would mean writing to a private
     attribute.
-  - **A cycle that fails before sending any order** runs again once, 5 minutes later,
-    while the market is open (retries 2/2).
+  - **A cycle that fails before sending any order** (`failed`, not `failed_after_orders`)
+    runs again once, as a new cycle, 5 minutes later, if Alpaca's clock says the market
+    stays open 30 minutes more (about what the 15:20 cycle has for its orders). A rerun
+    that fails too is not run again: the next cycle comes at its usual time.
   - **No alert for now:** a failed cycle is an error in the worker's log (`docker compose
     logs worker`) and a `failed` cycle in the journal and on the dashboard.
 - **Why:** a chat call changes nothing on Mistral's side, so trying it again is safe; a
   passing 429 or 503 should not cost one of the day's three cycles. Two minutes stay well
   inside the cycle's 20-minute limit, which still holds. Alerts were judged not worth
   their set-up for a one-week paper run that the user watches on the dashboard.
+  - **Rerun only before any order:** such a cycle changed nothing at Alpaca, so running it
+    again from scratch is safe. After an order, the positions already follow part of its
+    decisions (D-038): a rerun would decide again on top of them. A rerun ends at the
+    latest 45 minutes after its cycle's start (20 + 5 + 20), well before the next cycle,
+    at least two hours later.
 - **To add a real alert later:**
   - **On a failure:** where the worker logs `cycle %s failed` (`run_cycle`) and `could not
     schedule the next cycle` (`main`), POST a short message to a webhook whose URL is in
