@@ -8,23 +8,33 @@ opening skipped or an order partly filled leaves the book short of it. The gap b
 the two returns is what Kelly's picks and sides added on top of the market, at the risk
 it took.
 
-Per segment, from the journal alone (no data fetched):
+Per segment:
 - Kelly: equity at the next cycle over equity at this one, minus 1 (fees, slippage and
   stops included);
-- benchmark: the net exposure times SPY's return between the two cycles' live prices;
+- benchmark: SPY's return between the two cycles' live prices, held at Kelly's net
+  exposure. A trailing stop that filled in between lowers that exposure at its time
+  (D-055): the segment is cut there, SPY's price then being the close of the hourly bar
+  the fill fell in, and the benchmark compounds SPY's return over each piece;
 - SPY: SPY's return, for reference (held at 100%).
-Returns compound over the segments. Run: `uv run python -m kelly.benchmark`.
+Returns compound over the segments. Everything comes from the journal but SPY's closes
+at the stops. Run: `uv run python -m kelly.benchmark`.
 """
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import pairwise
 
+import pandas as pd
 from sqlalchemy import Engine
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
-from kelly.journal import Cycle, TradeOrder
+from kelly.journal import Cycle, TradeOrder, is_stop
+
+# The closes of some symbols' bars, indexed by (symbol, bar start in UTC): Alpaca's in
+# the API, a fake in tests.
+Closes = Callable[[tuple[str, ...], pd.DatetimeIndex], pd.Series]
 
 TRADED = ("done", "failed_after_orders")  # dry runs change nothing on the account
 
@@ -39,10 +49,44 @@ def net_exposure(cycle: Cycle) -> float | None:
     if not equity or positions is None:
         return None
     value = sum(p["market_value"] for p in positions)
-    for order in cycle.orders:
-        sign = 1.0 if order.side == "buy" else -1.0
-        value += sum(sign * f.qty * float(f.price) for f in order.fills)
+    # A stop the cycle journaled filled before it read the book: already out of it.
+    for order in (o for o in cycle.orders if not is_stop(o)):
+        value += sum(signed(order, f.qty, float(f.price)) for f in order.fills)
     return value / equity
+
+
+def signed(order: TradeOrder, qty: int, price: float) -> float:
+    """What a fill adds to the net exposure in dollars: a buy adds, a sell takes away. A
+    stop that sells a long lowers the exposure, one that buys back a short raises it."""
+    return qty * price if order.side == "buy" else -qty * price
+
+
+def book_read_at(cycle: Cycle) -> datetime:
+    """When the cycle read the positions; its start for a cycle that did not record it
+    (before D-055)."""
+    read = cycle.inputs.get("book_read_at")
+    return datetime.fromisoformat(read) if read else cycle.started_at
+
+
+@dataclass
+class StopFill:
+    filled_at: datetime
+    change: float  # what it adds to the net exposure, in dollars
+
+
+def stop_fills(stops: Iterable[TradeOrder]) -> list[StopFill]:
+    """Every fill of the journaled stops, oldest first."""
+    found = [
+        StopFill(f.filled_at, signed(o, f.qty, float(f.price)))
+        for o in stops
+        for f in o.fills
+    ]
+    return sorted(found, key=lambda s: s.filled_at)
+
+
+def bar_start(time: datetime) -> pd.Timestamp:
+    """The start of the hourly bar a time falls in (bars start on the hour, in UTC)."""
+    return pd.Timestamp(time).tz_convert("UTC").floor("h")
 
 
 @dataclass
@@ -50,13 +94,26 @@ class Segment:
     start: datetime
     exposure: float
     kelly: float  # Kelly's return over the segment
-    benchmark: float  # SPY's return times the exposure
+    benchmark: float  # SPY's return at the exposure, cut at each stop
     spy: float  # SPY's return
+    stops: int = 0  # stop fills in the segment
 
 
-def segments(cycles: list[Cycle]) -> list[Segment]:
+def segments(
+    cycles: list[Cycle],
+    stops: Iterable[TradeOrder] = (),
+    closes: Closes | None = None,
+) -> list[Segment]:
     """One segment per pair of consecutive traded cycles (oldest first), skipping a pair
-    with no equity, no SPY price or no book recorded."""
+    with no equity, no SPY price or no book recorded.
+
+    Kelly holds net_exposure(this) from the time `this` read the book; each stop that
+    filled before the next one read it changes that exposure from its fill on. `closes`
+    gives SPY's price at a stop; a stop whose bar has no close (not closed yet) is priced
+    at the next cycle's live price.
+    """
+    fills = stop_fills(stops)
+    spy_at = spy_closes(fills, closes)
     result = []
     for this, after in pairwise(cycles):
         equity, next_equity = this.inputs.get("equity"), after.inputs.get("equity")
@@ -65,17 +122,39 @@ def segments(cycles: list[Cycle]) -> list[Segment]:
         exposure = net_exposure(this)
         if not (equity and next_equity and spy and next_spy) or exposure is None:
             continue
-        spy_return = next_spy / spy - 1
+        start, end = book_read_at(this), book_read_at(after)
+        inside = [f for f in fills if start < f.filled_at <= end]
+        # Piece by piece: the exposure held times SPY's return until the next stop.
+        held, price, growth = exposure, spy, 1.0
+        for fill in inside:
+            at = spy_at.get(bar_start(fill.filled_at), next_spy)
+            growth *= 1 + held * (at / price - 1)
+            held, price = held + fill.change / equity, at
+        growth *= 1 + held * (next_spy / price - 1)
         result.append(
             Segment(
                 start=this.started_at,
                 exposure=exposure,
                 kelly=next_equity / equity - 1,
-                benchmark=exposure * spy_return,
-                spy=spy_return,
+                benchmark=growth - 1,
+                spy=next_spy / spy - 1,
+                stops=len(inside),
             )
         )
     return result
+
+
+def spy_closes(
+    fills: list[StopFill], closes: Closes | None
+) -> dict[pd.Timestamp, float]:
+    """SPY's close of each bar a stop filled in, fetched at once."""
+    if not fills or closes is None:
+        return {}
+    bars = pd.DatetimeIndex(sorted({bar_start(f.filled_at) for f in fills}))
+    found = closes(("SPY",), bars)
+    return {
+        bar: float(found[("SPY", bar)]) for bar in bars if ("SPY", bar) in found.index
+    }
 
 
 def compound(returns: list[float]) -> float:
@@ -101,19 +180,27 @@ def traded_cycles(engine: Engine) -> list[Cycle]:
 
 
 if __name__ == "__main__":
-    from kelly.journal import make_engine
+    from kelly.journal import make_engine, stop_orders
+    from kelly.market_data import get_hourly_bars, make_data_client
     from kelly.settings import Settings
 
-    found = segments(traded_cycles(make_engine(Settings().database_url)))
+    settings = Settings()
+    engine = make_engine(settings.database_url)
+    data = make_data_client(settings)
+
+    def alpaca_closes(symbols: tuple[str, ...], bars: pd.DatetimeIndex) -> pd.Series:
+        return get_hourly_bars(data, symbols, bars)["close"]
+
+    found = segments(traded_cycles(engine), stop_orders(engine), alpaca_closes)
     if not found:
         raise SystemExit(
             "Fewer than two traded cycles in the journal: nothing to compare."
         )
-    print("start (UTC)       exposure   Kelly  benchmark     SPY")
+    print("start (UTC)       exposure   Kelly  benchmark     SPY  stops")
     for s in found:
         print(
             f"{s.start:%Y-%m-%d %H:%M}  {s.exposure:+8.1%} {s.kelly:+7.2%}"
-            f" {s.benchmark:+10.2%} {s.spy:+7.2%}"
+            f" {s.benchmark:+10.2%} {s.spy:+7.2%}  {s.stops:5}"
         )
     kelly = compound([s.kelly for s in found])
     benchmark = compound([s.benchmark for s in found])

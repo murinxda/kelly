@@ -3,7 +3,6 @@ call: the live calibration, the rationale check and the exposure-adjusted return
 same functions as the scripts, gathered into one response, with the backtest's last
 results (D-028), read from the file it froze them in."""
 
-from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 
 from kelly.backtest import RESULTS_FILE
-from kelly.benchmark import Segment, compound, segments, traded_cycles
+from kelly.benchmark import Closes, Segment, compound, segments, traded_cycles
 from kelly.calibration import (
     forecast_points,
     kept_cycles,
@@ -20,11 +19,8 @@ from kelly.calibration import (
     score_points,
     summarize,
 )
+from kelly.journal import stop_orders
 from kelly.rationale_check import Unsupported, check_cycles, checked_cycles
-
-# The closes of some symbols' bars, indexed by (symbol, bar start in UTC): Alpaca's in
-# the API, a fake in tests.
-Closes = Callable[[tuple[str, ...], pd.DatetimeIndex], pd.Series]
 
 
 def remembered(fetch: Closes) -> Closes:
@@ -160,7 +156,7 @@ def live_calibration(engine: Engine, closes: Closes) -> LiveCalibration:
 def read_evaluation(engine: Engine, closes: Closes) -> Evaluation:
     cycles = checked_cycles(engine)
     checked, unsupported = check_cycles(cycles)
-    found = segments(traded_cycles(engine))
+    found = segments(traded_cycles(engine), stop_orders(engine), closes)
     return Evaluation(
         backtest=frozen_backtest(),
         calibration=live_calibration(engine, closes),

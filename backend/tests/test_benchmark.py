@@ -2,10 +2,18 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from kelly.benchmark import compound, net_exposure, segments, traded_cycles
-from kelly.journal import Cycle, Fill, TradeOrder, make_engine, save_cycle
+from kelly.journal import (
+    Cycle,
+    Fill,
+    TradeOrder,
+    make_engine,
+    save_cycle,
+    stop_orders,
+)
 
 FILLED_AT = datetime(2026, 12, 9, 14, 21, tzinfo=UTC)
 
@@ -138,3 +146,112 @@ def test_traded_cycles_load_their_fills_and_leave_dry_runs_out() -> None:
 
     [c] = traded_cycles(engine)
     assert c.status == "done" and net_exposure(c) == pytest.approx(0.09996)
+
+
+def stop(side: str, qty: int, price: str, hour: int, minute: int = 10) -> TradeOrder:
+    """A trailing stop that filled at Alpaca at hour:minute on 2026-12-09."""
+    return TradeOrder(
+        client_order_id=f"stop-{side}-{hour}-{minute}",
+        symbol="SPY",
+        side=side,
+        qty=qty,
+        status="filled",
+        fills=[
+            Fill(
+                filled_at=datetime(2026, 12, 9, hour, minute, tzinfo=UTC),
+                qty=qty,
+                price=Decimal(price),
+            )
+        ],
+    )
+
+
+def spy_closes(prices: dict[int, float]) -> Any:
+    """SPY's close of the 2026-12-09 bars starting at the given hours (UTC)."""
+
+    def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
+        assert symbols == ("SPY",)
+        found = [t for t in bar_starts if t.hour in prices]
+        if not found:  # what remembered gives when nothing is found
+            return pd.Series(dtype=float)
+        return pd.Series(
+            [prices[t.hour] for t in found],
+            index=pd.MultiIndex.from_tuples([("SPY", t) for t in found]),
+        )
+
+    return closes
+
+
+def test_a_stop_cuts_the_exposure_at_its_fill() -> None:
+    # 50% long SPY at 700; at 15:10 its stop sells the 70 shares at $714, in the 15:00
+    # bar that closed at 714. The benchmark earns +1% at 50%, then almost nothing.
+    first = cycle(14, 100_000, 700, [held("SPY", 50_000)])
+    second = cycle(17, 100_980, 721)
+    sold = stop("sell", 70, "714.00", 15)
+
+    [one] = segments([first, second], [sold], spy_closes({15: 714.0}))
+
+    after = 0.5 - 70 * 714 / 100_000  # 0.0002 left
+    assert one.exposure == 0.5 and one.stops == 1
+    assert one.benchmark == pytest.approx(1.01 * (1 + after * (721 / 714 - 1)) - 1)
+    # Without the stop the benchmark would have kept 50% to the end: +1.5%.
+    [kept] = segments([first, second])
+    assert kept.benchmark == pytest.approx(0.015) and kept.stops == 0
+
+
+def test_a_short_stopped_raises_the_exposure() -> None:
+    # 20% short; the stop buys back the 28 shares at $714.
+    first = cycle(14, 100_000, 700, [held("SPY", -20_000)])
+    [one] = segments(
+        [first, cycle(17, 99_600, 707)],
+        [stop("buy", 28, "714.00", 15)],
+        spy_closes({15: 714.0}),
+    )
+
+    after = -0.2 + 28 * 714 / 100_000  # -0.00008
+    assert one.benchmark == pytest.approx(0.996 * (1 + after * (707 / 714 - 1)) - 1)
+
+
+def test_stops_outside_the_segment_are_left_out() -> None:
+    # The 14:10 stop filled before the first cycle read the book (already out of its
+    # positions); the 17:30 one after the second read it (it counts from the next one).
+    first = cycle(14, 100_000, 700, [held("SPY", 50_000)])
+    second = cycle(17, 100_500, 707)
+    second.inputs["book_read_at"] = "2026-12-09T17:25:00+00:00"
+    stops = [stop("sell", 70, "699.00", 14), stop("sell", 70, "707.00", 17, 30)]
+
+    [one] = segments([first, second], stops, spy_closes({14: 699.0, 17: 707.0}))
+
+    assert one.stops == 0 and one.benchmark == pytest.approx(0.005)
+
+
+def test_a_stop_whose_bar_has_not_closed_is_priced_at_the_next_cycle() -> None:
+    first = cycle(14, 100_000, 700, [held("SPY", 50_000)])
+    [one] = segments(
+        [first, cycle(15, 100_500, 707)],
+        [stop("sell", 70, "706.00", 15, 5)],
+        spy_closes({}),
+    )
+
+    assert one.stops == 1 and one.benchmark == pytest.approx(0.005)
+
+
+def test_net_exposure_leaves_out_a_stop_the_cycle_journaled() -> None:
+    # The stop filled before the cycle read its book: the positions already lack it.
+    c = cycle(14, 100_000, 700, [held("SPY", 10_000)], [stop("sell", 70, "714.00", 13)])
+
+    assert net_exposure(c) == pytest.approx(0.10)
+
+
+def test_stop_orders_are_read_whichever_cycle_found_them() -> None:
+    engine = make_engine("sqlite://")
+    found = cycle(16, 100_000, 700, orders=[stop("sell", 70, "714.00", 15)])
+    found.status = "dry_run"  # a dry run journals stops too: they happened
+    save_cycle(engine, found)
+    save_cycle(
+        engine,
+        cycle(17, 100_000, 700, orders=[order("SPY", "buy", 14, 14, "714.00")]),
+    )
+
+    [s] = stop_orders(engine)
+    assert s.client_order_id == "stop-sell-15-10" and s.fills[0].qty == 70

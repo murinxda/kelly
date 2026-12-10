@@ -439,6 +439,11 @@ export interface components {
             benchmark: number;
             /** Spy */
             spy: number;
+            /**
+             * Stops
+             * @default 0
+             */
+            stops: number;
         };
         /**
          * StepScores
