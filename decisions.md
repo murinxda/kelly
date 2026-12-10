@@ -1283,6 +1283,10 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     above the live price the signals used (D-033).
   Tables per hour ahead and per symbol, printed like the backtest's. Run by hand:
   `uv run python -m kelly.calibration`, with DATABASE_URL pointing at the journal.
+  The API (`/evaluation`, and the actual closes on a cycle's fans) keeps each close it
+  fetched for as long as it runs: a closed bar does not change, so the public pages ask
+  Alpaca once per bar, not once per visit, and leave the worker's rate limit (same key)
+  alone.
 - **Why:** the backtest (D-028) replays Timestral on the past; this checks the forecasts
   Kelly actually traded on, with no replay to get wrong. Same metrics as the backtest, so
   the two read side by side.

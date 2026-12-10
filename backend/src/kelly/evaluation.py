@@ -27,6 +27,33 @@ from kelly.rationale_check import Unsupported, check_cycles, checked_cycles
 Closes = Callable[[tuple[str, ...], pd.DatetimeIndex], pd.Series]
 
 
+def remembered(fetch: Closes) -> Closes:
+    """`fetch`, asked only for the closes it has not given yet. A closed bar's close does
+    not change, so the API keeps each one for as long as it runs: the public pages ask the
+    data source once per bar, not once per visit, and the worker's rate limit (same key)
+    is left alone. The closes stay as first fetched, even if a dividend later adjusts
+    Alpaca's past prices a little."""
+    known: dict[tuple[str, pd.Timestamp], float] = {}
+
+    def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
+        wanted = [(s, t) for s in symbols for t in bar_starts]
+        missing = [k for k in wanted if k not in known]
+        if missing:
+            fetched = fetch(
+                tuple(sorted({s for s, _ in missing})),
+                pd.DatetimeIndex(sorted({t for _, t in missing})),
+            )
+            known.update(zip(fetched.index, fetched.astype(float), strict=True))
+        found = [k for k in wanted if k in known]
+        if not found:
+            return pd.Series(dtype=float)
+        return pd.Series(
+            [known[k] for k in found], index=pd.MultiIndex.from_tuples(found)
+        )
+
+    return closes
+
+
 class StepScores(BaseModel):
     """Live calibration at one hour ahead (calibration.summarize's columns)."""
 

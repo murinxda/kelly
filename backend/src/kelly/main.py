@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Engine
 
 from kelly.broker import make_client
-from kelly.evaluation import Closes, Evaluation, read_evaluation
+from kelly.evaluation import Closes, Evaluation, read_evaluation, remembered
 from kelly.journal import make_engine
 from kelly.market_data import get_hourly_bars, make_data_client
 from kelly.portfolio import Portfolio, read_portfolio
@@ -35,7 +35,8 @@ def journal() -> Engine:
 
 @cache
 def bar_closes() -> Closes:
-    """Alpaca's closes of the forecast bars, for the live calibration; tests replace it."""
+    """Alpaca's closes of the forecast bars, for the live calibration and the fans, each
+    fetched once (remembered); tests replace it."""
     data = make_data_client(Settings())
 
     def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
@@ -47,7 +48,7 @@ def bar_closes() -> Closes:
             return pd.Series(dtype=float)
         return get_hourly_bars(data, symbols, closed)["close"]
 
-    return closes
+    return remembered(closes)
 
 
 @cache

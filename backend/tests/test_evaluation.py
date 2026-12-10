@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from kelly.backtest import SCORE_COLUMNS, frozen
-from kelly.evaluation import frozen_backtest
+from kelly.evaluation import frozen_backtest, remembered
 from kelly.journal import Cycle, Decision, make_engine, save_cycle
 from kelly.main import api_token, app, bar_closes, journal
 from kelly.pipeline import HORIZON
@@ -175,3 +175,25 @@ def test_a_cycle_without_its_closes_is_still_shown(api: TestClient) -> None:
 
     assert body["actuals"] == {}
     assert body["cycle"]["id"] == 1
+
+
+def test_remembered_asks_only_for_closes_not_given_yet() -> None:
+    asked: list[tuple[tuple[str, ...], list[pd.Timestamp]]] = []
+    t1, t2 = pd.Timestamp(T1), pd.Timestamp("2026-12-09T16:00:00+00:00")
+
+    def fetch(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
+        asked.append((symbols, list(bar_starts)))
+        # The 16:00 bar has not closed yet: no close for it.
+        keys = [(s, t) for s in symbols for t in bar_starts if t == t1]
+        if not keys:
+            return pd.Series(dtype=float)
+        return pd.Series([700.5] * len(keys), index=pd.MultiIndex.from_tuples(keys))
+
+    closes = remembered(fetch)
+    first = closes(("SPY",), pd.DatetimeIndex([t1, t2]))
+    second = closes(("SPY",), pd.DatetimeIndex([t1, t2]))
+
+    assert first[("SPY", t1)] == second[("SPY", t1)] == 700.5
+    # The second visit asks only for the bar still open.
+    assert asked == [(("SPY",), [t1, t2]), (("SPY",), [t2])]
+    assert closes(("SPY",), pd.DatetimeIndex([t2])).empty
