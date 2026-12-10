@@ -5,7 +5,13 @@ from alpaca.trading.client import TradingClient
 from pydantic import BaseModel
 from sqlalchemy import Engine
 
-from kelly.execution.broker import Position, get_account, get_positions
+from kelly.execution.broker import (
+    Position,
+    exposure,
+    get_account,
+    get_positions,
+    weights,
+)
 from kelly.execution.orders import get_resting_stops
 from kelly.journal.models import Decision
 from kelly.journal.queries import latest_theses
@@ -41,12 +47,11 @@ def read_portfolio(
     positions = get_positions(client)
     stops = get_resting_stops(client)
     theses = latest_theses(engine)
-    # market_value is signed: negative for a short.
-    weights = [p.market_value / equity for p in positions]
+    gross, net = exposure(weights(positions, equity).values())
     return Portfolio(
         equity=equity,
-        gross=sum(abs(w) for w in weights),
-        net=sum(weights),
+        gross=gross,
+        net=net,
         max_gross=MAX_GROSS,
         max_net=MAX_NET,
         spy=spy,

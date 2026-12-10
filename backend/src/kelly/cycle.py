@@ -26,6 +26,7 @@ from kelly.execution.broker import (
     get_account,
     get_positions,
     market_is_open,
+    weights,
 )
 from kelly.execution.execute import execute
 from kelly.execution.orders import (
@@ -222,7 +223,7 @@ def steps(
     # risk engine kept of it, and its deadline.
     verdicts = submissions[-1].verdicts if submissions else []
     by_symbol = {v.symbol: v for v in verdicts}
-    weights = {p.symbol: p.market_value / equity for p in positions}
+    current = weights(positions, equity)
     session_starts = session_bar_starts(trading, today, today + timedelta(days=10))
     for target in targets.targets:
         decision = Decision(**target.model_dump())
@@ -233,7 +234,7 @@ def steps(
         set_deadline(
             decision,
             theses.get(target.symbol),
-            weights.get(target.symbol, 0.0),
+            current.get(target.symbol, 0.0),
             target.symbol in expired,
             now,
             session_starts,

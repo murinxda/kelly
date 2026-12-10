@@ -5,7 +5,7 @@ the mean of each score per group."""
 import numpy as np
 import pandas as pd
 
-from kelly.risk.engine import MIN_EDGE
+from kelly.risk.engine import LONG_MIN, SHORT_MAX, edge_side
 
 
 def quantile_crps(prices: np.ndarray, levels: np.ndarray, actual: float) -> float:
@@ -24,14 +24,12 @@ def quantile_crps(prices: np.ndarray, levels: np.ndarray, actual: float) -> floa
 def calibration_table(records: pd.DataFrame) -> pd.DataFrame:
     """Is p_up calibrated, in the bands the risk engine uses (D-023)? Per band: how many
     forecasts, their mean p_up, and the share that actually ended above the last close."""
-    band = np.select(
-        [records["p_up"] <= 0.5 - MIN_EDGE, records["p_up"] >= 0.5 + MIN_EDGE],
-        [
-            f"short (p_up <= {0.5 - MIN_EDGE:.2f})",
-            f"long (p_up >= {0.5 + MIN_EDGE:.2f})",
-        ],
-        default="no edge",
-    )
+    labels = {
+        "short": f"short (p_up <= {SHORT_MAX:.2f})",
+        "long": f"long (p_up >= {LONG_MIN:.2f})",
+        None: "no edge",
+    }
+    band = records["p_up"].map(lambda p: labels[edge_side(p)])
     return records.groupby(band).agg(
         count=("p_up", "size"), mean_p_up=("p_up", "mean"), share_up=("went_up", "mean")
     )

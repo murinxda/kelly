@@ -150,8 +150,7 @@ def segments(
     result = []
     for this, after in pairwise(cycles):
         equity, next_equity = this.inputs.get("equity"), after.inputs.get("equity")
-        spy = this.inputs.get("signals", {}).get("SPY", {}).get("price")
-        next_spy = after.inputs.get("signals", {}).get("SPY", {}).get("price")
+        spy, next_spy = live_prices(this).get("SPY"), live_prices(after).get("SPY")
         exposure = net_exposure(this)
         if not (equity and next_equity and spy and next_spy) or exposure is None:
             continue

@@ -29,17 +29,19 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 
 from kelly.agent.decision import TargetPosition, Targets
-from kelly.execution.broker import Position
+from kelly.execution.broker import Position, weights
 from kelly.forecast.pipeline import HORIZON
 from kelly.journal.models import Decision
 from kelly.journal.queries import latest_theses, recent_cycles
 from kelly.risk.engine import (
+    LONG_MIN,
     MAX_GROSS,
     MAX_LOSS,
     MAX_NET,
     MAX_POSITION,
-    MIN_EDGE,
+    SHORT_MAX,
     Verdict,
+    edge_side,
     review_book,
     verdict_text,
 )
@@ -104,8 +106,8 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
   Keep, reduce or close each one, judged on its thesis.
 - New opportunities: symbols with an edge that you do not hold. Open only what the
   forecast supports.
-- Open or add to a long only if p_up is at least {0.5 + MIN_EDGE:.2f}, a short only if
-  p_up is at most {0.5 - MIN_EDGE:.2f}. In between, the forecast is close to a coin flip:
+- Open or add to a long only if p_up is at least {LONG_MIN:.2f}, a short only if
+  p_up is at most {SHORT_MAX:.2f}. In between, the forecast is close to a coin flip:
   open nothing. You are shown only the symbols outside that band, plus those you hold; the
   others are set flat for you. Size by conviction and by uncertainty: smaller when the
   range is wide.
@@ -282,6 +284,12 @@ def recent_decisions_text(context: ToolContext, cycles: int) -> str:
     return "\n\n".join(blocks) or "No completed cycle yet."
 
 
+def tool_arguments(arguments: dict[str, Any] | str) -> Any:
+    """A tool call's arguments: Mistral sends them as a JSON string or already parsed.
+    Raises ValueError on bad JSON."""
+    return json.loads(arguments) if isinstance(arguments, str) else arguments
+
+
 def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -> str:
     """Run one tool call and return its result as text.
 
@@ -290,7 +298,7 @@ def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -
     nothing. Errors inside the tools themselves (the journal, say) still raise.
     """
     try:
-        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+        args = tool_arguments(arguments)
         if name == "get_forecast":
             symbol = str(args["symbol"])
         elif name == "get_recent_decisions":
@@ -320,7 +328,7 @@ def submit(
     if len(submissions) >= MAX_SUBMISSIONS:
         return "No submission left: your last verdict is final."
     try:
-        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+        args = tool_arguments(arguments)
         # The book must cover exactly the symbols shown in the prompt.
         targets = Targets.model_validate(args, context={"symbols": symbols})
     except ValueError as error:  # a ValidationError or bad JSON
@@ -411,7 +419,7 @@ def shown_symbols(signals: pd.DataFrame, positions: list[Position]) -> list[str]
     return [
         str(symbol)
         for symbol, p_up in signals["p_up"].items()
-        if p_up >= 0.5 + MIN_EDGE or p_up <= 0.5 - MIN_EDGE or symbol in held
+        if edge_side(p_up) is not None or symbol in held
     ]
 
 
@@ -422,8 +430,8 @@ def no_edge(symbol: str, p_up: float) -> TargetPosition:
         direction="flat",
         size=0,
         confidence=0,
-        rationale=f"Set by code: p_up {p_up:.4f} is between {0.5 - MIN_EDGE:.2f} and"
-        f" {0.5 + MIN_EDGE:.2f}, no edge, and no position held (D-023).",
+        rationale=f"Set by code: p_up {p_up:.4f} is between {SHORT_MAX:.2f} and"
+        f" {LONG_MIN:.2f}, no edge, and no position held (D-023).",
     )
 
 
@@ -451,12 +459,9 @@ def decide_book(
                 p.symbol,
             )
     # Weights the risk engine counts: Kelly's positions, and the others as fixed.
-    current = {
-        p.symbol: p.market_value / equity for p in positions if p.symbol in UNIVERSE
-    }
-    fixed = {
-        p.symbol: p.market_value / equity for p in positions if p.symbol not in UNIVERSE
-    }
+    held = weights(positions, equity)
+    current = {s: w for s, w in held.items() if s in UNIVERSE}
+    fixed = {s: w for s, w in held.items() if s not in UNIVERSE}
     positions = [p for p in positions if p.symbol in UNIVERSE]
     shown = shown_symbols(signals, positions)
     flats = [

@@ -1,5 +1,7 @@
 """Read-only access to the Alpaca paper account."""
 
+from collections.abc import Iterable
+
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import AssetBorrowStatus
 from alpaca.trading.models import Asset, Clock, TradeAccount
@@ -22,6 +24,19 @@ class Position(BaseModel):
     side: str
     market_value: float
     unrealized_pl: float | None = None  # for the dashboard; the cycle does not use it
+
+
+def weights(positions: Iterable[Position], equity: float) -> dict[str, float]:
+    """Each position's signed weight, as the risk engine counts it: its market value over
+    equity, negative for a short (Alpaca's market value is signed)."""
+    return {p.symbol: p.market_value / equity for p in positions}
+
+
+def exposure(weights: Iterable[float]) -> tuple[float, float]:
+    """Gross exposure (the sum of absolute weights) and net exposure (longs minus
+    shorts)."""
+    weights = list(weights)
+    return sum(abs(w) for w in weights), sum(weights)
 
 
 def make_client(settings: Settings) -> TradingClient:

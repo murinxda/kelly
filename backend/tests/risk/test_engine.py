@@ -11,6 +11,7 @@ from kelly.risk.engine import (
     MAX_NET,
     Verdict,
     apply_limits,
+    edge_side,
     initial_stop,
     review_book,
     verdict_text,
@@ -546,3 +547,16 @@ def test_verdict_reads_as_text() -> None:
         " 0.05."
     )
     assert xlv == "XLV: flat accepted."
+
+
+def test_edge_side_bounds() -> None:
+    # The bounds open: 0.45 is a short's edge, 0.55 a long's; in between, none.
+    assert [edge_side(p) for p in (0.40, 0.45, 0.46, 0.5, 0.54, 0.55, 0.60)] == [
+        "short",
+        "short",
+        None,
+        None,
+        None,
+        "long",
+        "long",
+    ]

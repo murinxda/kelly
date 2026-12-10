@@ -20,6 +20,8 @@ MIN_TRADE = 0.02  # a smaller change is skipped, except a close (D-026)
 # How far p_up must be from 0.5 to open or add to a long or a short (D-023). In between,
 # the forecast is close to a coin flip: the first real calls traded p_up 0.47 to 0.53.
 MIN_EDGE = 0.05
+LONG_MIN = 0.5 + MIN_EDGE  # p_up from which a long may open: 0.55
+SHORT_MAX = 0.5 - MIN_EDGE  # p_up up to which a short may open: 0.45
 MAX_LOSS = 0.05  # the initial stop is at most this far from the entry price (D-025)
 # ...and at least this far: a closer stop would be hit by the next tick.
 MIN_STOP_DISTANCE = 0.001
@@ -152,9 +154,7 @@ def check_direction(
     if abs(target) <= abs(now) and target * now >= 0:
         return  # kept, reduced or closed
     edge = p_up[v.symbol]
-    if (target > 0 and edge >= 0.5 + MIN_EDGE) or (
-        target < 0 and edge <= 0.5 - MIN_EDGE
-    ):
+    if edge_side(edge) == ("long" if target > 0 else "short"):
         return
     side_now = target * now > 0
     hold(
@@ -162,6 +162,16 @@ def check_direction(
         now if side_now else 0.0,
         f"{why}p_up {edge:.4f} gives no edge for a {v.direction}",
     )
+
+
+def edge_side(p_up: float) -> Literal["long", "short"] | None:
+    """The side the forecast favours enough to open a position on (D-023): long from
+    LONG_MIN, short up to SHORT_MAX, none in between (close to a coin flip)."""
+    if p_up >= LONG_MIN:
+        return "long"
+    if p_up <= SHORT_MAX:
+        return "short"
+    return None
 
 
 def signed(v: Verdict) -> float:

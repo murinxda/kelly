@@ -454,7 +454,7 @@ does one thing, and says in its message which files only moved.
 - [x] Each function where it belongs: `execute` moves from `cycle.py` to execution; the
       shared scores (CRPS, p_up bands, summaries) to `evaluation/metrics.py`, no longer
       imported from the backtest
-- [ ] Duplicates removed: one `has_edge(p_up)`, one weights/exposure function, one parser
+- [x] Duplicates removed: one `edge_side(p_up)`, one weights/exposure function, one parser
       for tool arguments, one reader for SPY's price in a cycle's inputs
 - [ ] A cycle's inputs as a typed model instead of a free dict
 - [ ] Checks that protect money raise explicit errors, not `assert` (skipped under

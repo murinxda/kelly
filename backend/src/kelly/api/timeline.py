@@ -10,8 +10,10 @@ import pandas as pd
 from pydantic import BaseModel
 from sqlalchemy import Engine
 
+from kelly.evaluation.benchmark import live_prices
 from kelly.evaluation.calibration import forecast_points
 from kelly.evaluation.report import Closes
+from kelly.execution.broker import exposure
 from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
 from kelly.journal.queries import find_cycles, load_cycle
 
@@ -61,8 +63,8 @@ def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
             status=c.status,
             error=c.error,
             equity=c.inputs.get("equity"),
-            spy=c.inputs.get("signals", {}).get("SPY", {}).get("price"),
-            **exposure(c.inputs),
+            spy=live_prices(c).get("SPY"),
+            **recorded_exposure(c.inputs),
             decisions=c.decisions,
         )
         for c in cycles
@@ -70,15 +72,15 @@ def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
     ]
 
 
-def exposure(inputs: dict[str, Any]) -> dict[str, float | None]:
+def recorded_exposure(inputs: dict[str, Any]) -> dict[str, float | None]:
     """Gross and net exposure from the positions and equity a cycle recorded."""
     equity = inputs.get("equity")
     positions = inputs.get("positions")
     if not equity or positions is None:
         return {"gross": None, "net": None}
-    # market_value is signed: negative for a short.
-    weights = [p["market_value"] / equity for p in positions]
-    return {"gross": sum(abs(w) for w in weights), "net": sum(weights)}
+    # Only the market values: a record is read as saved, never validated again.
+    gross, net = exposure(p["market_value"] / equity for p in positions)
+    return {"gross": gross, "net": net}
 
 
 def read_cycle(
