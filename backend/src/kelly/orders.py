@@ -59,13 +59,54 @@ def client_order_id(cycle_id: int, index: int, planned: PlannedOrder) -> str:
     return f"kelly-{cycle_id}-{planned.symbol}-{index}-{planned.side}-{planned.qty}"
 
 
+def whole_shares(qty: str | float | None) -> int:
+    """A quantity as Alpaca gives it ("10", "10.0" or None), in shares: Kelly trades
+    whole shares only."""
+    return int(float(qty or 0))
+
+
+def fills(order: Order) -> list[Fill]:
+    """What an Alpaca order filled, as the journal keeps it: one fill, from Alpaca's total
+    and average price (an order rarely fills in several parts, and the separate
+    executions would cost another call). Its time is the last fill's; failing that, when
+    the order closed (cancelled after a part filled): later than the fill, never
+    earlier. No fill if nothing filled."""
+    filled = whole_shares(order.filled_qty)
+    if not filled:
+        return []
+    filled_at = order.filled_at or order.updated_at
+    assert filled_at is not None and order.filled_avg_price is not None
+    return [
+        Fill(
+            filled_at=filled_at, qty=filled, price=Decimal(str(order.filled_avg_price))
+        )
+    ]
+
+
+def journal_order(order: Order, client_order_id: str) -> TradeOrder:
+    """An order read back from Alpaca, as the journal keeps it: a stop that filled, or an
+    order of Kelly's the journal missed. (An order Kelly sends is journaled from what it
+    planned: send_order.)"""
+    order_fills = fills(order)
+    return TradeOrder(
+        client_order_id=client_order_id,
+        symbol=str(order.symbol),  # always set on a stock order
+        side=OrderSide(order.side).value,
+        qty=whole_shares(order.qty) or sum(f.qty for f in order_fills),
+        limit_price=Decimal(str(order.limit_price)) if order.limit_price else None,
+        alpaca_id=str(order.id),
+        status=order.status.value,
+        fills=order_fills,
+    )
+
+
 def missed_orders(
     client: TradingClient, cycle_id: int, since: datetime, journaled: set[str]
 ) -> list[TradeOrder]:
     """The orders of this cycle (ids starting `kelly-<cycle_id>-`) that Alpaca has and the
     journal does not: one sent just before the time limit fired, while Kelly waited for
-    its fill. Each comes as it stands now, with one fill from Alpaca's total and average
-    price, like a trade's. If Alpaca cannot be asked, none: the journal's answer stands."""
+    its fill. Each comes as it stands now. If Alpaca cannot be asked, none: the journal's
+    answer stands."""
     prefix = f"kelly-{cycle_id}-"
     try:
         orders = client.get_orders(
@@ -74,38 +115,14 @@ def missed_orders(
     except Exception:
         log.exception("could not ask Alpaca for cycle %s's orders", cycle_id)
         return []
-    missed = []
-    for order in orders:
-        if not isinstance(order, Order) or order.client_order_id in journaled:
-            continue
-        if not (order.client_order_id or "").startswith(prefix):
-            continue
-        filled = int(float(order.filled_qty or 0))
-        missed.append(
-            TradeOrder(
-                client_order_id=order.client_order_id,
-                symbol=str(order.symbol),  # always set on a stock order
-                side=OrderSide(order.side).value,
-                qty=int(float(order.qty or 0)),
-                limit_price=(
-                    Decimal(str(order.limit_price)) if order.limit_price else None
-                ),
-                alpaca_id=str(order.id),
-                status=order.status.value,
-                fills=[],
-            )
-        )
-        if filled:
-            filled_at = order.filled_at or order.updated_at
-            assert filled_at is not None and order.filled_avg_price is not None
-            missed[-1].fills = [
-                Fill(
-                    filled_at=filled_at,
-                    qty=filled,
-                    price=Decimal(str(order.filled_avg_price)),
-                )
-            ]
-    return missed
+    return [
+        journal_order(o, o.client_order_id)
+        for o in orders
+        if isinstance(o, Order)
+        and o.client_order_id
+        and o.client_order_id.startswith(prefix)
+        and o.client_order_id not in journaled
+    ]
 
 
 def send_order(
@@ -151,7 +168,7 @@ def send_order(
         # Already sent: it must be this very order, or its fill would be recorded as
         # another's (D-014).
         assert isinstance(order, Order)
-        sent = (order.symbol, OrderSide(order.side).value, int(float(order.qty or 0)))
+        sent = (order.symbol, OrderSide(order.side).value, whole_shares(order.qty))
         if sent != (planned.symbol, planned.side, planned.qty):
             raise RuntimeError(f"order {client_id} at Alpaca is {sent}, not {planned}")
     assert isinstance(order, Order)
@@ -164,21 +181,8 @@ def send_order(
         limit_price=limit,
         alpaca_id=str(final.id),
         status=final.status.value,
-        # An empty list, not left unset: once saved, an unset list cannot be loaded.
-        fills=[],
+        fills=fills(final),
     )
-    filled = int(float(final.filled_qty or 0))
-    if filled:
-        # One fill per order, from Alpaca's total and average price: an IOC order rarely
-        # fills in several parts, and the separate executions would cost another call.
-        assert final.filled_at is not None and final.filled_avg_price is not None
-        trade.fills = [
-            Fill(
-                filled_at=final.filled_at,
-                qty=filled,
-                price=Decimal(str(final.filled_avg_price)),
-            )
-        ]
     return trade
 
 
@@ -199,7 +203,7 @@ def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:
 
 def filled_stops(client: TradingClient, symbols: tuple[str, ...]) -> list[TradeOrder]:
     """The trailing stops that filled at Alpaca, in full or in part, as orders for the
-    journal (D-055), each with one fill (Alpaca's total and average price, like a trade's).
+    journal (D-055).
 
     One request per symbol, not one for all: Alpaca filters orders on when they were
     submitted, not when they filled, and a GTC stop can rest for days while the other
@@ -219,30 +223,9 @@ def filled_stops(client: TradingClient, symbols: tuple[str, ...]) -> list[TradeO
             assert isinstance(order, Order)
             if order.type != OrderType.TRAILING_STOP:
                 continue
-            filled = int(float(order.filled_qty or 0))
-            if not filled:
-                continue
-            # The time of its last fill; failing that, when it closed (cancelled after a
-            # part filled): later than the fill, never earlier.
-            filled_at = order.filled_at or order.updated_at
-            assert filled_at is not None and order.filled_avg_price is not None
-            stops.append(
-                TradeOrder(
-                    client_order_id=f"{STOP_PREFIX}{order.id}",
-                    symbol=symbol,
-                    side=OrderSide(order.side).value,
-                    qty=int(float(order.qty or filled)),
-                    alpaca_id=str(order.id),
-                    status=order.status.value,
-                    fills=[
-                        Fill(
-                            filled_at=filled_at,
-                            qty=filled,
-                            price=Decimal(str(order.filled_avg_price)),
-                        )
-                    ],
-                )
-            )
+            stop = journal_order(order, f"{STOP_PREFIX}{order.id}")
+            if stop.fills:
+                stops.append(stop)
     return stops
 
 
@@ -323,7 +306,7 @@ def resting(order: Order) -> RestingStop:
     assert order.qty is not None and order.trail_percent is not None
     return RestingStop(
         order_id=str(order.id),
-        qty=int(float(order.qty)),
+        qty=whole_shares(order.qty),
         side=side,
         trail_percent=float(order.trail_percent),
     )
@@ -409,5 +392,5 @@ def get_position(client: TradingClient, symbol: str) -> int:
             raise
         return 0  # no position: Alpaca answers "not found"
     assert isinstance(position, Position)
-    shares = abs(int(float(position.qty)))
+    shares = abs(whole_shares(position.qty))
     return -shares if position.side == PositionSide.SHORT else shares

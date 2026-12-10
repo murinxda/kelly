@@ -47,7 +47,12 @@ def order(
     kind: OrderType = OrderType.TRAILING_STOP,
     **fields: Any,
 ) -> MagicMock:
-    values = {"side": OrderSide.SELL, "qty": "10", "trail_percent": "3.0"} | fields
+    values = {
+        "side": OrderSide.SELL,
+        "qty": "10",
+        "trail_percent": "3.0",
+        "limit_price": None,
+    } | fields
     return MagicMock(
         spec=Order, id=order_id, symbol=symbol, type=kind, status=status, **values
     )
@@ -590,13 +595,8 @@ def test_missed_orders_are_the_cycles_orders_the_journal_lacks() -> None:
     # limit fired while Kelly waited for its fill). Its SPY buy is journaled already;
     # cycle 41's id must not pass for cycle 4's.
     def market(cid: str, **fields: Any) -> MagicMock:
-        # A market order: no limit price.
         return order(
-            OrderStatus.FILLED,
-            kind=OrderType.MARKET,
-            client_order_id=cid,
-            limit_price=None,
-            **fields,
+            OrderStatus.FILLED, kind=OrderType.MARKET, client_order_id=cid, **fields
         )
 
     client = MagicMock(spec=TradingClient)
