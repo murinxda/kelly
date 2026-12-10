@@ -6,23 +6,9 @@ import pandas as pd
 import pytest
 
 from kelly.evaluation import backtest
+from kelly.evaluation.metrics import quantile_crps
 
 LEVELS = np.array([0.1, 0.5, 0.9])
-
-
-def test_crps_of_quantiles() -> None:
-    # Outcome at the median: only the 10% and 90% quantiles cost something,
-    # 0.1 * 10 below and 0.1 * 10 above: mean pinball 2/3, CRPS twice that.
-    prices = np.array([90.0, 100.0, 110.0])
-    assert backtest.quantile_crps(prices, LEVELS, 100.0) == pytest.approx(4 / 3)
-    # An outcome far outside the range costs more than one inside it.
-    assert backtest.quantile_crps(prices, LEVELS, 130.0) > 4 / 3
-
-
-def test_crps_of_a_point_forecast_is_the_absolute_error() -> None:
-    prices = np.full(3, 100.0)
-    assert backtest.quantile_crps(prices, LEVELS, 103.0) == pytest.approx(3.0)
-    assert backtest.quantile_crps(prices, LEVELS, 97.0) == pytest.approx(3.0)
 
 
 def test_empirical_quantiles_scale_past_returns_to_the_last_close() -> None:
@@ -60,21 +46,8 @@ def test_score_forecast() -> None:
     assert first["went_up"] == 1.0
     assert first["p_up"] == pytest.approx(0.5)  # last close is the median
     assert first["crps_timestral"] == pytest.approx(
-        backtest.quantile_crps(np.array([100.0, 102.0, 104.0]), LEVELS, 103.0) / 102
+        quantile_crps(np.array([100.0, 102.0, 104.0]), LEVELS, 103.0) / 102
     )
-
-
-def test_calibration_table_uses_the_risk_engine_bands() -> None:
-    records = pd.DataFrame(
-        {"p_up": [0.40, 0.45, 0.50, 0.55, 0.70], "went_up": [0.0, 1.0, 1.0, 1.0, 1.0]}
-    )
-
-    table = backtest.calibration_table(records)
-
-    assert table.loc["short (p_up <= 0.45)", "count"] == 2  # 0.45 counts as short
-    assert table.loc["short (p_up <= 0.45)", "share_up"] == pytest.approx(0.5)
-    assert table.loc["no edge", "count"] == 1
-    assert table.loc["long (p_up >= 0.55)", "mean_p_up"] == pytest.approx(0.625)
 
 
 def test_run_backtest_forecasts_from_the_past_only(

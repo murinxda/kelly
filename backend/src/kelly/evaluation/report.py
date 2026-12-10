@@ -22,12 +22,13 @@ from kelly.evaluation.benchmark import (
     traded_cycles,
 )
 from kelly.evaluation.calibration import (
+    SCORES,
     forecast_points,
     kept_cycles,
     p_up_table,
     score_points,
-    summarize,
 )
+from kelly.evaluation.metrics import mean_scores
 from kelly.evaluation.rationale_check import Unsupported, check_cycles, checked_cycles
 from kelly.journal.models import Cycle, TradeOrder
 from kelly.journal.queries import stop_orders
@@ -61,7 +62,7 @@ def remembered(fetch: Closes) -> Closes:
 
 
 class StepScores(BaseModel):
-    """Live calibration at one hour ahead (calibration.summarize's columns)."""
+    """Live calibration at one hour ahead (calibration.SCORES, with their count)."""
 
     step: int
     count: int
@@ -173,7 +174,7 @@ def live_calibration(engine: Engine, closes: Closes) -> LiveCalibration:
         return LiveCalibration(cycles=0, points=0, scored=0, by_step=[], p_up=[])
     bar_starts = pd.DatetimeIndex(sorted(points["time"].unique()))
     scored = score_points(points, closes(tuple(points["symbol"].unique()), bar_starts))
-    by_step = summarize(scored, "step").reset_index().to_dict("records")
+    by_step = mean_scores(scored, "step", SCORES).reset_index().to_dict("records")
     p_up = p_up_table(scored).rename_axis("band").reset_index().to_dict("records")
     return LiveCalibration(
         cycles=len(cycles),

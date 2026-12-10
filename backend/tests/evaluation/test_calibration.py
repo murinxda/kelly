@@ -5,12 +5,13 @@ import pandas as pd
 import pytest
 
 from kelly.evaluation.calibration import (
+    SCORES,
     forecast_points,
     kept_cycles,
     p_up_table,
     score_points,
-    summarize,
 )
+from kelly.evaluation.metrics import mean_scores
 from kelly.journal.models import Cycle
 from kelly.journal.queries import make_engine, save_cycle
 
@@ -91,7 +92,7 @@ def test_summarize_and_p_up_table() -> None:
     )
     scored = score_points(points, closes)
 
-    table = summarize(scored, "step")
+    table = mean_scores(scored, "step", SCORES)
     assert list(table["count"]) == [1, 1]
     assert list(table["in50"]) == [
         1.0,

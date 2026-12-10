@@ -451,7 +451,7 @@ does one thing, and says in its message which files only moved.
       `Settings`, one function that builds the Mistral client
 - [x] Journal split: tables, queries (one cycle query with its status filter instead of
       five) and the text view of a cycle; the deadline rules move to the risk engine
-- [ ] Each function where it belongs: `execute` moves from `cycle.py` to execution; the
+- [x] Each function where it belongs: `execute` moves from `cycle.py` to execution; the
       shared scores (CRPS, p_up bands, summaries) to `evaluation/metrics.py`, no longer
       imported from the backtest
 - [ ] Duplicates removed: one `has_edge(p_up)`, one weights/exposure function, one parser

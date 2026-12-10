@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine
 
-from kelly.evaluation.backtest import calibration_table, quantile_crps
+from kelly.evaluation.metrics import calibration_table, mean_scores, quantile_crps
 from kelly.forecast.pipeline import HORIZON, RECORDED_QUANTILES
 from kelly.journal.models import Cycle
 from kelly.journal.queries import find_cycles
@@ -94,13 +94,6 @@ SCORES = [
 ]
 
 
-def summarize(scored: pd.DataFrame, by: str) -> pd.DataFrame:
-    """How many points and the mean of every score, per `by` (step or symbol)."""
-    table = scored.groupby(by)[SCORES].mean()
-    table.insert(0, "count", scored.groupby(by).size())
-    return table
-
-
 def p_up_table(scored: pd.DataFrame) -> pd.DataFrame:
     """p_up in the risk engine's bands against how often the price ended above the live
     price, at the horizon only (where p_up is measured)."""
@@ -131,9 +124,9 @@ if __name__ == "__main__":
     )
     print("CRPS and errors in bps of the last close (lower is better).\n")
     print("Per hour ahead:")
-    print(summarize(scored, "step").to_string(float_format="{:.3f}".format))
+    print(mean_scores(scored, "step", SCORES).to_string(float_format="{:.3f}".format))
     print("\nPer symbol:")
-    print(summarize(scored, "symbol").to_string(float_format="{:.3f}".format))
+    print(mean_scores(scored, "symbol", SCORES).to_string(float_format="{:.3f}".format))
     print(f"\np_up at the horizon ({HORIZON} bars) against the live price:")
     table = p_up_table(scored)
     print("none yet" if table.empty else table.to_string(float_format="{:.3f}".format))

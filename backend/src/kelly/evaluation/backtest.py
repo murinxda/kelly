@@ -23,10 +23,10 @@ from alpaca.trading.client import TradingClient
 from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
 from kelly.data.fred import FRED_SERIES, align_to_bars, get_fred_series
 from kelly.data.market_data import get_hourly_bars
+from kelly.evaluation.metrics import calibration_table, mean_scores, quantile_crps
 from kelly.forecast.pipeline import HISTORY_DAYS, HORIZON
 from kelly.forecast.signals import compute_signals
 from kelly.forecast.timestral import forecast_prices
-from kelly.risk.engine import MIN_EDGE
 from kelly.settings import NEW_YORK, UNIVERSE
 
 if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): the
@@ -45,19 +45,6 @@ ORIGIN_HOURS = (10, 12, 15)
 SESSION_BARS = (
     7  # bars per full session: the seasonal naive repeats the previous session
 )
-
-
-def quantile_crps(prices: np.ndarray, levels: np.ndarray, actual: float) -> float:
-    """CRPS of a forecast given as quantiles: twice the mean pinball loss over the levels.
-
-    The pinball loss of the q-level quantile punishes an outcome above it by q per unit of
-    error and below it by 1 - q. Averaged over many levels it approximates the CRPS, which
-    for a point forecast (all quantiles equal) is the absolute error. Lower is better, in
-    price units.
-    """
-    error = actual - prices
-    pinball = np.maximum(levels * error, (levels - 1) * error)
-    return float(2 * pinball.mean())
 
 
 def empirical_quantiles(
@@ -124,26 +111,11 @@ SCORE_COLUMNS = [
 
 
 def summarize(records: pd.DataFrame, by: str) -> pd.DataFrame:
-    """Mean of every score per `by` (symbol or step), CRPS in basis points of the price."""
-    scores = records.groupby(by)[SCORE_COLUMNS].mean()
+    """How many forecasts and the mean of every score per `by` (symbol or step), CRPS in
+    basis points of the price."""
+    scores = mean_scores(records, by, SCORE_COLUMNS)
     scores[["crps_timestral", "crps_empirical"]] *= 10_000
     return scores
-
-
-def calibration_table(records: pd.DataFrame) -> pd.DataFrame:
-    """Is p_up calibrated, in the bands the risk engine uses (D-023)? Per band: how many
-    forecasts, their mean p_up, and the share that actually ended above the last close."""
-    band = np.select(
-        [records["p_up"] <= 0.5 - MIN_EDGE, records["p_up"] >= 0.5 + MIN_EDGE],
-        [
-            f"short (p_up <= {0.5 - MIN_EDGE:.2f})",
-            f"long (p_up >= {0.5 + MIN_EDGE:.2f})",
-        ],
-        default="no edge",
-    )
-    return records.groupby(band).agg(
-        count=("p_up", "size"), mean_p_up=("p_up", "mean"), share_up=("went_up", "mean")
-    )
 
 
 def run_backtest(
