@@ -402,6 +402,8 @@ trading.
       exposure), the whole line a link; the status only when it is not "done"
 - [x] A cycle's orders, in each symbol's card: when the last fill came, and "stop" on a
       trailing stop that filled between cycles, as in the order history; no symbol column
+- [x] Fix: the fan charts showed each bar at its start, an hour before its close; each
+      point is now shown at its bar's end (a 15:20 cycle's last close reads 15:00, not 14:00)
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
