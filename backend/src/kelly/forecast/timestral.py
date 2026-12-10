@@ -43,10 +43,15 @@ def forecast_prices(
     """
     covariates = {}
     if past is not None:
-        assert len(past) == len(closes)
+        if len(past) != len(closes):
+            raise ValueError(f"{len(past)} past covariates for {len(closes)} closes")
         covariates["past_covariates"] = as_rows(past)
     if known is not None:
-        assert len(known) == len(closes) + horizon
+        if len(known) != len(closes) + horizon:
+            raise ValueError(
+                f"{len(known)} known covariates for {len(closes)} closes"
+                f" and {horizon} steps ahead"
+            )
         covariates["known_covariates"] = as_rows(known)
     # Copy: pandas hands out read-only arrays, and Timestral turns its input into a tensor
     # that shares memory with it.

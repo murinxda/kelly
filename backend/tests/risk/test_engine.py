@@ -560,3 +560,15 @@ def test_edge_side_bounds() -> None:
         "long",
         "long",
     ]
+
+
+def test_fixed_positions_alone_above_gross_leave_kelly_flat() -> None:
+    # Positions Kelly does not manage already hold 1.2 of gross; Kelly wants nothing:
+    # nothing to shrink, no division by its zero gross.
+    [v] = limits(
+        [target("SPY", "flat", 0)],
+        current={},
+        market_open=True,
+        fixed={"TSLA": 0.6, "GME": -0.6},
+    )
+    assert v.approved_size == 0

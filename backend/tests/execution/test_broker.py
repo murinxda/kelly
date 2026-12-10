@@ -83,7 +83,7 @@ def test_get_positions_fails_on_unexpected_item() -> None:
     client = MagicMock(spec=TradingClient)
     client.get_all_positions.return_value = [{"symbol": "SPY", "qty": "10"}]
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(TypeError, match="unexpected position"):
         get_positions(client)
 
 
@@ -100,7 +100,7 @@ def test_market_is_open_fails_on_unexpected_answer() -> None:
     client = MagicMock(spec=TradingClient)
     client.get_clock.return_value = {"is_open": True}
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(TypeError, match="unexpected clock"):
         market_is_open(client)
 
 

@@ -60,7 +60,8 @@ def next_cycle(trading: TradingClient, now: datetime) -> datetime:
         if at >= now
     ]
     # Ten days without a session would be a calendar error, not a long holiday (D-014).
-    assert later, f"no cycle in Alpaca's calendar in the 10 days from {today}"
+    if not later:
+        raise RuntimeError(f"no cycle in Alpaca's calendar in the 10 days from {today}")
     return later[0]
 
 

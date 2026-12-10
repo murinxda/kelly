@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -195,3 +197,19 @@ def test_limit_has_no_float_rounding_error() -> None:
 
 def test_no_usable_quote_means_a_market_order() -> None:
     assert limit_price("sell", quote("SPY", 0.0, 100.05)) is None
+
+
+def test_sub_dollar_price_refused_even_under_python_O() -> None:
+    # The checks that protect money are errors, not asserts: `python -O` drops asserts.
+    code = (
+        "from datetime import UTC, datetime\n"
+        "from kelly.data.market_data import Quote\n"
+        "from kelly.execution.planning import limit_price\n"
+        "limit_price('buy', Quote(symbol='X', bid=0.5, ask=0.6,"
+        " timestamp=datetime.now(UTC)))\n"
+    )
+    run = subprocess.run(
+        [sys.executable, "-O", "-c", code], check=False, capture_output=True, text=True
+    )
+    assert run.returncode != 0
+    assert "sub-dollar prices need 4 decimals" in run.stderr

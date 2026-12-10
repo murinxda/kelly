@@ -145,7 +145,7 @@ def test_two_stops_on_one_symbol_fail() -> None:
         order(OrderStatus.NEW, NEW),
     ]
 
-    with pytest.raises(AssertionError, match="more than one trailing stop on SPY"):
+    with pytest.raises(RuntimeError, match="more than one trailing stop on SPY"):
         get_resting_stops(client)
 
 

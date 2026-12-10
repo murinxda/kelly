@@ -75,7 +75,10 @@ def fills(order: Order) -> list[Fill]:
     if not filled:
         return []
     filled_at = order.filled_at or order.updated_at
-    assert filled_at is not None and order.filled_avg_price is not None
+    if filled_at is None or order.filled_avg_price is None:
+        raise RuntimeError(
+            f"order {order.id} filled {filled} shares without time or price"
+        )
     return [
         Fill(
             filled_at=filled_at, qty=filled, price=Decimal(str(order.filled_avg_price))
@@ -194,9 +197,8 @@ def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:
         assert isinstance(order, Order)
         if order.type != OrderType.TRAILING_STOP:
             continue
-        assert order.symbol is not None and order.symbol not in stops, (
-            f"more than one trailing stop on {order.symbol}"
-        )
+        if order.symbol is None or order.symbol in stops:
+            raise RuntimeError(f"more than one trailing stop on {order.symbol}")
         stops[order.symbol] = resting(order)
     return stops
 
@@ -238,17 +240,20 @@ def apply_stop(
 ) -> RestingStop | None:
     """Do what `stops.py` asked for one symbol and return the stop that rests after it."""
     if action.action == "cancel":
-        assert action.order_id is not None
+        if action.order_id is None:
+            raise ValueError(f"{symbol}: a cancel needs the stop's order id")
         cancel(client, UUID(action.order_id), sleep)
         return None
     if action.action == "resize":
-        assert action.order_id is not None and current is not None
+        if action.order_id is None or current is None:
+            raise ValueError(f"{symbol}: no resting stop to resize")
         # A replace is a new order with a new id: the old one ends as "replaced".
         order = client.replace_order_by_id(
             action.order_id, ReplaceOrderRequest(qty=action.qty)
         )
     else:
-        assert action.side is not None and action.trail_percent is not None
+        if action.side is None or action.trail_percent is None:
+            raise ValueError(f"{symbol}: a new stop needs a side and a trail")
         order = client.submit_order(
             TrailingStopOrderRequest(
                 symbol=symbol,
@@ -303,7 +308,8 @@ def wait_for(
 
 def resting(order: Order) -> RestingStop:
     side: Literal["buy", "sell"] = "buy" if order.side == OrderSide.BUY else "sell"
-    assert order.qty is not None and order.trail_percent is not None
+    if order.qty is None or order.trail_percent is None:
+        raise RuntimeError(f"stop {order.id} has no quantity or trail")
     return RestingStop(
         order_id=str(order.id),
         qty=whole_shares(order.qty),

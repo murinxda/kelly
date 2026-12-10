@@ -98,9 +98,10 @@ def apply_limits(
             cut(v, MAX_POSITION, f"at most {MAX_POSITION} per symbol")
 
     fixed_gross = sum(abs(w) for w in fixed.values())
-    gross = sum(v.approved_size for v in verdicts) + fixed_gross
-    if gross > MAX_GROSS + TOLERANCE:
-        kelly_gross = gross - fixed_gross
+    kelly_gross = sum(v.approved_size for v in verdicts)
+    gross = kelly_gross + fixed_gross
+    # With Kelly flat there is nothing to shrink, however much the fixed positions hold.
+    if gross > MAX_GROSS + TOLERANCE and kelly_gross > 0:
         factor = max(0.0, MAX_GROSS - fixed_gross) / kelly_gross
         for v in verdicts:
             if v.approved_size > 0:
@@ -281,7 +282,8 @@ def review_book(
         side = 1 if t.direction == "long" else -1
         # An opening or a flip: nothing held on the target's side yet.
         if market_open and t.direction != "flat" and now * side <= 0:
-            assert t.horizon_hours is not None and t.invalidation is not None
+            if t.horizon_hours is None or t.invalidation is None:
+                raise ValueError(f"{t.symbol}: an opening needs a horizon and a stop")
             stops[t.symbol] = initial_stop(
                 t.direction,
                 entries[t.symbol],

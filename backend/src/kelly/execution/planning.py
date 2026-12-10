@@ -142,7 +142,8 @@ def limit_price(side: Literal["buy", "sell"], quote: Quote) -> Decimal | None:
     bid, ask = Decimal(str(quote.bid)), Decimal(str(quote.ask))
     mid = (bid + ask) / 2
     # Prices of $1 and more take cents at Alpaca; every symbol Kelly trades is far above.
-    assert mid >= 1, f"{quote.symbol} at {mid}: sub-dollar prices need 4 decimals"
+    if mid < 1:
+        raise ValueError(f"{quote.symbol} at {mid}: sub-dollar prices need 4 decimals")
     buffer = max((ask - bid) / 2, Decimal(str(MIN_BUFFER)) * mid)
     if side == "buy":
         return (ask + buffer).quantize(CENT, rounding=ROUND_CEILING)

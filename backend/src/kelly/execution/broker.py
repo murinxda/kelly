@@ -66,7 +66,8 @@ def get_positions(client: TradingClient) -> list[Position]:
     for position in client.get_all_positions():
         # Never skip an unexpected item: a missing position would look like a flat book
         # (D-014).
-        assert isinstance(position, AlpacaPosition)
+        if not isinstance(position, AlpacaPosition):
+            raise TypeError(f"unexpected position from Alpaca: {position!r}")
         positions.append(
             Position(
                 symbol=position.symbol,
@@ -84,7 +85,8 @@ def market_is_open(client: TradingClient) -> bool:
     closes included). The risk engine allows no change while it is closed."""
     clock = client.get_clock()
     # An unexpected answer stops the cycle rather than read as open or closed (D-014).
-    assert isinstance(clock, Clock) and isinstance(clock.is_open, bool)
+    if not (isinstance(clock, Clock) and isinstance(clock.is_open, bool)):
+        raise TypeError(f"unexpected clock from Alpaca: {clock!r}")
     return clock.is_open
 
 

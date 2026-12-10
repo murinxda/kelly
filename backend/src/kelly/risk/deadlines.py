@@ -72,7 +72,8 @@ def set_deadline(
     ):
         decision.expires_at = thesis.expires_at
     else:
-        assert decision.horizon_hours is not None  # a long or short has one (Targets)
+        if decision.horizon_hours is None:  # Targets requires one for a long or short
+            raise ValueError(f"{decision.symbol}: a position needs a horizon")
         decision.expires_at = deadline(
             started_at, decision.horizon_hours, session_starts
         )

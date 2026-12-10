@@ -59,5 +59,5 @@ def test_forecast_prices_passes_covariates_in_timestral_shapes() -> None:
 def test_forecast_prices_rejects_known_covariates_without_horizon() -> None:
     known = pd.DataFrame({"hour": [13, 14, 15], "weekday": [1, 1, 1]})
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="3 known covariates for 3 closes"):
         forecast_prices(MagicMock(), np.array([1.0, 2.0, 3.0]), horizon=2, known=known)
