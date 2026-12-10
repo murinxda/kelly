@@ -1,3 +1,4 @@
+import AutoRefresh from "@/components/AutoRefresh";
 import KeyFigures from "@/components/KeyFigures";
 import LineChart from "@/components/LineChart";
 import Section, { Unavailable } from "@/components/Section";
@@ -10,7 +11,8 @@ export default async function Home() {
 
   return (
     <div className="grid gap-6 md:grid-cols-2">
-      <div className="md:col-span-2">
+      <div className="grid gap-2 md:col-span-2">
+        <AutoRefresh />
         {cycles.ok && portfolio.ok ? (
           <KeyFigures cycles={cycles.data} now={portfolio.data} />
         ) : (

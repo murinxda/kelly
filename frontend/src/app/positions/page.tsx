@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import AutoRefresh from "@/components/AutoRefresh";
 import OrderHistory, { OrderHistorySkeleton } from "@/components/OrderHistory";
 import PositionsTable from "@/components/PositionsTable";
 import Section, { Unavailable } from "@/components/Section";
@@ -10,6 +11,9 @@ export default async function PositionsPage({ searchParams }: PageProps<"/positi
   const portfolio = await getPortfolio();
   return (
     <div className="grid gap-6">
+      <div className="-mb-4">
+        <AutoRefresh />
+      </div>
       <Section title="Open positions">
         {portfolio.ok ? (
           <PositionsTable positions={portfolio.data.positions} equity={portfolio.data.equity} />

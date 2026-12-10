@@ -388,7 +388,7 @@ trading.
 ### 11d. `dashboard-polish` — clearer and live
 - [x] Menu: a blue dot beside the active page
 - [x] Order history: a skeleton of rows while the orders load, so the page does not jump
-- [ ] Overview and Positions refresh on their own every minute while the tab is visible
+- [x] Overview and Positions refresh on their own every minute while the tab is visible
 - [ ] Cycles page: one card per cycle with its outcome (status, equity, the book it kept)
       and a clear link to its page; the proposals and the risk engine's notes stay there
 
