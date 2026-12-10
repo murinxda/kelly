@@ -412,6 +412,19 @@ def test_a_stop_alone_is_not_an_order_sent(monkeypatch: pytest.MonkeyPatch) -> N
     assert [o.client_order_id for o in saved.orders] == ["stop-abc"]
 
 
+def test_a_failed_stop_read_does_not_stop_the_cycle(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine, cycle_id, [_] = cycle_run(monkeypatch, filled_stops=fail)
+
+    saved = load_cycle(engine, cycle_id)
+    assert saved.status == "done"
+    assert [o.client_order_id for o in saved.orders] == [
+        f"kelly-{cycle_id}-SPY-0-buy-80"
+    ]
+    assert "stop fills not read" in caplog.text
+
+
 def test_failed_decision_keeps_its_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

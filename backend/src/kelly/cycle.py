@@ -168,7 +168,13 @@ def steps(
     # time, for the benchmark (D-055). It splits Kelly's exposure at book_read_at: a stop
     # filled before it is out of these positions, one filled after (between the two
     # reads) counts from the next segment. One already journaled is not saved again.
-    stops = filled_stops(trading, UNIVERSE)
+    # Bookkeeping only: if Alpaca fails here, the cycle goes on, and the next one reads
+    # them (50 closed orders back per symbol). A timeout is no Exception: it still stops.
+    try:
+        stops = filled_stops(trading, UNIVERSE)
+    except Exception:
+        log.warning("stop fills not read, the next cycle will", exc_info=True)
+        stops = []
     known = journaled(engine, [s.client_order_id for s in stops])
     cycle.orders += [s for s in stops if s.client_order_id not in known]
     market_open = market_is_open(trading)

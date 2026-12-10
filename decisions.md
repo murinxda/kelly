@@ -1401,7 +1401,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     start with `kelly-`, D-036). The unique id makes it idempotent: a stop already
     journaled is not saved again. A dry run journals stops too: they happened. A stop
     does not count as an order sent: a cycle that fails before trading stays `failed`.
-    The cycle also records when it read the book (`inputs.book_read_at`).
+    The cycle also records when it read the book (`inputs.book_read_at`). A failed read
+    is logged and the cycle goes on: it is bookkeeping, and the next cycle reads the
+    stops again (50 closed orders back per symbol).
   - **Benchmark:** between two traded cycles, Kelly holds `net_exposure` (the positions
     read, plus its own trades' fills; not the stops the cycle journaled, already out of
     those positions) from the first cycle's book read to the next one's. At each stop
