@@ -1,6 +1,7 @@
 // A cycle's whole decision loop as a chat (D-047): the prompt Kelly's code wrote, then the
 // agent thinking, writing and calling tools, each tool's answer folded under its call,
 // and the risk engine's verdict on each submission. Plain <details>, no JavaScript.
+import KellyAvatar from "@/components/KellyAvatar";
 
 // Mistral's JSON, as the journal keeps it (backend/src/kelly/llm.py, transcript).
 type Chunk =
@@ -59,7 +60,8 @@ export default function Conversation({
             key={i}
             initial="K"
             author="Kelly"
-            avatarClass="bg-gradient-to-br from-sky-500 to-blue-700 text-white"
+            avatarClass=""
+            avatar={<KellyAvatar />}
           >
             {thinking && (
               <Fold summary="Thinking">
@@ -166,16 +168,18 @@ function Turn({
   initial,
   author,
   avatarClass,
+  avatar,
   children,
 }: {
   initial: string;
   author: string;
   avatarClass: string;
+  avatar?: React.ReactNode; // a drawn avatar, in place of the initial
   children: React.ReactNode;
 }) {
   return (
     <li className="flex gap-3">
-      <Avatar initial={initial} avatarClass={avatarClass} />
+      {avatar ?? <Avatar initial={initial} avatarClass={avatarClass} />}
       <div className="grid min-w-0 max-w-3xl flex-1 gap-2">
         <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
           {author}

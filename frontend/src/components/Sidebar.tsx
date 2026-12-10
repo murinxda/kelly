@@ -4,6 +4,7 @@
 // path. Client-side only to know that path; the icons are inline SVG, no icon library.
 // On a wide screen each icon has its page's name beside it; a phone shows icons only.
 import Link from "next/link";
+import KellyAvatar from "@/components/KellyAvatar";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
@@ -66,9 +67,7 @@ function Menu({ active }: { active?: (typeof PAGES)[number] }) {
         aria-label="Kelly"
         className="mr-2 flex items-center gap-3 md:mr-0 md:mb-4 md:px-0.5"
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 font-semibold text-white">
-          K
-        </span>
+        <KellyAvatar className="h-9 w-9" />
         <span className="hidden font-semibold md:inline">Kelly</span>
       </Link>
       {PAGES.map((page) => {
