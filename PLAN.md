@@ -382,8 +382,8 @@ trading.
 - [x] `GET /orders`: Kelly's trades and the stops that filled, newest first, by pages of
       50 read from the journal, each with its fills, average price and cycle (no realized
       P&L: Alpaca gives none, and computing it needs the whole history)
-- [ ] Order history on the Positions page: one row per order, a link to its cycle, stops
-      marked; "Newer / Older" links in the URL (`?page=2`)
+- [x] Order history on the Positions page: one row per order, a link to its cycle, stops
+      marked, its fills when opened; "Newer / Older" links in the URL (`?page=2`)
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
