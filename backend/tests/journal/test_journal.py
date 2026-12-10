@@ -317,3 +317,25 @@ def test_latest_cycle_is_the_last_started() -> None:
     last = save_cycle(engine, cycle_at(16, "failed"))
 
     assert latest_cycle_id(engine) == last
+
+
+def test_inputs_read_through_the_model_older_cycles_included() -> None:
+    # A cycle from before book_read_at and the forecasts (D-046, D-055) still reads.
+    old = Cycle(
+        started_at=datetime(2026, 12, 7, 15, 20, tzinfo=UTC),
+        status="done",
+        inputs={
+            "signals": {"SPY": {"price": 680.1, "p_up": 0.58}},
+            "positions": [{"symbol": "XLE", "qty": -51, "market_value": -3204.1}],
+            "equity": 100_000.0,
+        },
+    )
+    inputs = old.read_inputs()
+    assert inputs.signals["SPY"].p_up == 0.58
+    assert inputs.positions is not None and inputs.positions[0].market_value == -3204.1
+    assert (inputs.book_read_at, inputs.forecasts, inputs.expired) == (None, {}, [])
+    # A cycle that recorded nothing: no book, not an empty one.
+    assert (
+        Cycle(started_at=old.started_at, status="failed").read_inputs().positions
+        is None
+    )

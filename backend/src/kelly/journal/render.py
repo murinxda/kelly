@@ -38,25 +38,25 @@ def cycle_text(cycle: Cycle) -> str:
     if cycle.error:
         lines.append(f"Error: {cycle.error}")
 
-    inputs = cycle.inputs
-    if inputs:
-        market = "open" if inputs.get("market_open") else "closed"
-        expired = ", ".join(inputs.get("expired", [])) or "none"
+    if cycle.inputs:
+        inputs = cycle.read_inputs()
+        market = "open" if inputs.market_open else "closed"
+        expired = ", ".join(inputs.expired) or "none"
         lines += [
             "",
-            f"== Inputs: equity {inputs.get('equity', 0):.2f}, market {market}, expired: {expired}",
+            f"== Inputs: equity {inputs.equity or 0:.2f}, market {market}, expired: {expired}",
         ]
-        for p in inputs.get("positions", []):
+        for p in inputs.positions or []:
             lines.append(
-                f"  position {p['symbol']} {p['qty']:g} shares, {p['market_value']:.2f}"
+                f"  position {p.symbol} {p.qty:g} shares, {p.market_value:.2f}"
             )
         lines.append(
             f"  {'symbol':<6} {'price':>9} {'p_up':>6} {'median':>8} {'range':>7}"
         )
-        for symbol, s in inputs.get("signals", {}).items():
+        for symbol, s in inputs.signals.items():
             lines.append(
-                f"  {symbol:<6} {s['price']:>9.2f} {s['p_up']:>6.3f}"
-                f" {s['median_return']:>+8.2%} {s['range_width']:>7.2%}"
+                f"  {symbol:<6} {s.price:>9.2f} {s.p_up:>6.3f}"
+                f" {s.median_return:>+8.2%} {s.range_width:>7.2%}"
             )
 
     if cycle.prompt:

@@ -34,7 +34,13 @@ from kelly.execution.orders import (
     missed_orders,
 )
 from kelly.forecast.pipeline import forecast_record, forecast_universe
-from kelly.journal.models import Cycle, Decision, is_stop
+from kelly.journal.models import (
+    Cycle,
+    CycleInputs,
+    Decision,
+    RecordedPosition,
+    is_stop,
+)
 from kelly.journal.queries import journaled, latest_theses, save_cycle
 from kelly.journal.render import decision_change
 from kelly.risk.deadlines import expired_symbols, set_deadline
@@ -182,15 +188,15 @@ def steps(
     theses = latest_theses(engine)  # this cycle is still running: it does not count
     expired = expired_symbols(theses, now, [p.symbol for p in positions])
     # What Kelly saw, kept before the decision: a cycle whose decision fails keeps it too.
-    cycle.inputs = {
-        "signals": json.loads(signals.to_json(orient="index", date_format="iso")),
-        "positions": [p.model_dump() for p in positions],
-        "equity": equity,
-        "book_read_at": book_read_at.isoformat(),
-        "market_open": market_open,
-        "expired": sorted(expired),
-        "forecasts": forecast_record(forecasts),
-    }
+    cycle.inputs = CycleInputs(
+        signals=json.loads(signals.to_json(orient="index", date_format="iso")),
+        positions=[RecordedPosition(**p.model_dump()) for p in positions],
+        equity=equity,
+        book_read_at=book_read_at,
+        market_open=market_open,
+        expired=sorted(expired),
+        forecasts=forecast_record(forecasts),
+    ).model_dump(mode="json")
     messages: list[Any] = []  # the LLM conversation, for the journal (D-047)
     try:
         prompt, targets, submissions = decide_book(

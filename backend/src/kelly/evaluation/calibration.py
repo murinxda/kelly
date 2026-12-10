@@ -19,7 +19,7 @@ from sqlalchemy import Engine
 
 from kelly.evaluation.metrics import calibration_table, mean_scores, quantile_crps
 from kelly.forecast.pipeline import HORIZON, RECORDED_QUANTILES
-from kelly.journal.models import Cycle
+from kelly.journal.models import Cycle, RecordedSignal
 from kelly.journal.queries import find_cycles
 
 # The journal's names for the kept quantiles: q05 for 0.05... (pipeline.forecast_record).
@@ -30,7 +30,7 @@ RANGES = {"in50": ("q25", "q75"), "in80": ("q10", "q90"), "in90": ("q05", "q95")
 def kept_cycles(engine: Engine) -> list[Cycle]:
     """Every cycle that kept its forecasts, oldest first. Dry runs count: their forecast
     is the one a real cycle would have made."""
-    return [c for c in find_cycles(engine) if c.inputs.get("forecasts")]
+    return [c for c in find_cycles(engine) if c.read_inputs().forecasts]
 
 
 def forecast_points(cycles: list[Cycle]) -> pd.DataFrame:
@@ -38,10 +38,10 @@ def forecast_points(cycles: list[Cycle]) -> pd.DataFrame:
     last close the forecast followed, and the symbol's p_up and live price that cycle."""
     rows: list[dict[str, Any]] = []
     for cycle in cycles:
-        signals = cycle.inputs.get("signals", {})
-        for symbol, record in cycle.inputs["forecasts"].items():
+        inputs = cycle.read_inputs()
+        for symbol, record in inputs.forecasts.items():
             last_close = record["closes"][-1][1]
-            signal = signals.get(symbol, {})
+            signal = inputs.signals.get(symbol, RecordedSignal())
             for step, point in enumerate(record["forecast"], start=1):
                 rows.append(
                     {
@@ -50,8 +50,8 @@ def forecast_points(cycles: list[Cycle]) -> pd.DataFrame:
                         "step": step,
                         "time": pd.Timestamp(point["time"]),
                         "last_close": last_close,
-                        "p_up": signal.get("p_up", np.nan),
-                        "price": signal.get("price", last_close),
+                        "p_up": signal.p_up if signal.p_up is not None else np.nan,
+                        "price": signal.price or last_close,
                     }
                     | {name: point[name] for name in QUANTILES}
                 )

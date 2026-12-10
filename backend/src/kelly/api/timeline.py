@@ -4,7 +4,6 @@ reused whole."""
 
 import logging
 from datetime import datetime
-from typing import Any
 
 import pandas as pd
 from pydantic import BaseModel
@@ -14,7 +13,7 @@ from kelly.evaluation.benchmark import live_prices
 from kelly.evaluation.calibration import forecast_points
 from kelly.evaluation.report import Closes
 from kelly.execution.broker import exposure
-from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
+from kelly.journal.models import Cycle, CycleInputs, Decision, Fill, TradeOrder
 from kelly.journal.queries import find_cycles, load_cycle
 
 log = logging.getLogger(__name__)
@@ -62,9 +61,9 @@ def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
             finished_at=c.finished_at,
             status=c.status,
             error=c.error,
-            equity=c.inputs.get("equity"),
+            equity=c.read_inputs().equity,
             spy=live_prices(c).get("SPY"),
-            **recorded_exposure(c.inputs),
+            **recorded_exposure(c.read_inputs()),
             decisions=c.decisions,
         )
         for c in cycles
@@ -72,14 +71,11 @@ def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
     ]
 
 
-def recorded_exposure(inputs: dict[str, Any]) -> dict[str, float | None]:
+def recorded_exposure(inputs: CycleInputs) -> dict[str, float | None]:
     """Gross and net exposure from the positions and equity a cycle recorded."""
-    equity = inputs.get("equity")
-    positions = inputs.get("positions")
-    if not equity or positions is None:
+    if not inputs.equity or inputs.positions is None:
         return {"gross": None, "net": None}
-    # Only the market values: a record is read as saved, never validated again.
-    gross, net = exposure(p["market_value"] / equity for p in positions)
+    gross, net = exposure(p.market_value / inputs.equity for p in inputs.positions)
     return {"gross": gross, "net": net}
 
 

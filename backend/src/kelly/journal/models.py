@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import JSON, Column, DateTime, Dialect, TypeDecorator
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -44,6 +45,41 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value.astimezone(UTC)
 
 
+class RecordedPosition(BaseModel):
+    """A position as the cycle read it from Alpaca; the other fields are kept as read."""
+
+    model_config = ConfigDict(extra="allow")
+    symbol: str
+    qty: float
+    market_value: float  # signed: negative for a short
+
+
+class RecordedSignal(BaseModel):
+    """A symbol's signals as forecast_universe gave them; older cycles may lack some."""
+
+    model_config = ConfigDict(extra="allow")
+    last_bar: datetime | None = None
+    last_close: float | None = None
+    price: float | None = None  # the live price the signals are read from
+    median_price: float | None = None
+    median_return: float | None = None
+    p_up: float | None = None
+    range_width: float | None = None
+
+
+class CycleInputs(BaseModel):
+    """What a cycle saw before deciding. Stored as JSON, read back through this model: a
+    field added later has a default, so older cycles still read."""
+
+    signals: dict[str, RecordedSignal] = {}
+    positions: list[RecordedPosition] | None = None  # None: the book was not recorded
+    equity: float | None = None
+    book_read_at: datetime | None = None  # since D-055
+    market_open: bool = False
+    expired: list[str] = []
+    forecasts: dict[str, Any] = {}  # forecast_record's shape (D-046)
+
+
 class Cycle(SQLModel, table=True):
     """One run of the pipeline: what Kelly saw, what it asked the LLM, what came back."""
 
@@ -58,6 +94,9 @@ class Cycle(SQLModel, table=True):
     llm_output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     decisions: list["Decision"] = Relationship()
     orders: list["TradeOrder"] = Relationship()
+
+    def read_inputs(self) -> CycleInputs:
+        return CycleInputs.model_validate(self.inputs)
 
 
 class Decision(TargetPosition, table=True):

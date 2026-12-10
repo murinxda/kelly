@@ -228,8 +228,8 @@ def traded_cycle() -> Cycle:
             "equity": 100000.0,
             "signals": {"SPY": {"price": 724.96, "p_up": 0.52}},
             "positions": [
-                {"symbol": "XLE", "market_value": -3100.0},
-                {"symbol": "XLV", "market_value": 3200.0},
+                {"symbol": "XLE", "qty": -31, "market_value": -3100.0},
+                {"symbol": "XLV", "qty": 20, "market_value": 3200.0},
             ],
         },
         prompt="the prompt",

@@ -42,15 +42,14 @@ def net_exposure(cycle: Cycle) -> float | None:
     the market value of the positions it found (signed: negative for a short), plus each
     fill at its price (a buy adds, a sell takes away). None when the cycle did not record
     its book."""
-    equity = cycle.inputs.get("equity")
-    positions = cycle.inputs.get("positions")
-    if not equity or positions is None:
+    inputs = cycle.read_inputs()
+    if not inputs.equity or inputs.positions is None:
         return None
-    value = sum(p["market_value"] for p in positions)
+    value = sum(p.market_value for p in inputs.positions)
     # A stop the cycle journaled filled before it read the book: already out of it.
     for order in (o for o in cycle.orders if not is_stop(o)):
         value += sum(signed(order, f.qty, float(f.price)) for f in order.fills)
-    return value / equity
+    return value / inputs.equity
 
 
 def signed(order: TradeOrder, qty: int, price: float) -> float:
@@ -62,8 +61,8 @@ def held_shares(cycle: Cycle) -> dict[str, float]:
     """The shares of each position the cycle found, negative for a short (the sign of its
     market value, whatever the sign of Alpaca's qty)."""
     return {
-        p["symbol"]: abs(p["qty"]) if p["market_value"] > 0 else -abs(p["qty"])
-        for p in cycle.inputs.get("positions") or []
+        p.symbol: abs(p.qty) if p.market_value > 0 else -abs(p.qty)
+        for p in cycle.read_inputs().positions or []
     }
 
 
@@ -82,8 +81,7 @@ def book(cycle: Cycle) -> dict[str, float]:
 def book_read_at(cycle: Cycle) -> datetime:
     """When the cycle read the positions; its start for a cycle that did not record it
     (before D-055)."""
-    read = cycle.inputs.get("book_read_at")
-    return datetime.fromisoformat(read) if read else cycle.started_at
+    return cycle.read_inputs().book_read_at or cycle.started_at
 
 
 @dataclass
@@ -116,8 +114,8 @@ def bar_start(time: datetime) -> pd.Timestamp:
 
 def live_prices(cycle: Cycle) -> dict[str, float]:
     """Each symbol's live price as the cycle read it."""
-    signals = cycle.inputs.get("signals", {})
-    return {s: v["price"] for s, v in signals.items() if v.get("price")}
+    signals = cycle.read_inputs().signals
+    return {s: v.price for s, v in signals.items() if v.price}
 
 
 @dataclass
@@ -149,7 +147,7 @@ def segments(
     fills = stop_fills(stops)
     result = []
     for this, after in pairwise(cycles):
-        equity, next_equity = this.inputs.get("equity"), after.inputs.get("equity")
+        equity, next_equity = this.read_inputs().equity, after.read_inputs().equity
         spy, next_spy = live_prices(this).get("SPY"), live_prices(after).get("SPY")
         exposure = net_exposure(this)
         if not (equity and next_equity and spy and next_spy) or exposure is None:
