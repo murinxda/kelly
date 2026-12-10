@@ -1435,3 +1435,36 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     account activities, one record per execution.
   - Stops that filled before this change are journaled on the first cycle after it, up
     to 50 closed orders back per symbol.
+
+## D-056 — A failed call is tried again; a failed cycle is logged, not alerted
+
+- **Date:** 2026-12-10 · **Status:** Proposed
+- **Choice:**
+  - **Mistral:** its SDK retries nothing unless asked. The worker's client gets a
+    `RetryConfig`: a 429 (rate limit), a 500/502/503/504 or a lost connection is tried
+    again after 1, 2, 4... seconds (at most 30 s apart), for up to 2 minutes per call.
+    After that the cycle fails as before (D-038).
+  - **Alpaca:** left as its SDK does it (3 tries, 3 s apart, on 429 and 504 only). Its
+    clients take no other retry setting; changing it would mean writing to a private
+    attribute.
+  - **A cycle that fails before sending any order** runs again once, 5 minutes later,
+    while the market is open (retries 2/2).
+  - **No alert for now:** a failed cycle is an error in the worker's log (`docker compose
+    logs worker`) and a `failed` cycle in the journal and on the dashboard.
+- **Why:** a chat call changes nothing on Mistral's side, so trying it again is safe; a
+  passing 429 or 503 should not cost one of the day's three cycles. Two minutes stay well
+  inside the cycle's 20-minute limit, which still holds. Alerts were judged not worth
+  their set-up for a one-week paper run that the user watches on the dashboard.
+- **To add a real alert later:**
+  - **On a failure:** where the worker logs `cycle %s failed` (`run_cycle`) and `could not
+    schedule the next cycle` (`main`), POST a short message to a webhook whose URL is in
+    an environment variable (a Slack or Discord webhook, or `https://ntfy.sh/<secret
+    topic>` for a phone notification without an account). `httpx`, already installed
+    with Mistral's SDK, is enough; skip the POST when the variable is unset.
+  - **On silence:** a crashed or stopped worker logs nothing. A dead man's switch
+    (healthchecks.io, free) catches it: the worker pings its URL after each cycle, and the
+    service alerts when no ping came in the expected time (one cycle missed, about 3
+    hours on a trading day).
+- **Alternatives:** the `tenacity` library around each call (a new dependency, for what
+  the SDK already does); retrying the whole cycle only (a passing error would redo the
+  forecasts and the whole decision, 5 minutes later).

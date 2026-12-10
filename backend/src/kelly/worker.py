@@ -81,6 +81,7 @@ def main() -> None:
     from kelly.cycle import run_cycle
     from kelly.forecast import load_forecaster
     from kelly.journal import make_engine
+    from kelly.llm import RETRY
     from kelly.market_data import make_data_client
     from kelly.settings import Settings
 
@@ -98,7 +99,9 @@ def main() -> None:
     trading = make_client(settings)
     data = make_data_client(settings)
     forecaster = load_forecaster()  # once: about 1.4 GB, ten seconds to load
-    mistral = Mistral(api_key=settings.mistral_api_key.get_secret_value())
+    mistral = Mistral(
+        api_key=settings.mistral_api_key.get_secret_value(), retry_config=RETRY
+    )
     engine = make_engine(settings.database_url)
 
     def run(now: datetime) -> int:
