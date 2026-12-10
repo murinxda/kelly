@@ -289,9 +289,12 @@ def trade_symbol(
     stop: RestingStop | None,
     quote: Quote | None,
     trail_percent: float | None,
+    trades: list[TradeOrder],
     sleep: Callable[[float], None] = time.sleep,
-) -> list[TradeOrder]:
-    """One symbol's trades with its stop around them (D-021, D-025).
+) -> None:
+    """One symbol's trades with its stop around them (D-021, D-025), each added to
+    `trades` (the cycle's) as soon as it is done: if a later order raises, the ones that
+    went out are still journaled, and the cycle counts as having sent orders.
 
     `orders` are the symbol's planned orders, reductions first; `current` its signed
     position and `stop` its resting stop before them; `trail_percent` the verdict's, for a
@@ -324,7 +327,6 @@ def trade_symbol(
             current,
         )
         orders = []
-    trades: list[TradeOrder] = []
     failure: BaseException | None = None
     for index, planned in enumerate(orders):
         limit = limit_price(planned.side, quote) if quote is not None else None
@@ -346,7 +348,6 @@ def trade_symbol(
         apply_stop(client, symbol, action, stop, sleep)
     if failure is not None:
         raise failure
-    return trades
 
 
 def get_position(client: TradingClient, symbol: str) -> int:

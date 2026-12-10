@@ -933,8 +933,9 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     and `run_cycle` returns normally: the worker goes on to the next cycle (D-014). An error
     before execution sends no order; the next cycle starts afresh from the positions at
     Alpaca.
-  - **Trades are journaled as they are done:** each symbol's trades go into the cycle as
-    soon as `trade_symbol` returns, so an error on a later symbol keeps the earlier ones.
+  - **Trades are journaled as they are done:** each trade goes into the cycle as soon as
+    it is done, so an error on a later order keeps the earlier ones, also within one
+    symbol (a flip whose close filled and whose opening was refused).
     A cycle that fails **after some orders went out** ends as `failed_after_orders`, and
     its decisions **stand as theses** like a done cycle's: the positions now follow them,
     at least in part. A thesis for a position that did not change is harmless: theses are

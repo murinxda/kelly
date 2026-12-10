@@ -349,7 +349,7 @@ def execute(
     trail = {v.symbol: v.trail_percent for v in verdicts}
     # plan_orders puts reductions first, so symbols in their first order's place do too.
     for symbol in dict.fromkeys(o.symbol for o in orders):
-        trades += trade_symbol(  # in place: the caller's list grows symbol by symbol
+        trade_symbol(  # in place: the caller's list grows trade by trade
             trading,
             cycle_id,
             symbol,
@@ -358,6 +358,7 @@ def execute(
             stop=stops.get(symbol),
             quote=quotes.get(symbol),
             trail_percent=trail[symbol],
+            trades=trades,
             sleep=sleep,
         )
     return trades, notes + skipped

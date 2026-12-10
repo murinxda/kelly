@@ -82,12 +82,13 @@ def run(
         cycle_id: int,
         symbol: str,
         orders: list[PlannedOrder],
+        trades: list[TradeOrder],
         **kwargs: Any,
-    ) -> list[TradeOrder]:
+    ) -> None:
         calls.append(
             {"symbol": symbol, "orders": orders, "cycle_id": cycle_id} | kwargs
         )
-        return [
+        trades += [
             TradeOrder(
                 client_order_id=f"{symbol}-{i}",
                 symbol=symbol,

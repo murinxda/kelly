@@ -23,7 +23,7 @@ from alpaca.trading.requests import (
 
 from kelly.cycle import CycleTimeout
 from kelly.execution import PlannedOrder
-from kelly.journal import Cycle, load_cycle, make_engine, save_cycle
+from kelly.journal import Cycle, TradeOrder, load_cycle, make_engine, save_cycle
 from kelly.market_data import Quote
 from kelly.orders import (
     apply_stop,
@@ -403,6 +403,7 @@ def trading(
         stop=stop,
         quote=QUOTE,
         trail_percent=trail,
+        trades=[],
         sleep=no_wait,
     )
     sent = []
@@ -533,6 +534,34 @@ def test_close_refused_outright_puts_the_stop_back_then_fails() -> None:
     stop = client.submit_order.call_args.args[0]
     assert isinstance(stop, TrailingStopOrderRequest)
     assert (stop.side, stop.qty, stop.trail_percent) == ("sell", 10, STOP.trail_percent)
+
+
+def test_a_filled_close_stays_journaled_when_the_opening_is_refused() -> None:
+    # A flip: the close fills, then Alpaca refuses the short outright. The close went
+    # out: it must be in the cycle's trades, or the cycle would count as having sent
+    # nothing (and be run again, D-056).
+    client = new_order_client(
+        order(OrderStatus.CANCELED, OLD),
+        trade(OrderStatus.FILLED, "10", "100.00", SELL),
+    )
+    client.submit_order.side_effect = [trade(OrderStatus.PENDING_NEW), http_error(403)]
+    client.get_open_position.side_effect = [position(10), http_error(404)]
+    trades: list[TradeOrder] = []
+
+    with pytest.raises(APIError):
+        trade_symbol(
+            client,
+            42,
+            "SPY",
+            [planned("sell", 10, False), planned("sell", 50, True)],
+            current=10,
+            stop=STOP,
+            quote=QUOTE,
+            trail_percent=2.5,
+            trades=trades,
+            sleep=no_wait,
+        )
+    assert [(t.side, t.qty) for t in trades] == [("sell", 10)]
 
 
 def test_time_limit_during_a_close_puts_the_stop_back_then_fails() -> None:
