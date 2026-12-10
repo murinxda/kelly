@@ -12,6 +12,7 @@ from sqlalchemy import Engine
 
 from kelly.broker import make_client
 from kelly.evaluation import Closes, Evaluation, read_evaluation, remembered
+from kelly.history import OrderPage, list_orders
 from kelly.journal import make_engine
 from kelly.market_data import get_hourly_bars, make_data_client
 from kelly.portfolio import Portfolio, read_portfolio
@@ -107,6 +108,16 @@ def cycle(
         return read_cycle(engine, cycle_id, closes)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@app.get("/orders", dependencies=PROTECTED)
+def orders(
+    engine: Annotated[Engine, Depends(journal)],
+    page: Annotated[int, Query(ge=1)] = 1,
+) -> OrderPage:
+    """Every order Kelly sent and every stop that filled, newest first, 50 a page, with
+    their fills."""
+    return list_orders(engine, page)
 
 
 @app.get("/evaluation", dependencies=PROTECTED)

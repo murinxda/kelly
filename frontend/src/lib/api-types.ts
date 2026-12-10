@@ -75,6 +75,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Orders
+         * @description Every order Kelly sent and every stop that filled, newest first, 50 a page, with
+         *     their fills.
+         */
+        get: operations["orders_orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evaluation": {
         parameters: {
             query?: never;
@@ -354,6 +375,47 @@ export interface components {
             /** P Up */
             p_up: components["schemas"]["PUpBand"][];
         };
+        /** OrderPage */
+        OrderPage: {
+            /** Orders */
+            orders: components["schemas"]["OrderRow"][];
+            /** Page */
+            page: number;
+            /** Pages */
+            pages: number;
+            /** Total */
+            total: number;
+        };
+        /** OrderRow */
+        OrderRow: {
+            /** Id */
+            id: number;
+            /** Cycle Id */
+            cycle_id: number;
+            /**
+             * Cycle Started At
+             * Format: date-time
+             */
+            cycle_started_at: string;
+            /** Symbol */
+            symbol: string;
+            /** Side */
+            side: string;
+            /** Qty */
+            qty: number;
+            /** Status */
+            status: string;
+            /** Stop */
+            stop: boolean;
+            /** Fills */
+            fills: components["schemas"]["Fill"][];
+            /** Filled Qty */
+            filled_qty: number;
+            /** Avg Price */
+            avg_price: number | null;
+            /** Filled At */
+            filled_at: string | null;
+        };
         /** OrderWithFills */
         OrderWithFills: {
             order: components["schemas"]["TradeOrder"];
@@ -548,6 +610,8 @@ export type Fill = components['schemas']['Fill'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HeldPosition = components['schemas']['HeldPosition'];
 export type LiveCalibration = components['schemas']['LiveCalibration'];
+export type OrderPage = components['schemas']['OrderPage'];
+export type OrderRow = components['schemas']['OrderRow'];
 export type OrderWithFills = components['schemas']['OrderWithFills'];
 export type PUpBand = components['schemas']['PUpBand'];
 export type Portfolio = components['schemas']['Portfolio'];
@@ -653,6 +717,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CycleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    orders_orders_get: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPage"];
                 };
             };
             /** @description Validation Error */

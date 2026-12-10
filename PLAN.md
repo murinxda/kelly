@@ -375,6 +375,16 @@ trading.
       panel opens to the reasoning, levels, raw notes and the orders; a symbol flat before
       and after starts closed
 
+### 11c. `positions-page` — the book and its history
+- [x] Menu: each page's name beside its icon on a wide screen; icons only on a phone
+- [x] P&L in color: green for a gain, red for a loss, the sign kept beside the color; on a
+      phone the stop moves to the second line, so the table fits without scrolling
+- [x] `GET /orders`: Kelly's trades and the stops that filled, newest first, by pages of
+      50 read from the journal, each with its fills, average price and cycle (no realized
+      P&L: Alpaca gives none, and computing it needs the whole history)
+- [x] Order history on the Positions page: one row per order, a link to its cycle, stops
+      marked, its fills when opened; "Newer / Older" links in the URL (`?page=2`)
+
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
