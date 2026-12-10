@@ -1,7 +1,9 @@
-// Kelly's cycles as a chat: for each, what the LLM proposed and what the risk engine kept
-// of it. Flat proposals that stayed flat are folded into one line.
+// Kelly's cycles, newest first, under a heading per day: one card per cycle with its
+// outcome, the book the risk engine kept, and a link to the cycle's page, where the LLM's
+// proposals and the risk engine's reasons are read symbol by symbol.
 import Link from "next/link";
 import { DayDivider, LocalClock } from "@/components/LocalTime";
+import Pill from "@/components/Pill";
 import type { CycleSummary, Decision } from "@/lib/api";
 
 // A dry run sends no order and a failed cycle may not finish: both are shown, dimmed.
@@ -13,182 +15,111 @@ export const STATUS: Record<string, string> = {
   failed_after_orders: "failed after orders",
 };
 
-function side(direction: string, size: number): string {
-  return direction === "flat" ? "flat" : `${direction} ${(size * 100).toFixed(1)}%`;
-}
-
-export function Change({ d }: { d: Decision }) {
-  const proposed = side(d.direction, d.size);
-  // Rows saved before approved_direction existed read the proposed direction.
-  const kept = side(d.approved_direction ?? d.direction, d.approved_size ?? 0);
-  const changed = proposed !== kept;
-  return (
-    <li className="grid grid-cols-[3.5rem_1fr] gap-x-3 tabular-nums">
-      <span className="font-medium">{d.symbol}</span>
-      <span>
-        {proposed}
-        {changed && (
-          <>
-            {" → "}
-            <span className="font-medium">{kept}</span>
-          </>
-        )}
-        {d.risk_note && <span className="text-zinc-500"> · {d.risk_note}</span>}
-      </span>
-    </li>
-  );
-}
-
-// A chat with the agent: one message from Kelly per cycle, saying what it decided, and a
-// reply from the risk engine when it changed or bounded something. Oldest at the top,
-// newest at the bottom, under a heading per day; the list opens scrolled to the newest.
 export default function DecisionTimeline({ cycles }: { cycles: CycleSummary[] }) {
   if (cycles.length === 0) {
     return <p className="text-sm text-zinc-500">No cycle yet.</p>;
   }
   return (
-    // column-reverse: the API lists the newest first, and a reversed column both shows it
-    // at the bottom and starts scrolled there, with no JavaScript.
-    <ol className="flex max-h-[75vh] flex-col-reverse gap-5 overflow-y-auto pr-2 text-sm">
+    <ol className="grid gap-3">
       {cycles.map((cycle, i) => (
-        <li key={cycle.id} className="grid gap-2">
-          <DayDivider iso={cycle.started_at} previous={cycles[i + 1]?.started_at} />
-          {cycle.status === "dry_run" ? <DryRun cycle={cycle} /> : <Messages cycle={cycle} />}
+        <li key={cycle.id} className="grid gap-3">
+          {/* The API lists the newest first: a day's heading above its first card. */}
+          <DayDivider iso={cycle.started_at} previous={cycles[i - 1]?.started_at} />
+          <CycleCard cycle={cycle} />
         </li>
       ))}
     </ol>
   );
 }
 
-// A dry run decided nothing for real: a notice in the chat, not a message.
-function DryRun({ cycle }: { cycle: CycleSummary }) {
-  return (
-    <p className="text-center text-xs text-zinc-500">
-      <Link href={`/cycles/${cycle.id}`} className="hover:underline">
-        Cycle {cycle.id}
-      </Link>{" "}
-      · dry run at <LocalClock iso={cycle.started_at} /> · no order sent
-    </p>
-  );
+// The side and size the risk engine kept; rows saved before approved_direction existed
+// read the proposed direction.
+function kept(d: Decision): { direction: string; size: number } {
+  const size = d.approved_size ?? 0;
+  return { direction: size > 0 ? (d.approved_direction ?? d.direction) : "flat", size };
 }
 
-function Messages({ cycle }: { cycle: CycleSummary }) {
-  // A decision matters if the LLM proposed a position or the risk engine kept one.
-  const active = cycle.decisions.filter(
-    (d) => d.direction !== "flat" || (d.approved_direction ?? "flat") !== "flat",
-  );
-  const flat = cycle.decisions.filter((d) => !active.includes(d)).map((d) => d.symbol);
-  const reviewed = active.filter((d) => d.risk_note || changed(d));
+function CycleCard({ cycle }: { cycle: CycleSummary }) {
+  const book = cycle.decisions
+    .map((d) => ({ symbol: d.symbol, ...kept(d) }))
+    .filter((p) => p.direction !== "flat")
+    .sort((a, b) => b.size - a.size);
+  const gross = book.reduce((total, p) => total + p.size, 0);
+  const net = book.reduce((total, p) => total + (p.direction === "short" ? -p.size : p.size), 0);
   const failed = cycle.status === "failed" || cycle.status === "failed_after_orders";
-  return (
-    <>
-      <Message
-        initial="K"
-        avatarClass="bg-gradient-to-br from-sky-500 to-blue-700 text-white"
-        author="Kelly"
-        cycle={cycle}
-        warning={failed}
-      >
-        {cycle.error && <p className="text-amber-700 dark:text-amber-400">{cycle.error}</p>}
-        {active.length > 0 && (
-          <ul className="grid gap-0.5 tabular-nums">
-            {active.map((d) => (
-              <li key={d.symbol}>
-                <span className="inline-block w-14 font-medium">{d.symbol}</span>
-                {side(d.direction, d.size)}
-                <span className="text-zinc-500"> · confidence {d.confidence.toFixed(2)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {cycle.decisions.length > 0 && (
-          <p className="text-zinc-500">
-            {active.length === 0
-              ? `No edge worth a position: flat on all ${flat.length} symbols.`
-              : flat.length > 0 && `Flat on ${flat.join(", ")}.`}
-          </p>
-        )}
-      </Message>
-      {reviewed.length > 0 && (
-        <Message
-          initial="R"
-          avatarClass="bg-zinc-300 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200"
-          author="Risk engine"
-          cycle={cycle}
-        >
-          <ul className="grid gap-0.5 tabular-nums">
-            {reviewed.map((d) => (
-              <li key={d.symbol}>
-                <span className="inline-block w-14 font-medium">{d.symbol}</span>
-                {changed(d) ? (
-                  <>
-                    {side(d.direction, d.size)} →{" "}
-                    <span className="font-medium">{side(kept(d), d.approved_size ?? 0)}</span>
-                  </>
-                ) : (
-                  "kept"
-                )}
-                {d.risk_note && <span className="text-zinc-500"> · {d.risk_note}</span>}
-              </li>
-            ))}
-          </ul>
-        </Message>
-      )}
-    </>
-  );
-}
+  const dimmed = cycle.status === "dry_run";
 
-function Message({
-  initial,
-  avatarClass,
-  author,
-  cycle,
-  warning = false,
-  children,
-}: {
-  initial: string;
-  avatarClass: string;
-  author: string;
-  cycle: CycleSummary;
-  warning?: boolean;
-  children: React.ReactNode;
-}) {
   return (
-    <div className="flex gap-3">
-      <span
-        aria-hidden
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarClass}`}
-      >
-        {initial}
-      </span>
-      <div className="min-w-0 max-w-2xl">
-        <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-500">
-          <span className="font-semibold text-zinc-900 dark:text-zinc-100">{author}</span>
+    <article
+      className={`grid gap-3 rounded-xl border p-4 text-sm ${
+        failed
+          ? "border-amber-500/40 bg-amber-50 dark:bg-amber-950/30"
+          : "border-zinc-200 dark:border-zinc-800"
+      } ${dimmed ? "opacity-70" : ""}`}
+    >
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="font-semibold">Cycle {cycle.id}</h3>
+        <span className="text-zinc-500 tabular-nums">
           <LocalClock iso={cycle.started_at} />
-          <Link href={`/cycles/${cycle.id}`} className="hover:underline">
-            cycle {cycle.id} →
-          </Link>
-          {cycle.status !== "done" && <span>{STATUS[cycle.status] ?? cycle.status}</span>}
-        </p>
-        <div
-          className={`grid gap-1.5 rounded-2xl rounded-tl-sm px-4 py-3 ${
-            warning
-              ? "border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30"
-              : "bg-zinc-100 dark:bg-zinc-800/70"
-          }`}
+        </span>
+        <Status status={cycle.status} />
+        {cycle.equity !== null && (
+          <span className="text-zinc-500 tabular-nums">
+            equity ${cycle.equity.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+          </span>
+        )}
+        <Link
+          href={`/cycles/${cycle.id}`}
+          className="ml-auto rounded-lg border border-zinc-300 px-3 py-1 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-50 dark:border-zinc-700 dark:text-sky-400 dark:hover:bg-sky-950/40"
         >
-          {children}
-        </div>
-      </div>
-    </div>
+          View cycle →
+        </Link>
+      </header>
+
+      {cycle.error && <p className="text-amber-700 dark:text-amber-400">{cycle.error}</p>}
+
+      {cycle.decisions.length > 0 &&
+        (book.length === 0 ? (
+          <p className="text-zinc-500">
+            {dimmed ? "Would have stayed flat" : "Flat"}: no edge worth a position on the{" "}
+            {cycle.decisions.length} symbols.
+          </p>
+        ) : (
+          <div className="grid gap-2">
+            <p className="text-xs text-zinc-500">
+              {dimmed ? "Book it would have kept" : "Book kept"} · {book.length} positions ·
+              gross {percent(gross)} · net {net >= 0 ? "+" : "−"}
+              {percent(Math.abs(net))}
+            </p>
+            <ul className="flex flex-wrap gap-1.5">
+              {book.map((p) => (
+                <li key={p.symbol}>
+                  <Pill direction={p.direction}>
+                    {p.symbol} {p.direction} {percent(p.size)}
+                  </Pill>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+    </article>
   );
 }
 
-// Rows saved before approved_direction existed read the proposed direction.
-function kept(d: Decision): string {
-  return d.approved_direction ?? d.direction;
+function Status({ status }: { status: string }) {
+  const colors =
+    status === "done"
+      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+      : status === "failed" || status === "failed_after_orders"
+        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+        : "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400";
+  return (
+    <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${colors}`}>
+      {STATUS[status] ?? status}
+    </span>
+  );
 }
 
-function changed(d: Decision): boolean {
-  return side(d.direction, d.size) !== side(kept(d), d.approved_size ?? 0);
+function percent(value: number): string {
+  return `${(value * 100).toFixed(1)}%`;
 }
