@@ -33,9 +33,7 @@ if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): 
     # API imports this module and must not load Timestral and torch
     from timestral import TimestralForecaster
 
-# The last run's results, frozen for the API (python -m kelly.evaluation.backtest --json): the
-# backtest takes minutes of Timestral, too long for each call. Part of the package, so
-# it goes into the image.
+# Frozen by `--json` for the API: the backtest takes minutes of Timestral.
 RESULTS_FILE = Path(__file__).with_name("backtest_results.json")
 TEST_SESSIONS = 30  # trading days with origins: about six weeks
 # First forecast bar of each origin, New York time. Live cycles run at about :20 past the
@@ -65,13 +63,8 @@ def naive_scale(closes: np.ndarray) -> float:
 def score_forecast(
     forecast: pd.DataFrame, closes: np.ndarray, actuals: np.ndarray
 ) -> list[dict[str, float]]:
-    """One row of scores per step ahead, for one symbol at one origin.
-
-    `forecast` comes from forecast_prices (rows: steps, columns: quantile levels),
-    `closes` is the context it was given, `actuals` the closes that followed (one per step).
-    CRPS is relative to the last close (comparable across symbols); MASE divides each
-    absolute error by naive_scale, so the random walk's MASE grows with the step.
-    """
+    """One row of scores per step ahead, for one symbol at one origin. CRPS is relative
+    to the last close, so symbols compare."""
     levels = np.array(forecast.columns, dtype=float)
     last_close = float(closes[-1])
     scale = naive_scale(closes)

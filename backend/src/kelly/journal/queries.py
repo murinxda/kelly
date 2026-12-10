@@ -12,13 +12,8 @@ from kelly.journal.models import STOP_PREFIX, TRADED, Cycle, Decision, TradeOrde
 
 
 def make_engine(database_url: str) -> Engine:
-    """Connect to the database and create any missing table.
-
-    SQLite locally (the default `DATABASE_URL`), a managed Postgres in production (D-041):
-    `postgresql+psycopg://...?sslmode=require`. A managed Postgres closes idle connections
-    (Neon's free plan suspends the database after a few idle minutes): each connection is
-    checked before use and replaced if it died, instead of failing the next cycle.
-    """
+    """Connect and create any missing table. SQLite locally, Postgres in production
+    (D-041). Neon suspends idle databases, so each connection is checked before use."""
     engine = create_engine(database_url, pool_pre_ping=True)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", enable_foreign_keys)
@@ -32,11 +27,8 @@ def enable_foreign_keys(dbapi_connection: Any, _: Any) -> None:
 
 
 def save_cycle(engine: Engine, cycle: Cycle) -> int:
-    """Save a cycle with its decisions, orders and fills, in one transaction; return its id.
-
-    The cycle stays usable afterwards (`cycle.orders`, ...): objects are not expired at
-    commit, otherwise reading them once the session is closed would fail.
-    """
+    """Save a cycle with its children in one transaction; return its id. Not expired at
+    commit, so the cycle stays readable once the session is closed."""
     with Session(engine, expire_on_commit=False) as session:
         session.add(cycle)
         session.commit()
@@ -70,9 +62,8 @@ def find_cycles(
     decisions: bool = False,
     orders: bool = False,
 ) -> list[Cycle]:
-    """Cycles in the order they started (oldest first unless `newest_first`): all of them,
-    or those with one of `statuses`; at most `limit`. Their decisions, and their orders
-    with the fills, are loaded now if asked: they cannot be once the session is closed."""
+    """Cycles by start time, optionally filtered and limited. Decisions and orders load
+    now if asked: they cannot once the session is closed."""
     started = col(Cycle.started_at)
     query = select(Cycle).order_by(started.desc() if newest_first else started)
     if statuses is not None:
@@ -96,13 +87,8 @@ def recent_cycles(engine: Engine, count: int) -> list[Cycle]:
 
 
 def latest_theses(engine: Engine) -> dict[str, Decision]:
-    """Per symbol, the thesis Kelly holds now: its long or short in the last completed cycle.
-
-    One cycle is enough: every completed cycle has a decision for every symbol (Targets), so
-    keeping a position means asking for it again, with its thesis, and flat closes it. A
-    cycle that failed before any order went out does not count; one that failed after
-    some did counts, since the positions now follow its decisions, at least in part.
-    """
+    """Per symbol, the long or short of the last traded cycle. One cycle is enough: each
+    has a decision for every symbol, so keeping a position means restating it."""
     cycles = recent_cycles(engine, 1)
     if not cycles:
         return {}

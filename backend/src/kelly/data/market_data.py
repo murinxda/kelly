@@ -30,17 +30,8 @@ def get_hourly_bars(
     bar_starts: pd.DatetimeIndex,
     end: datetime | None = None,
 ) -> pd.DataFrame:
-    """Bars indexed by (symbol, timestamp in UTC), with open, high, low, close, volume.
-
-    Only bars that start at one of `bar_starts` (from calendar.session_bar_starts) are
-    kept: the market calendar decides which hours count, so pre-market, after-hours,
-    overnight (23/5) and early-close afternoons are dropped.
-
-    Prices are adjusted for splits and dividends. The SIP feed covers all US exchanges
-    (100% of volume); `end` defaults to now minus SIP_DELAY, the latest data the free plan
-    allows. Only complete bars are kept: a bar still open at `end` would look like a quiet
-    hour.
-    """
+    """Adjusted SIP bars indexed by (symbol, UTC time), regular-session hours only
+    (`bar_starts`). Only complete bars: one still open would look like a quiet hour."""
     end = end or datetime.now(UTC) - SIP_DELAY
     request = StockBarsRequest(
         symbol_or_symbols=list(symbols),
@@ -68,11 +59,8 @@ class Quote(BaseModel):
 def get_latest_quotes(
     client: StockHistoricalDataClient, symbols: tuple[str, ...]
 ) -> dict[str, Quote]:
-    """Live best bid and ask per symbol, from the IEX feed (real time on the free plan).
-
-    Used at execution, not to decide. IEX is a single exchange: a bid or ask can be 0 when
-    IEX has no order on that side, so callers must check the quote before using it.
-    """
+    """Live bid and ask from IEX (real time on the free plan), for execution. IEX is one
+    exchange: a side can be 0, so callers check the quote."""
     request = StockLatestQuoteRequest(
         symbol_or_symbols=list(symbols), feed=DataFeed.IEX
     )

@@ -1,10 +1,6 @@
-"""The worker: runs Kelly's cycles on schedule, one after the other (D-040).
+"""Runs the cycles on schedule, in its own process and main thread (D-038, D-040).
 
-A plain loop in its own process, next to the API: it loads Timestral once, sleeps until the
-next cycle, runs it, and starts again. The cycles run in its main thread, where the time
-limit's alarm works (D-038).
-
-    uv run python -m kelly.worker [--dry-run] [--once]
+uv run python -m kelly.worker [--dry-run] [--once]
 """
 
 import argparse
@@ -24,9 +20,8 @@ from kelly.settings import NEW_YORK, get_settings
 # minutes delayed (D-015); 15:20 leaves 40 minutes for the orders before the close.
 CYCLE_TIMES = (clock_time(10, 20), clock_time(12, 20), clock_time(15, 20))
 RETRY_SECONDS = 5 * 60  # after the schedule could not be read
-# A cycle that failed before sending any order runs again once, this long after (D-056),
-# if the market stays open long enough after that for its orders: 30 minutes, about what
-# the 15:20 cycle has.
+# A cycle that failed before any order runs again once, this long after, if the market
+# stays open long enough (D-056).
 RERUN_SECONDS = 5 * 60
 RERUN_MARGIN = timedelta(minutes=30)
 
@@ -80,12 +75,8 @@ def wait_and_run(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Sleep until the next cycle, then run it. `run` returns the cycle's status.
-
-    A cycle that failed before sending any order changed nothing at Alpaca: it runs again
-    once, RERUN_SECONDS later, if the market is still open long enough (D-056). One that
-    failed after orders does not: the next cycle starts from the positions it left.
-    """
+    """Sleep until the next cycle and run it; rerun once a cycle that failed before any
+    order (D-056)."""
     at = next_cycle(trading, clock())
     log.info("next cycle at %s", at.astimezone(NEW_YORK))
     sleep(max(0.0, (at - clock()).total_seconds()))

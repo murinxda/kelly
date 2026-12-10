@@ -1,24 +1,11 @@
 """Exposure-adjusted return: Kelly against SPY held at Kelly's own net exposure.
 
-Kelly's return alone says little: a book 30% net long in a rising market gains without
-any skill. So between two cycles that traded, the benchmark holds SPY at the net exposure
-Kelly held just after the first one's trades: the positions it found, plus what its
-orders filled (longs positive, shorts negative). Not what the risk engine approved: an
-opening skipped or an order partly filled leaves the book short of it. The gap between
-the two returns is what Kelly's picks and sides added on top of the market, at the risk
-it took.
+A book 30% net long gains in a rising market without any skill. So between two traded
+cycles, the benchmark holds SPY at the net exposure Kelly actually held after the first
+one's fills (not what the risk engine approved). The gap is what Kelly's picks added at
+the risk it took. A stop that fills in between cuts the segment there (D-055).
 
-Per segment:
-- Kelly: equity at the next cycle over equity at this one, minus 1 (fees, slippage and
-  stops included);
-- benchmark: SPY's return between the two cycles' live prices, held at Kelly's net
-  exposure. A trailing stop that filled in between changes that exposure at its time
-  (D-055): the segment is cut there, the exposure counted again from the shares left at
-  the prices then (the closes of the hourly bar the fill fell in), and the benchmark
-  compounds SPY's return over each piece;
-- SPY: SPY's return, for reference (held at 100%).
-Returns compound over the segments. Everything comes from the journal but the closes
-at the stops. Run: `uv run python -m kelly.evaluation.benchmark`.
+Run: `uv run python -m kelly.evaluation.benchmark`.
 """
 
 from collections.abc import Callable, Iterable
@@ -32,8 +19,7 @@ from sqlalchemy import Engine
 from kelly.journal.models import TRADED, Cycle, TradeOrder, is_stop
 from kelly.journal.queries import find_cycles
 
-# The closes of some symbols' bars, indexed by (symbol, bar start in UTC): Alpaca's in
-# the API, a fake in tests.
+# Bar closes by (symbol, bar start in UTC): Alpaca's in the API, a fake in tests.
 Closes = Callable[[tuple[str, ...], pd.DatetimeIndex], pd.Series]
 
 
@@ -79,8 +65,7 @@ def book(cycle: Cycle) -> dict[str, float]:
 
 
 def book_read_at(cycle: Cycle) -> datetime:
-    """When the cycle read the positions; its start for a cycle that did not record it
-    (before D-055)."""
+    """When the cycle read the positions (its start, before D-055)."""
     return cycle.read_inputs().book_read_at or cycle.started_at
 
 
@@ -133,16 +118,11 @@ def segments(
     stops: Iterable[TradeOrder] = (),
     closes: Closes | None = None,
 ) -> list[Segment]:
-    """One segment per pair of consecutive traded cycles (oldest first), skipping a pair
-    with no equity, no SPY price or no book recorded.
+    """One segment per pair of consecutive traded cycles, skipping a pair without
+    equity, SPY price or book.
 
-    Kelly holds net_exposure(this) from the time `this` read the book until the first
-    stop that filled before the next one read it. From each stop on, the exposure is
-    counted again in shares: the book after the cycle's trades, less the shares each stop
-    sold (or plus those it bought back), each at its price then, over the equity then
-    (the cash, moved by the stops' fills, plus those shares). A price "then" is the close
-    of the hourly bar the stop filled in, from `closes`; if that bar has not closed, the
-    next cycle's live price, failing that this one's.
+    From each stop fill on, the exposure is counted again from the shares left, priced
+    at the close of the bar the stop filled in (else the next cycle's live price).
     """
     fills = stop_fills(stops)
     result = []

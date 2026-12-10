@@ -22,9 +22,8 @@ if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): 
 
 HORIZON = 7  # hourly bars ahead: about one session
 HISTORY_DAYS = 180  # context Timestral reads: about 900 hourly bars
-# What the journal keeps of each forecast, for the dashboard's fan charts and to check the
-# forecasts against what happened (D-046): a few quantiles per hour ahead, and the last
-# closes the fan follows on from.
+# What the journal keeps of each forecast, for the fan charts and live calibration
+# (D-046).
 RECORDED_QUANTILES = (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 RECORDED_CLOSES = 24  # about three sessions
 
@@ -37,14 +36,10 @@ def forecast_universe(
     forecaster: "TimestralForecaster",
     today: date,
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """The signals table (one row per symbol: last bar, last close, live price, signals at
-    the horizon) and each symbol's full forecast (one row per hour ahead, one column per
-    quantile).
+    """The signals table (one row per symbol) and each symbol's full forecast.
 
-    The forecast reads the closed hourly bars; the signals are measured from the live
-    price, not the last close, which is about 20 minutes old when a cycle runs (D-033).
-    Each forecast also carries, in `attrs`, the times of the bars it forecasts and the
-    last closes before them, for `forecast_record`.
+    Signals are read from the live price, not the last close, which is about 20 minutes
+    old when a cycle runs (D-033).
     """
     start = today - timedelta(days=HISTORY_DAYS)
     # The calendar runs past today so the next HORIZON session bars are known.
@@ -56,12 +51,8 @@ def forecast_universe(
     fred = get_fred_series(FRED_SERIES, start - timedelta(days=30))
     quotes = get_latest_quotes(data, UNIVERSE)
 
-    # One Timestral call per symbol: simple, and fast enough for 9 symbols (~1.2 s).
-    # Known improvement for a larger universe: batch all symbols in one call, shape
-    # (series, variates, time), padding shorter histories with NaN (missing for Timestral)
-    # and stacking the covariates the same way. Measured on a laptop CPU: 100 symbols take
-    # 12.6 s one by one vs 1.9 s batched. Memory does not grow with the number of symbols:
-    # it is the model's weights (~1.4 GB peak in total).
+    # One call per symbol: ~1.2 s for 9. For a larger universe, batch them (measured on
+    # a laptop CPU: 100 symbols in 12.6 s one by one, 1.9 s batched).
     rows = []
     forecasts = {}
     for symbol in UNIVERSE:

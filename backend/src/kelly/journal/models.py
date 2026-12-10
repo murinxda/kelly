@@ -1,9 +1,7 @@
-"""The journal's tables: every cycle in full, so any decision can be audited and replayed.
+"""The journal: every cycle in full, so any decision can be audited and replayed.
 
-One cycle has many decisions (one per symbol) and many orders; one order has fills.
-Snapshots that change shape as Kelly grows (inputs, LLM output) are stored as JSON.
-Prices are exact decimals with 4 places (fills can be sub-penny); quantities are whole
-shares (D-021).
+Snapshots whose shape grows (inputs, LLM output) are JSON. Prices are 4-decimal exact
+decimals (fills can be sub-penny); quantities are whole shares (D-021).
 """
 
 from datetime import UTC, datetime
@@ -38,8 +36,7 @@ class UTCDateTime(TypeDecorator[datetime]):
     ) -> datetime | None:
         if value is None:
             return None
-        # SQLite gives back the UTC value without its time zone; Postgres gives it in the
-        # connection's time zone (Paris, if the server is set so). Both come back in UTC.
+        # SQLite drops the time zone, Postgres uses the connection's: both end in UTC.
         if value.tzinfo is None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
@@ -146,9 +143,7 @@ class Fill(SQLModel, table=True):
     price: Decimal = Field(max_digits=12, decimal_places=4)
 
 
-# A trailing stop that filled at Alpaca between cycles (D-055) is journaled as an order of
-# the cycle that found it, with this prefix before its Alpaca id: Kelly's own trades start
-# with "kelly-".
+# A stop that filled between cycles is journaled with the cycle that found it (D-055).
 STOP_PREFIX = "stop-"
 
 
@@ -157,7 +152,5 @@ def is_stop(order: TradeOrder) -> bool:
     return order.client_order_id.startswith(STOP_PREFIX)
 
 
-# The statuses of the cycles whose decisions went to the account: done, or failed after
-# some orders went out (the positions then follow its decisions, at least in part). Dry
-# runs and cycles that failed before any order changed nothing.
+# Cycles whose decisions reached the account, at least in part.
 TRADED = ("done", "failed_after_orders")

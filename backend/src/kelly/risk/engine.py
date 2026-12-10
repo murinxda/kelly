@@ -1,8 +1,5 @@
-"""Risk engine: the LLM proposes, this code decides (D-005).
-
-Plain functions with no I/O: they take the proposed targets and return what is approved,
-with a note the agent can read for every change (D-022).
-"""
+"""Risk engine: the LLM proposes, this code decides (D-005). No I/O; every change
+carries a note the agent reads (D-022)."""
 
 from collections.abc import Collection, Mapping
 from typing import Literal
@@ -17,33 +14,27 @@ MAX_POSITION = 0.15  # per symbol, fraction of equity
 MAX_GROSS = 1.0  # sum of absolute positions: no leverage (D-003)
 MAX_NET = 0.5  # longs minus shorts, either way
 MIN_TRADE = 0.02  # a smaller change is skipped, except a close (D-026)
-# How far p_up must be from 0.5 to open or add to a long or a short (D-023). In between,
-# the forecast is close to a coin flip: the first real calls traded p_up 0.47 to 0.53.
+# How far p_up must be from 0.5 to open or add (D-023): the first live calls traded
+# coin flips, p_up 0.47 to 0.53.
 MIN_EDGE = 0.05
 LONG_MIN = 0.5 + MIN_EDGE  # p_up from which a long may open: 0.55
 SHORT_MAX = 0.5 - MIN_EDGE  # p_up up to which a short may open: 0.45
-MAX_LOSS = 0.05  # the initial stop is at most this far from the entry price (D-025)
-# ...and at least this far: a closer stop would be hit by the next tick.
-MIN_STOP_DISTANCE = 0.001
-# Float sums are not exact (0.1 + 0.2 gives 0.30000000000000004): a book exactly at a
-# limit must not be trimmed by a rounding error.
-TOLERANCE = 1e-9
+MAX_LOSS = 0.05  # the initial stop's farthest distance from entry (D-025)
+MIN_STOP_DISTANCE = 0.001  # closer, the next tick would hit it
+TOLERANCE = 1e-9  # so a book exactly at a limit is not trimmed by float rounding
 
 
 class Verdict(BaseModel):
-    """What the risk engine kept of one target, and why it changed it."""
+    """What the risk engine kept of one target, and why."""
 
     symbol: str
     direction: str
     size: float  # proposed
     approved_size: float
     notes: list[str] = []
-    stop_price: float | None = (
-        None  # the initial stop, when the verdict opens a position
-    )
-    # The stop's distance from the price the risk engine reviewed, in percent (2.5 = 2.5%).
-    # Execution places the trailing stop with this, never recomputed from the fill: a fill
-    # away from the reviewed price would move the stop past the max loss checked here.
+    stop_price: float | None = None  # set when the verdict opens a position
+    # In percent of the reviewed price. Execution uses it as is: recomputed from the
+    # fill, the stop could land past the max loss checked here.
     trail_percent: float | None = None
 
 
@@ -56,17 +47,12 @@ def apply_limits(
     expired: Collection[str],
     fixed: Mapping[str, float] | None = None,
 ) -> list[Verdict]:
-    """Market hours, direction and minimum trade, then per-position cap, gross and net
-    exposure.
+    """Market hours, direction, minimum trade, then the position, gross and net limits.
 
-    `current` holds the signed weights (market value / equity) of Kelly's positions now.
-    While the market is closed every position is kept as it is (D-026). Opening, adding
-    to or flipping into a position needs the forecast on its side (D-023). A position in
-    `expired` is past its horizon: to stay, it must have that edge too, as if new (D-027).
-    `fixed` holds the signed weights (market value / equity) of positions Kelly does not
-    manage, outside the universe: they cannot be changed, but they count in the exposures.
-    When gross exposure is too high, every position shrinks in the same proportion; when
-    net exposure is, only the side in excess shrinks.
+    `current` and `fixed` are signed weights: Kelly's positions, and those outside the
+    universe it cannot change but that count in the exposures. An `expired` position
+    must show an edge again to stay (D-027). Gross shrinks every position alike; net
+    shrinks only the side in excess.
     """
     fixed = fixed or {}
     verdicts = [
@@ -117,8 +103,7 @@ def apply_limits(
         excess = abs(net) - MAX_NET
         side_total = sum(v.approved_size for v in verdicts if v.direction == side)
         if side_total > 0:
-            # Never below 0: if the fixed positions alone break the limit, Kelly can
-            # only take its own side to 0.
+            # Never below 0: Kelly does not flip to offset the fixed positions.
             factor = max(0.0, side_total - excess) / side_total
             for v in verdicts:
                 if v.direction == side and v.approved_size > 0:
@@ -128,9 +113,8 @@ def apply_limits(
                         f"net exposure {net:+.4f} outside ±{MAX_NET}",
                     )
 
-    # The trims can leave an opening or an add smaller than the minimum trade (0.10 cut to
-    # 0.008): skipped too. Not a trim's reduction, which lowers risk (D-026). Skipping
-    # lowers gross exposure but moves net: only if net stays within its limit.
+    # A trim can leave an opening below the minimum trade: skipped too, if net allows.
+    # A trimmed reduction still goes: it lowers risk (D-026).
     for v in verdicts:
         now = current.get(v.symbol, 0.0)
         target = signed(v)
@@ -145,12 +129,8 @@ def apply_limits(
 def check_direction(
     v: Verdict, now: float, p_up: Mapping[str, float], why: str = ""
 ) -> None:
-    """Refuse what opens, adds to or flips into a side the forecast does not favour.
-
-    Keeping or reducing a position needs no edge: the band is about opening (D-023). A
-    refused add keeps the position as it is; a refused opening or flip goes flat, since
-    the agent asked to leave the side it held.
-    """
+    """Refuse an opening, add or flip the forecast does not favour (D-023). Keeping or
+    reducing needs no edge. A refused add keeps the position; a refused flip goes flat."""
     target = signed(v)
     if abs(target) <= abs(now) and target * now >= 0:
         return  # kept, reduced or closed
@@ -166,8 +146,7 @@ def check_direction(
 
 
 def edge_side(p_up: float) -> Literal["long", "short"] | None:
-    """The side the forecast favours enough to open a position on (D-023): long from
-    LONG_MIN, short up to SHORT_MAX, none in between (close to a coin flip)."""
+    """The side p_up favours enough to open on (D-023), or None."""
     if p_up >= LONG_MIN:
         return "long"
     if p_up <= SHORT_MAX:
@@ -181,7 +160,6 @@ def signed(v: Verdict) -> float:
 
 def hold(v: Verdict, weight: float, reason: str) -> None:
     """Keep the current position: the verdict takes its side and size (D-026)."""
-    # Going flat, the reason alone reads best: "approved flat. market closed."
     v.notes.append(f"kept at {weight:+.4f}: {reason}" if weight else reason)
     v.direction = "long" if weight > 0 else "short" if weight < 0 else "flat"
     v.approved_size = abs(weight)
@@ -206,14 +184,11 @@ def initial_stop(
     horizon_hours: int,
     invalidation: float,
 ) -> Stop:
-    """The initial stop of a new position: beyond the forecast's noise, within the max loss.
+    """A new position's stop: beyond the forecast's noise, within the max loss (D-025).
 
-    The noise is the forecast's 80% range at the position's horizon (the last forecast hour
-    if the horizon is longer): a long's stop goes below the 10% quantile, a short's above
-    the 90%. The agent's invalidation level is kept when it falls between the noise and
-    the max loss, and moved to the nearer bound otherwise. When the noise alone is wider
-    than the max loss, the position is refused: a smaller size would not change the loss
-    per share (D-025).
+    The noise is the 80% range at the horizon. The agent's invalidation is kept between
+    the two bounds, else moved to the nearer one. Noise wider than the max loss refuses
+    the position: a smaller size would not change the loss per share.
     """
     at_horizon = forecast.iloc[min(horizon_hours, len(forecast)) - 1]
     if direction == "long":
@@ -229,15 +204,12 @@ def initial_stop(
             return Stop(price=None, note=refusal(noise, entry))
         stop = max(min(invalidation, max_loss), noise)
     if abs(stop / entry - 1) < MIN_STOP_DISTANCE - TOLERANCE:
-        # The forecast puts almost all its noise on the winning side: no room for a stop.
         return Stop(
             price=None,
             note=f"refused: stop {stop:.2f} within {MIN_STOP_DISTANCE:.1%} of the entry "
             f"price {entry:.2f}",
         )
-    # The agent sees prices to the cent: an invalidation within half a cent of a bound is
-    # the agent placing it on that bound, not a level to move (and "moved from 717.45 to
-    # 717.45" would read as nonsense).
+    # Within half a cent, the agent put it on the bound: not "moved from 717.45 to 717.45".
     if abs(stop - invalidation) < 0.005:
         return Stop(
             price=invalidation,
@@ -268,13 +240,8 @@ def review_book(
     forecasts: Mapping[str, pd.DataFrame],
     fixed: Mapping[str, float] | None = None,
 ) -> list[Verdict]:
-    """The risk engine's whole verdict on a book: initial stops, then the limits.
-
-    An opening or a flip gets its initial stop first (`entries` holds each symbol's last
-    price). One the stop refuses goes to 0 before the limits, so the room it would have
-    taken goes to the others; on a flip, that closes the position held. An add keeps the
-    trailing stop it has (D-025).
-    """
+    """Initial stops, then the limits. A position its stop refuses goes to 0 first,
+    leaving its room to the others. An add keeps its trailing stop (D-025)."""
     stops: dict[str, Stop] = {}
     sized = []
     for t in targets:
@@ -319,8 +286,7 @@ def review_book(
 
 
 def verdict_text(targets: list[TargetPosition], verdicts: list[Verdict]) -> str:
-    """The verdict as the agent reads it: one line per symbol, what it asked, what was
-    approved and why (D-022)."""
+    """One line per symbol for the agent: asked, approved, and why (D-022)."""
     lines = []
     for t, v in zip(targets, verdicts, strict=True):
         asked = f"{t.direction} {t.size:.4f}" if t.direction != "flat" else "flat"

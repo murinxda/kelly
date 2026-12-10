@@ -461,7 +461,7 @@ does one thing, and says in its message which files only moved.
       `python -O`); the gross limit handles a book of fixed positions alone above it
 - [x] Tests: a `conftest.py` (journal engine) and shared factories instead of helpers
       copied in each file
-- [ ] Comments keep the why and drop what the code already says
+- [x] Comments keep the why and drop what the code already says
 - [ ] `decisions.md` matches the code (no news step yet, statuses up to date), with a
       one-page summary of the decisions that matter
 

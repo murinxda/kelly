@@ -1,11 +1,8 @@
 """Kelly's decision: Mistral Large 4 with tools, ending with `submit_targets`.
 
-The prompt carries what Kelly needs every cycle, in two sections: its positions, each with
-the thesis it gave, and the new opportunities; tools let it dig deeper (a symbol's full
-forecast, its recent decisions). It ends by submitting its targets: they are read straight
-into `Targets` (a malformed or inconsistent book is sent back, never traded, D-014), and
-the risk engine's verdict goes back to it. It may revise at most twice; the risk engine's
-version of its last submission is what gets executed (D-022).
+The prompt holds the positions with their theses and the new opportunities; tools give a
+symbol's full forecast and recent decisions. Each submission gets the risk engine's
+verdict back; after at most two revisions, the last verdict is executed (D-022).
 """
 
 import json
@@ -49,28 +46,19 @@ from kelly.settings import NEW_YORK, UNIVERSE, Settings
 
 log = logging.getLogger(__name__)
 
-# A dated version, not "mistral-large-latest": the model must not change under Kelly
-# during the week, or cycles could not be compared or replayed.
+# Dated, not "-latest": cycles stay comparable and replayable over the week.
 MODEL = "mistral-large-4-0"
-# Low but not zero: decisions stay steady, and step 12 can still sample several answers
-# to measure how consistent they are.
+# Low but not zero: steady decisions, yet several samples can measure consistency.
 TEMPERATURE = 0.3
-# Tool rounds in a cycle, submissions included. Past this the cycle fails rather than
-# loop on.
-MAX_ROUNDS = 8
-# One proposal and at most two revisions (D-022).
-MAX_SUBMISSIONS = 3
-# The arguments of submit_targets: the schema of Targets in Mistral's strict mode (no
-# extra keys), made by Mistral's own helper. Its type does not say the key is there.
+MAX_ROUNDS = 8  # tool rounds, submissions included; past this the cycle fails
+MAX_SUBMISSIONS = 3  # one proposal, two revisions (D-022)
+# Targets in Mistral's strict mode, from Mistral's own helper.
 TARGETS_SCHEMA = cast(dict[str, Any], response_format_from_pydantic_model(Targets))[
     "json_schema"
 ]["schema"]
-# The most cycles the recent-decisions tool returns: enough context, bounded cost.
-MAX_RECENT_CYCLES = 5
-# Mistral's SDK retries nothing unless asked. With this, a call that gets a 429 (rate
-# limit) or 5xx, or loses its connection, is tried again after 1, 2, 4... s (at most 30 s
-# apart) for up to 2 minutes; then the cycle fails as before. A chat call changes nothing
-# on Mistral's side, so trying it again is safe. The cycle's time limit still holds.
+MAX_RECENT_CYCLES = 5  # for the recent-decisions tool: context at a bounded cost
+# Mistral's SDK retries nothing by default. A chat call changes nothing on Mistral's
+# side, so a 429, 5xx or lost connection is retried with backoff for up to 2 minutes.
 RETRY = RetryConfig(
     "backoff",
     BackoffStrategy(
@@ -146,8 +134,8 @@ def build_prompt(
     equity: float,
     now: datetime,
 ) -> str:
-    """The cycle's inputs as text, in two sections: the positions Kelly holds, each with
-    its thesis (from latest_theses) and its signals, then the new opportunities."""
+    """The prompt's two sections: positions held, with thesis and signals, then the new
+    opportunities."""
     held = signals.index.isin([p.symbol for p in positions])
     return (
         f"Time: {now.isoformat(timespec='minutes')}\n"
@@ -167,9 +155,8 @@ def table(signals: pd.DataFrame) -> str:
 def positions_text(
     positions: list[Position], theses: dict[str, Decision], equity: float
 ) -> str:
-    """One line per position, with the thesis Kelly gave for it. The broker's positions are
-    the truth; the journal says what Kelly wanted. A thesis whose position is gone (stop
-    hit, order not filled) is not shown: the symbol is judged afresh on its signals."""
+    """One line per position with its thesis. Alpaca's positions are the truth: a thesis
+    whose position is gone (stop hit) is dropped."""
     lines = []
     for p in positions:
         line = (
@@ -198,8 +185,7 @@ def deadline_text(thesis: Decision) -> str:
 
 @dataclass
 class ToolContext:
-    """What the tools read: this cycle's forecasts, the journal, and what the risk engine
-    needs beyond the signals and positions."""
+    """What the tools and the risk engine read beyond the signals and positions."""
 
     forecasts: dict[str, pd.DataFrame]
     engine: Engine
@@ -285,18 +271,13 @@ def recent_decisions_text(context: ToolContext, cycles: int) -> str:
 
 
 def tool_arguments(arguments: dict[str, Any] | str) -> Any:
-    """A tool call's arguments: Mistral sends them as a JSON string or already parsed.
-    Raises ValueError on bad JSON."""
+    """Mistral sends arguments as a JSON string or already parsed."""
     return json.loads(arguments) if isinstance(arguments, str) else arguments
 
 
 def run_tool(context: ToolContext, name: str, arguments: dict[str, Any] | str) -> str:
-    """Run one tool call and return its result as text.
-
-    A malformed call (unknown tool, missing or bad arguments) gets an error text back, so
-    the model can correct it: a tool call sends no order, failing the cycle protects
-    nothing. Errors inside the tools themselves (the journal, say) still raise.
-    """
+    """Run one tool call. A malformed call gets an error text the model can correct: a
+    tool sends no order, so failing the cycle would protect nothing."""
     try:
         args = tool_arguments(arguments)
         if name == "get_forecast":
@@ -321,10 +302,8 @@ def submit(
     review: Callable[[list[TargetPosition]], list[Verdict]],
     submissions: list[Submission],
 ) -> str:
-    """Read one submission, have the risk engine review it, and return the verdict.
-
-    An invalid book is sent back and not counted: nothing is traded from it (D-014).
-    """
+    """Review one submission and return the verdict. An invalid book is sent back and
+    not counted (D-014)."""
     if len(submissions) >= MAX_SUBMISSIONS:
         return "No submission left: your last verdict is final."
     try:
@@ -351,15 +330,9 @@ def decide(
     review: Callable[[list[TargetPosition]], list[Verdict]],
     messages: list[Any] | None = None,
 ) -> list[Submission]:
-    """Let Mistral Large 4 call tools until it submits its targets and accepts a verdict.
-
-    Returns every submission with its verdict; the last one is executed. An answer with
-    no submission gets one reminder. Raises if it still has not submitted, or if it is
-    still calling tools after MAX_ROUNDS rounds.
-
-    `messages`, if given, is filled with the conversation, for the journal (D-047): the
-    caller keeps it, `transcript` turns it into JSON.
-    """
+    """Let the model call tools until it submits and accepts a verdict; return every
+    submission. An answer without one gets one reminder. `messages` collects the
+    conversation for the journal (D-047)."""
     if messages is None:
         messages = []
     messages += [
@@ -405,16 +378,14 @@ def decide(
 
 
 def transcript(messages: list[Any]) -> list[dict[str, Any]]:
-    """The conversation as the journal keeps it (D-047): every message after the system
-    prompt and the cycle's prompt, which the journal already has, as Mistral's JSON."""
+    """The conversation for the journal (D-047), minus the two prompts it already has."""
     return [
         m if isinstance(m, dict) else m.model_dump(mode="json") for m in messages[2:]
     ]
 
 
 def shown_symbols(signals: pd.DataFrame, positions: list[Position]) -> list[str]:
-    """The symbols worth the LLM's attention: a forecast with an edge (D-023), or a
-    position to keep or close. The rule is enforced here, not left to the prompt."""
+    """Symbols with an edge (D-023) or a position: the rule is code, not prompt."""
     held = {p.symbol for p in positions}
     return [
         str(symbol)
@@ -445,13 +416,8 @@ def decide_book(
     messages: list[Any] | None = None,
 ) -> tuple[str | None, Targets, list[Submission]]:
     """The whole book: the LLM decides the symbols shown, the code sets the rest flat.
-
-    Returns the prompt, the targets of the last submission with the code's flats, and every
-    submission with its verdict (for the journal; the last verdict is executed). With
-    nothing to show, the LLM is not called: no prompt, no submission.
-    """
-    # A position outside the universe (opened by hand, say) has no forecast and no valid
-    # target: shown to the LLM, its answer for it would fail every cycle. Left aside, loudly.
+    With nothing to show, the LLM is not called."""
+    # Outside the universe (opened by hand): no forecast, so no valid target. Left aside.
     for p in positions:
         if p.symbol not in UNIVERSE:
             log.warning(
@@ -488,8 +454,7 @@ def decide_book(
     theses = latest_theses(context.engine)
     prompt = build_prompt(signals.loc[shown], positions, theses, equity, now)
     submissions = decide(client, prompt, context, shown, review, messages)
-    # Validated against the whole universe: one target per symbol, none missing. In the
-    # universe's order, so the journal reads the same way every cycle.
+    # One target per symbol of the universe, in its order, so the journal reads the same.
     last = submissions[-1].targets
     book = sorted(last + flats, key=lambda t: UNIVERSE.index(t.symbol))
     return prompt, Targets(targets=book), submissions

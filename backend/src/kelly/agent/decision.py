@@ -1,10 +1,6 @@
-"""What Kelly decides: one target position per symbol, with the thesis behind it (D-021).
-
-This is the structured output asked from the LLM, and the base of the journal's
-`Decision` table (D-020: one model for both). It only checks that an answer is well formed
-and consistent; the limits (15% per symbol, gross and net exposure) belong to the risk
-engine (D-005).
-"""
+"""One target position per symbol, with its thesis (D-021): the LLM's structured output
+and the journal's `Decision` (D-020). Well-formedness only; limits are the risk engine's
+(D-005)."""
 
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, Self
@@ -20,11 +16,8 @@ EMPTY = ("", "null", "none")
 
 
 class TargetPosition(SQLModel):
-    """The position Kelly wants on one symbol. Closing a position is a flat target.
-
-    Validated when the LLM's answer is read. The journal's table does not validate again,
-    so a saved row still loads if a rule here gets stricter later.
-    """
+    """The position Kelly wants on one symbol; flat closes it. The journal's table does
+    not validate again, so old rows load if a rule gets stricter."""
 
     symbol: str
     # SQLModel cannot map a Literal to a column by itself: stored as plain text.
@@ -58,13 +51,8 @@ class TargetPosition(SQLModel):
     @model_validator(mode="before")
     @classmethod
     def drop_empty(cls, data: Any) -> Any:
-        """Read what Mistral writes for "nothing" as nothing (D-048).
-
-        In strict mode it fills every key, and often writes "null" as a string: on a flat
-        target, which needs no thesis, levels or horizon, refusing that cost a resubmission
-        most cycles. So a flat target's thesis, levels and horizon are dropped, whatever
-        they say, and "null", "none" or "" in them means none on a long or short too.
-        """
+        """Read Mistral's "null" strings as nothing (D-048): strict mode fills every key,
+        and refusing them cost a resubmission most cycles."""
         if not isinstance(data, dict):
             return data
         flat = data.get("direction") == "flat"
@@ -79,11 +67,7 @@ class TargetPosition(SQLModel):
     @field_validator("invalidation", "target", mode="before")
     @classmethod
     def round_price(cls, value: Any) -> Any:
-        """Round a price to the 4 decimals the journal keeps (D-020), instead of refusing it.
-
-        The schema sent to Mistral cannot say "at most 4 decimals", and a computed stop
-        (close x 0.985) easily has more: refusing it would fail the whole cycle.
-        """
+        """Round to the journal's 4 decimals (D-020): the schema cannot ask for that."""
         if isinstance(value, Decimal | float | int | str):
             try:
                 return Decimal(str(value)).quantize(Decimal("0.0001"))
@@ -114,8 +98,7 @@ class TargetPosition(SQLModel):
                 "a long or short target needs a size above 0, a thesis, an invalidation"
                 " level, a target and a horizon"
             )
-        # Which side of the current price each level is on is checked by the risk engine,
-        # with the live price (step 6). Here only their order: stop and target on each side.
+        # Only the levels' order here; the risk engine checks them against the live price.
         if self.direction == "long" and not stop < goal:
             raise ValueError("a long needs its invalidation level below its target")
         if self.direction == "short" and not stop > goal:
@@ -124,11 +107,7 @@ class TargetPosition(SQLModel):
 
 
 class Targets(BaseModel):
-    """Kelly's whole book for one cycle: exactly one target per symbol of the universe.
-
-    Reading the LLM's answer, the expected symbols can be narrowed to those it was shown,
-    with `context={"symbols": [...]}` (the code decides the others).
-    """
+    """One target per symbol of the universe, or of `context={"symbols": [...]}`."""
 
     targets: list[TargetPosition]
 

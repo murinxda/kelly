@@ -1,9 +1,5 @@
-"""Execution of a cycle's verdict: from the risk engine's approved sizes to the orders
-at Alpaca, symbol by symbol, each with its stop around its trades (D-016, D-021, D-032).
-
-`planning.py` says which orders (pure), `orders.py` sends them; this reads what both
-need from Alpaca (easy-to-borrow list, fresh quotes, resting stops) and runs them in turn.
-"""
+"""A cycle's verdict to orders, symbol by symbol (D-016, D-021, D-032): reads what
+`planning` and `orders` need from Alpaca and runs them in turn."""
 
 import time
 from collections.abc import Callable
@@ -33,15 +29,10 @@ def execute(
     dry_run: bool = False,
     trades: list[TradeOrder] | None = None,
 ) -> tuple[list[TradeOrder], list[str]]:
-    """Send the orders the verdicts ask for; return the trades and a note for every
-    target not followed. Each symbol's trades are added to `trades` as soon as they are
-    done, so a caller passing its list keeps them if a later symbol fails.
+    """Send the verdicts' orders; return the trades and a note per target not followed.
 
-    The shares are sized on the price the decision read (`signals["price"]`, D-033), and
-    an opening is skipped if the live quote has moved too far from it since (D-032). The
-    symbols with a reduction go first: what they free (buying power, borrowed shares) is
-    there for the openings. A dry run stops before sending: every order that passed the
-    checks gets a note instead.
+    Sized on the decision's price (D-033); an opening whose price moved too far is
+    skipped (D-032). Reductions go first, to free buying power for the openings.
     """
     prices = {str(s): float(p) for s, p in signals["price"].items()}
     current = {p.symbol: int(p.qty) for p in positions}

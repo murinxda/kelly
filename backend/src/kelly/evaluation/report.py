@@ -1,8 +1,5 @@
-"""The evaluation page's numbers (D-051, D-052, D-053), computed from the journal on each
-call: the live calibration, the rationale check, the exposure-adjusted return and how
-often the stops were hit (D-025, D-055). The
-same functions as the scripts, gathered into one response, with the backtest's last
-results (D-028), read from the file it froze them in."""
+"""The evaluation page (D-051, D-052, D-053): the scripts' numbers from the journal, in
+one response, with the frozen backtest results (D-028)."""
 
 from datetime import date
 from pathlib import Path
@@ -35,11 +32,8 @@ from kelly.journal.queries import stop_orders
 
 
 def remembered(fetch: Closes) -> Closes:
-    """`fetch`, asked only for the closes it has not given yet. A closed bar's close does
-    not change, so the API keeps each one for as long as it runs: the public pages ask the
-    data source once per bar, not once per visit, and the worker's rate limit (same key)
-    is left alone. The closes stay as first fetched, even if a dividend later adjusts
-    Alpaca's past prices a little."""
+    """`fetch` with a memory: a closed bar never changes, so public visits do not eat the
+    worker's rate limit (same Alpaca key)."""
     known: dict[tuple[str, pd.Timestamp], float] = {}
 
     def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:

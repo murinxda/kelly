@@ -1,14 +1,8 @@
-"""Live calibration: the forecasts Kelly actually saw, kept by the journal (D-046), against
-the closes that followed.
+"""Live calibration: the forecasts the journal kept (D-046) against the closes that
+followed. Coverage of the 50/80/90% ranges, CRPS and median error against the random
+walk, and p_up per risk band against how often the price went up.
 
-The backtest (D-028) replays Timestral on past data; this checks the live forecasts
-themselves, cycle after cycle. For each kept forecast point (cycle, symbol, hour ahead):
-- coverage of its 50%, 80% and 90% ranges (should be about 0.50, 0.80 and 0.90);
-- CRPS from the 7 kept quantiles, and the median's absolute error against the random
-  walk's (the last close), all in basis points of the last close;
-- at the horizon, p_up in the risk engine's bands against how often the price ended above
-  the live price the signals used (as in the backtest's calibration table).
-Run: `uv run python -m kelly.evaluation.calibration` (reads DATABASE_URL's journal and Alpaca's bars).
+Run: `uv run python -m kelly.evaluation.calibration`.
 """
 
 from typing import Any

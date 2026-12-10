@@ -1,9 +1,7 @@
-"""Orders at Alpaca: the trades (D-016, D-036) and the trailing stops (D-021, D-025).
+"""Sends the trades (D-016, D-036) and trailing stops (D-021, D-025) to Alpaca.
 
-`planning.py` plans the trades and `stops.py` decides what each position's stop needs;
-this module sends them and waits for Alpaca to confirm. On paper, a placement, a cancel or a replace takes a moment, and the
-next order on the symbol is refused while the previous one is pending (D-021): every
-function here returns only once Alpaca reports the final state.
+Every function returns only once Alpaca reports the final state: a pending order blocks
+the next one on the same symbol (D-021).
 """
 
 import logging
@@ -51,26 +49,21 @@ ENDED = {"filled", "canceled", "expired", "rejected"}
 
 
 def client_order_id(cycle_id: int, index: int, planned: PlannedOrder) -> str:
-    """The id Kelly gives an order: the same cycle, place among the symbol's orders, side
-    and quantity always give the same id, so a retried cycle finds the order it already
-    sent. The side and quantity are in it because a retry plans again from the position
-    then: the order at the same place can be a different one (a flip's opening, once its
-    close has filled), which must be sent, not mistaken for the old one."""
+    """Deterministic, so a retried cycle finds the order it already sent. Side and
+    quantity are in it because a retry plans again: the same place can then hold a
+    different order (a flip's opening, once its close filled)."""
     return f"kelly-{cycle_id}-{planned.symbol}-{index}-{planned.side}-{planned.qty}"
 
 
 def whole_shares(qty: str | float | None) -> int:
-    """A quantity as Alpaca gives it ("10", "10.0" or None), in shares: Kelly trades
-    whole shares only."""
+    """Alpaca's "10", "10.0" or None, in whole shares (Kelly trades no fractions)."""
     return int(float(qty or 0))
 
 
 def fills(order: Order) -> list[Fill]:
-    """What an Alpaca order filled, as the journal keeps it: one fill, from Alpaca's total
-    and average price (an order rarely fills in several parts, and the separate
-    executions would cost another call). Its time is the last fill's; failing that, when
-    the order closed (cancelled after a part filled): later than the fill, never
-    earlier. No fill if nothing filled."""
+    """One fill from Alpaca's total and average price: reading each execution would cost
+    another call. Its time is the last fill's, else when the order closed (never
+    earlier than the fill)."""
     filled = whole_shares(order.filled_qty)
     if not filled:
         return []
@@ -87,9 +80,7 @@ def fills(order: Order) -> list[Fill]:
 
 
 def journal_order(order: Order, client_order_id: str) -> TradeOrder:
-    """An order read back from Alpaca, as the journal keeps it: a stop that filled, or an
-    order of Kelly's the journal missed. (An order Kelly sends is journaled from what it
-    planned: send_order.)"""
+    """A filled stop, or an order of Kelly's the journal missed, read back from Alpaca."""
     order_fills = fills(order)
     return TradeOrder(
         client_order_id=client_order_id,
@@ -106,10 +97,8 @@ def journal_order(order: Order, client_order_id: str) -> TradeOrder:
 def missed_orders(
     client: TradingClient, cycle_id: int, since: datetime, journaled: set[str]
 ) -> list[TradeOrder]:
-    """The orders of this cycle (ids starting `kelly-<cycle_id>-`) that Alpaca has and the
-    journal does not: one sent just before the time limit fired, while Kelly waited for
-    its fill. Each comes as it stands now. If Alpaca cannot be asked, none: the journal's
-    answer stands."""
+    """This cycle's orders that Alpaca has and the journal does not: sent just before the
+    time limit fired. If Alpaca cannot be asked, the journal's answer stands."""
     prefix = f"kelly-{cycle_id}-"
     try:
         orders = client.get_orders(
@@ -135,12 +124,10 @@ def send_order(
     client_id: str,
     sleep: Callable[[float], None] = time.sleep,
 ) -> TradeOrder:
-    """Send one trade, wait until it ends and return it for the journal (D-036).
+    """Send one IOC trade and wait until it ends (D-016, D-036).
 
-    An IOC limit order (D-016), or an IOC market order when `limit` is None: a close with
-    no usable quote (D-034). If an order with `client_id` is already at Alpaca, a cycle
-    retried after a crash sent it: it is read back, never sent twice. A rejected order is
-    returned like any other: the position read back afterwards says what happened.
+    A market order when `limit` is None: a close with no usable quote (D-034). An order
+    already at Alpaca with `client_id` was sent before a crash: read back, never resent.
     """
     try:
         order = client.get_order_by_client_id(client_id)
@@ -190,8 +177,8 @@ def send_order(
 
 
 def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:
-    """Each symbol's trailing stop resting at Alpaca. Two on one symbol would mean Kelly
-    lost track of one: the cycle stops rather than guess which protects the position."""
+    """Each symbol's resting trailing stop. Two on one symbol means Kelly lost track of
+    one: the cycle stops rather than guess."""
     stops: dict[str, RestingStop] = {}
     for order in client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN)):
         assert isinstance(order, Order)
@@ -204,18 +191,11 @@ def get_resting_stops(client: TradingClient) -> dict[str, RestingStop]:
 
 
 def filled_stops(client: TradingClient, symbols: tuple[str, ...]) -> list[TradeOrder]:
-    """The trailing stops that filled at Alpaca, in full or in part, as orders for the
-    journal (D-055).
+    """The closed trailing stops that filled, fully or partly, for the journal (D-055).
 
-    One request per symbol, not one for all: Alpaca filters orders on when they were
-    submitted, not when they filled, and a GTC stop can rest for days while the other
-    symbols trade. On its own symbol a stop is the latest order: each trade there cancels
-    or replaces it first (D-025), so the last 50 closed orders hold it. The caller keeps
-    the ones it has not journaled yet.
-
-    Closed orders only: what they filled is final, so a stop journaled once never needs
-    updating. A stop that filled in part and was then cancelled or replaced (a cycle
-    closing or resizing the position meanwhile) counts for the shares it sold."""
+    One request per symbol: Alpaca filters on submission time, and a GTC stop can rest
+    for days while other symbols trade. Each trade on a symbol replaces its stop first
+    (D-025), so its last 50 closed orders hold it. Closed only: their fills are final."""
     stops = []
     for symbol in symbols:
         request = GetOrdersRequest(
@@ -273,8 +253,7 @@ def apply_stop(
 def cancel(
     client: TradingClient, order_id: UUID, sleep: Callable[[float], None]
 ) -> None:
-    """Cancel an order and wait until it is gone. One that filled meanwhile (a stop that
-    triggered) is gone too: Alpaca then refuses the cancel, which is fine."""
+    """Cancel an order and wait until it is gone (filled meanwhile counts as gone)."""
     try:
         client.cancel_order_by_id(order_id)
     except APIError:
@@ -288,10 +267,8 @@ def wait_for(
     statuses: set[str],
     sleep: Callable[[float], None],
 ) -> Order:
-    """Read the order once a second until its status is one of `statuses`. Past
-    WAIT_SECONDS the cycle stops: an order in an unknown state must not be built on
-    (D-014). The deadline is measured on the clock, not counted in reads: each read also
-    takes the time of a request."""
+    """Poll the order until its status is in `statuses`. Past WAIT_SECONDS the cycle
+    stops: nothing is built on an order in an unknown state (D-014)."""
     deadline = monotonic() + WAIT_SECONDS
     while True:
         order = client.get_order_by_id(order_id)
@@ -331,25 +308,16 @@ def trade_symbol(
     trades: list[TradeOrder],
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """One symbol's trades with its stop around them (D-021, D-025), each added to
-    `trades` (the cycle's) as soon as it is done: if a later order raises, the ones that
-    went out are still journaled, and the cycle counts as having sent orders.
+    """One symbol's trades with its stop around them (D-021, D-025). Each trade is added
+    to `trades` as soon as it is done, so a later failure still journals it.
 
-    `orders` are the symbol's planned orders, reductions first; `current` its signed
-    position and `stop` its resting stop before them; `trail_percent` the verdict's, for a
-    position that has no stop yet.
-
-    1. Free the shares the trades need: cancel the stop on a close or a flip, shrink it on
-       a reduction. Then check the position is still `current`: a stop that triggered
-       since the positions were read (during the LLM's minute or two, or the cancel
-       itself) has changed it, and the planned close would open a short. The trades are
-       skipped; the next cycle decides afresh.
-    2. Send the orders in turn. One that does not fill in full ends the symbol's trades: a
-       flip's opening goes only once its close has filled (D-021).
-    3. Read the position back from Alpaca (an IOC order can fill partly) and make the stop
-       match it. A close that failed gets its cancelled stop back at once, also when it
-       raised (Alpaca refused it outright, the cycle's time limit, Ctrl-C): the error is
-       raised again once the stop is back.
+    1. Free the shares: cancel the stop on a close or flip, shrink it on a reduction.
+       If the position is no longer `current` (a stop triggered while the LLM thought),
+       skip the trades: the planned close would open a short.
+    2. Send the orders in turn; a partial fill ends them (a flip opens only once its
+       close filled).
+    3. Read the position back and make the stop match it, also when a trade raised:
+       the error is raised again once the position is protected.
     """
     target = current + sum(o.qty if o.side == "buy" else -o.qty for o in orders)
     cancelled = None
@@ -374,9 +342,8 @@ def trade_symbol(
                 client, planned, limit, client_order_id(cycle_id, index, planned), sleep
             )
         except BaseException as error:  # noqa: BLE001 (raised again below)
-            # Alpaca refused the order outright (insufficient qty, wash trade...), or the
-            # cycle's time limit fired (a BaseException, D-038): the stop is put back on
-            # what is held before the cycle stops (D-014, D-025).
+            # A refusal, or the time limit (a BaseException, D-038): protect what is held
+            # before the cycle stops.
             failure = error
             break
         trades.append(trade)

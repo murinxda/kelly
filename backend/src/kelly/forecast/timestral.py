@@ -5,8 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): the
-    # API imports this module and must not load Timestral and torch
+if TYPE_CHECKING:  # the API imports this module and must not load torch
     from timestral import TimestralForecaster
 
 MODEL_ID = "mistralai/Timestral-209M"
@@ -26,20 +25,12 @@ def forecast_prices(
     past: pd.DataFrame | None = None,
     known: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Quantiles of the next `horizon` hourly closes of one symbol.
+    """Quantiles of the next `horizon` hourly closes: rows are steps ahead, columns the
+    levels. The target is the price, not returns: quantiles read as price ranges.
 
-    Rows are steps ahead (1 = next bar), columns are quantile levels (0.01 to 0.99). The
-    target is the price itself, not returns: quantiles read directly as price ranges, and
-    a price is never negative, which matches Timestral's default clipping at 0.
-
-    Optional covariates, one column each:
-    - `past`: one row per context bar (e.g. aligned FRED series), known up to now only;
-    - `known`: one row per context bar plus one per future bar (from known_covariates).
-
-    Every covariate is passed as a number, `hour` and `weekday` included. Timestral would
-    replace a categorical covariate by the mean target per category over the context: with
-    prices as the target, every hour gets nearly the same mean price (753.97 to 754.49 on
-    SPY), so the intraday pattern would be lost. As numbers, they keep their shape.
+    `past` covariates cover the context; `known` ones also the horizon. All go as
+    numbers: Timestral encodes a categorical by its mean price, which is nearly the same
+    for every hour, so the intraday pattern would be lost.
     """
     covariates = {}
     if past is not None:
@@ -53,8 +44,7 @@ def forecast_prices(
                 f" and {horizon} steps ahead"
             )
         covariates["known_covariates"] = as_rows(known)
-    # Copy: pandas hands out read-only arrays, and Timestral turns its input into a tensor
-    # that shares memory with it.
+    # Copy: pandas arrays are read-only, and Timestral's tensor shares their memory.
     forecast = forecaster.forecast(
         np.array(closes), prediction_length=horizon, **covariates
     )
@@ -66,8 +56,5 @@ def forecast_prices(
 
 
 def as_rows(df: pd.DataFrame) -> np.ndarray:
-    """Timestral's covariate shape: (series, covariates, time), here for one series.
-
-    np.array copies: pandas hands out read-only arrays (see forecast_prices).
-    """
+    """Timestral's covariate shape: (series, covariates, time), for one series."""
     return np.array(df, dtype=np.float32).T[np.newaxis]

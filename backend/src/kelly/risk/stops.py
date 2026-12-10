@@ -1,14 +1,9 @@
-"""Trailing stops: which stop order each position needs around a trade (D-021, D-025).
+"""Which stop order each position needs around a trade (D-021, D-025). No I/O.
 
-Every position has one native `trailing_stop` order resting at Alpaca (GTC, whole shares).
-It trails by the distance of the position's initial stop, as a percentage, and follows
-the best price since entry, between cycles too.
-
-Plain functions with no I/O: execution (step 7) reads the positions and resting stops from
-Alpaca, asks these functions what to do, and sends the orders. Alpaca holds back the shares
-an open order covers, so a stop is cancelled or shrunk *before* a trade that reduces the
-position, and placed or grown *after* the trade, on the position Alpaca reports (an IOC
-order can fill partly).
+Every position has one GTC trailing stop at Alpaca, trailing by its initial stop's
+distance. Alpaca holds back the shares an open order covers, so a stop is shrunk or
+cancelled *before* a reduction, and placed or grown *after* the trade, on the filled
+position.
 """
 
 from typing import Literal
@@ -37,8 +32,7 @@ class StopOrder(BaseModel):
 
 
 def trail_percent(entry: float, stop: float) -> float:
-    """The initial stop's distance from the entry price the risk engine reviewed, in
-    percent as Alpaca takes it (2.5 means 2.5%)."""
+    """The initial stop's distance from the reviewed price, in percent (2.5 = 2.5%)."""
     return round(abs(stop / entry - 1) * 100, 2)
 
 
@@ -62,21 +56,14 @@ def after_trade(
     new_trail_percent: float | None,
     cancelled: RestingStop | None = None,
 ) -> StopOrder | None:
-    """Make the stop match the position Alpaca reports after the trade.
-
-    `new_trail_percent` is the verdict's `trail_percent`, measured from the price the
-    risk engine reviewed, never from the fill. It is needed only when the position has no
-    stop yet: an existing stop keeps its trail. `cancelled` is the stop `before_trade`
-    cancelled: if the close or flip failed and the position is still there, a new stop
-    goes back on it at once, with the same trail.
-    """
+    """Make the stop match the position after the trade. `new_trail_percent` serves a
+    position without a stop; `cancelled` puts the old trail back if a close failed."""
     if position == 0:
         return StopOrder(action="cancel", order_id=stop.order_id) if stop else None
     side: Literal["buy", "sell"] = "sell" if position > 0 else "buy"
     if stop is None:
         if cancelled is not None and cancelled.side == side:
-            # It trails from the price now, not from the old stop's best price: part
-            # of a profit it had locked in may be given back until the next cycle.
+            # Trails from the price now: part of a locked-in profit may be given back.
             new_trail_percent = cancelled.trail_percent
         if new_trail_percent is None:
             # A position must never stay without a stop (D-025): stop the cycle.
