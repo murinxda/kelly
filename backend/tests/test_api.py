@@ -10,6 +10,8 @@ from uuid import uuid4
 
 import pandas as pd
 import pytest
+from alpaca.common.exceptions import APIError
+from alpaca.data.models import Trade
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import OrderSide, OrderStatus, OrderType, PositionSide
 from alpaca.trading.models import Order, TradeAccount
@@ -18,7 +20,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
-from kelly.main import api_token, app, bar_closes, journal, trading_client
+from kelly.main import (
+    api_token,
+    app,
+    bar_closes,
+    journal,
+    last_spy_trade,
+    spy_price,
+    trading_client,
+)
 
 EXPIRES = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
 
@@ -116,6 +126,7 @@ def api(alpaca: MagicMock, engine: Engine) -> Iterator[TestClient]:
     app.dependency_overrides[api_token] = lambda: None  # open, as on a laptop
     # No close known yet: the actual closes are tested in test_evaluation.
     app.dependency_overrides[bar_closes] = lambda: lambda *_: pd.Series(dtype=float)
+    app.dependency_overrides[spy_price] = lambda: lambda: 712.5
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -126,6 +137,9 @@ def test_portfolio_shows_each_position_with_its_thesis(api: TestClient) -> None:
     assert (body["equity"], body["max_gross"], body["max_net"]) == (100000, 1.0, 0.5)
     assert body["gross"] == pytest.approx(0.068)  # 3.1% + 3.2% + 0.5%
     assert body["net"] == pytest.approx(0.006)
+    assert (
+        body["spy"] == 712.5
+    )  # SPY's last trade, to compare Kelly with the market now
     xle, xlv, _ = body["positions"]
     assert xle["position"] == {
         "symbol": "XLE",
@@ -159,6 +173,22 @@ def test_position_without_thesis_or_stop_is_still_shown(api: TestClient) -> None
         None,
         None,
     )
+
+
+def test_spy_last_trade_is_read_from_market_data() -> None:
+    data = MagicMock()
+    data.get_stock_latest_trade.return_value = {
+        "SPY": MagicMock(spec=Trade, price=712.5)
+    }
+
+    assert last_spy_trade(data) == 712.5
+
+
+def test_spy_is_none_if_market_data_fails() -> None:
+    data = MagicMock()
+    data.get_stock_latest_trade.side_effect = APIError("market data is down")
+
+    assert last_spy_trade(data) is None
 
 
 def test_empty_journal_shows_the_book_without_theses(

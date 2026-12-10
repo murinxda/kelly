@@ -45,7 +45,7 @@ function measured(cycles: CycleSummary[]): CycleSummary[] {
 // SPY is the market's reference, not a benchmark: it is always 100% long, while Kelly runs
 // a long/short book with a capped net exposure (judging the decisions is step 12's job).
 // Both indexed to 100 at the first cycle: one axis, never two (equity and SPY's price
-// have different scales). Kelly's curve ends at its equity now; SPY's at the last cycle.
+// have different scales). Both curves end now: Kelly's equity and SPY's last trade.
 function EquityChart({ cycles, now }: { cycles: CycleSummary[]; now: Portfolio }) {
   const points = measured(cycles);
   if (points.length === 0) return <p className="text-sm text-zinc-500">No cycle yet.</p>;
@@ -64,7 +64,9 @@ function EquityChart({ cycles, now }: { cycles: CycleSummary[]; now: Portfolio }
         {
           name: "SPY",
           slot: 2,
-          values: [...points.map((c) => (c.spy !== null && spy0 ? (c.spy / spy0) * 100 : null)), null],
+          values: [...points.map((c) => c.spy), now.spy].map((spy) =>
+            spy != null && spy0 ? (spy / spy0) * 100 : null,
+          ),
         },
       ]}
       unit="index"

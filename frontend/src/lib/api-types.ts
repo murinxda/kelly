@@ -445,6 +445,8 @@ export interface components {
             max_gross: number;
             /** Max Net */
             max_net: number;
+            /** Spy */
+            spy: number | null;
             /** Positions */
             positions: components["schemas"]["HeldPosition"][];
         };

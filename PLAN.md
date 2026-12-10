@@ -389,6 +389,8 @@ trading.
 - [x] Menu: a blue dot beside the active page
 - [x] Order history: a skeleton of rows while the orders load, so the page does not jump
 - [x] Overview and Positions refresh on their own every minute while the tab is visible
+- [x] `/portfolio` gives SPY's last trade: on the Overview, SPY's curve ends now, like
+      Kelly's, to compare them live
 - [ ] Cycles page: one card per cycle with its outcome (status, equity, the book it kept)
       and a clear link to its page; the proposals and the risk engine's notes stay there
 

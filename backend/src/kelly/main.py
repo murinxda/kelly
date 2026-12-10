@@ -1,11 +1,17 @@
 """The read-only API behind the dashboard (D-044): Kelly's book and the reasons for it, not
 a copy of Alpaca's own dashboard."""
 
+import logging
 import secrets
+from collections.abc import Callable
 from functools import cache
 from typing import Annotated
 
 import pandas as pd
+from alpaca.data.enums import DataFeed
+from alpaca.data.historical import StockHistoricalDataClient
+from alpaca.data.models import Trade
+from alpaca.data.requests import StockLatestTradeRequest
 from alpaca.trading.client import TradingClient
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Engine
@@ -18,6 +24,8 @@ from kelly.market_data import get_hourly_bars, make_data_client
 from kelly.portfolio import Portfolio, read_portfolio
 from kelly.settings import Settings
 from kelly.timeline import CycleDetail, CycleSummary, list_cycles, read_cycle
+
+log = logging.getLogger(__name__)
 
 app = FastAPI(title="Kelly")
 
@@ -50,6 +58,26 @@ def bar_closes() -> Closes:
         return get_hourly_bars(data, symbols, closed)["close"]
 
     return remembered(closes)
+
+
+def last_spy_trade(data: StockHistoricalDataClient) -> float | None:
+    """SPY's last trade, from the IEX feed (real time on the free plan). None if Alpaca's
+    market data fails: the book still shows, without it."""
+    request = StockLatestTradeRequest(symbol_or_symbols="SPY", feed=DataFeed.IEX)
+    try:
+        trade = data.get_stock_latest_trade(request)["SPY"]
+    except Exception:
+        log.warning("SPY's last trade not read", exc_info=True)
+        return None
+    assert isinstance(trade, Trade)
+    return trade.price
+
+
+@cache
+def spy_price() -> Callable[[], float | None]:
+    """SPY's last trade, asked each time; tests replace it."""
+    data = make_data_client(Settings())
+    return lambda: last_spy_trade(data)
 
 
 @cache
@@ -85,8 +113,9 @@ def health() -> dict[str, str]:
 def portfolio(
     client: Annotated[TradingClient, Depends(trading_client)],
     engine: Annotated[Engine, Depends(journal)],
+    spy: Annotated[Callable[[], float | None], Depends(spy_price)],
 ) -> Portfolio:
-    return read_portfolio(client, engine)
+    return read_portfolio(client, engine, spy())
 
 
 @app.get("/cycles", dependencies=PROTECTED)
