@@ -405,6 +405,10 @@ trading.
 - [x] Fix: the fan charts showed each bar at its start, an hour before its close; each
       point is now shown at its bar's end (a 15:20 cycle's last close reads 15:00, not 14:00)
 
+### 11f. `kelly-avatar` — Kelly's portrait
+- [x] The avatar and the favicon: the bust of a generated illustration (Kelly in a blue
+      "K" shirt, a rising green arrow) in place of the drawn SVG portrait
+
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
