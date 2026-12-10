@@ -398,7 +398,7 @@ trading.
 - [x] What a cycle changed in the book, against the last cycle before it that traded:
       opened, closed, flipped, grown or cut by 2 points or more (drift below that is not a
       change); weights signed, a short is "−4.5%"; tested
-- [ ] Cycles page: one line per cycle (time, equity and its change, what changed, net
+- [x] Cycles page: one line per cycle (time, equity and its change, what changed, net
       exposure), the whole line a link; the status only when it is not "done"
 
 ### 12. `evaluation` — are the decisions sound?
