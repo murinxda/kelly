@@ -21,11 +21,10 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from sqlalchemy import Engine
-from sqlalchemy.orm import selectinload
-from sqlmodel import Session, col, select
 
 from kelly.agent.llm import SYSTEM_PROMPT
-from kelly.journal import Cycle, Decision
+from kelly.journal.models import Cycle, Decision
+from kelly.journal.queries import find_cycles
 
 # A decimal number not glued to a letter, a digit or a dot before it (so not q0.10), and
 # not followed by a digit or "%" (so not a percentage).
@@ -104,12 +103,7 @@ def check_decision(
 def checked_cycles(engine: Engine) -> list[Cycle]:
     """Every cycle whose decisions came from the LLM, with its conversation kept (D-047),
     oldest first, decisions loaded."""
-    with Session(engine) as session:
-        cycles = session.exec(
-            select(Cycle)
-            .order_by(col(Cycle.started_at))
-            .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
-        ).all()
+    cycles = find_cycles(engine, decisions=True)
     return [c for c in cycles if c.decisions and (c.llm_output or {}).get("transcript")]
 
 
@@ -126,7 +120,7 @@ def check_cycles(cycles: list[Cycle]) -> tuple[int, list[Unsupported]]:
 
 
 if __name__ == "__main__":
-    from kelly.journal import make_engine
+    from kelly.journal.queries import make_engine
     from kelly.settings import get_settings
 
     cycles = checked_cycles(make_engine(get_settings().database_url))

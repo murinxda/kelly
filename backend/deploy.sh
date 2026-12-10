@@ -18,7 +18,7 @@ cycle_state() {
   fi
   docker compose exec -T worker python -c '
 from datetime import UTC, datetime, timedelta
-from kelly.journal import latest_cycle_id, load_cycle, make_engine
+from kelly.journal.queries import latest_cycle_id, load_cycle, make_engine
 from kelly.settings import get_settings
 
 engine = make_engine(get_settings().database_url)

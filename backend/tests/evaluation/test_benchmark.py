@@ -6,14 +6,8 @@ import pandas as pd
 import pytest
 
 from kelly.evaluation.benchmark import compound, net_exposure, segments, traded_cycles
-from kelly.journal import (
-    Cycle,
-    Fill,
-    TradeOrder,
-    make_engine,
-    save_cycle,
-    stop_orders,
-)
+from kelly.journal.models import Cycle, Fill, TradeOrder
+from kelly.journal.queries import make_engine, save_cycle, stop_orders
 
 FILLED_AT = datetime(2026, 12, 9, 14, 21, tzinfo=UTC)
 

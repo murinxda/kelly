@@ -13,7 +13,8 @@ from kelly.api.app import api_token, app, bar_closes, journal
 from kelly.evaluation.backtest import SCORE_COLUMNS, frozen
 from kelly.evaluation.report import frozen_backtest, remembered, stops_hit
 from kelly.forecast.pipeline import HORIZON
-from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
+from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
+from kelly.journal.queries import make_engine, save_cycle
 
 T1 = "2026-12-09T15:00:00+00:00"
 

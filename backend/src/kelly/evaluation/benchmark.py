@@ -28,16 +28,13 @@ from itertools import pairwise
 
 import pandas as pd
 from sqlalchemy import Engine
-from sqlalchemy.orm import selectinload
-from sqlmodel import Session, col, select
 
-from kelly.journal import Cycle, TradeOrder, is_stop
+from kelly.journal.models import TRADED, Cycle, TradeOrder, is_stop
+from kelly.journal.queries import find_cycles
 
 # The closes of some symbols' bars, indexed by (symbol, bar start in UTC): Alpaca's in
 # the API, a fake in tests.
 Closes = Callable[[tuple[str, ...], pd.DatetimeIndex], pd.Series]
-
-TRADED = ("done", "failed_after_orders")  # dry runs change nothing on the account
 
 
 def net_exposure(cycle: Cycle) -> float | None:
@@ -222,21 +219,12 @@ def compound(returns: list[float]) -> float:
 def traded_cycles(engine: Engine) -> list[Cycle]:
     """Every cycle whose decisions went to the account, oldest first, its orders and
     their fills loaded."""
-    with Session(engine) as session:
-        cycles = session.exec(
-            select(Cycle)
-            .where(col(Cycle.status).in_(TRADED))
-            .order_by(col(Cycle.started_at))
-            .options(
-                selectinload(Cycle.orders).selectinload(TradeOrder.fills)  # type: ignore[arg-type]
-            )
-        ).all()
-    return list(cycles)
+    return find_cycles(engine, statuses=TRADED, orders=True)
 
 
 if __name__ == "__main__":
     from kelly.data.market_data import get_hourly_bars, make_data_client
-    from kelly.journal import make_engine, stop_orders
+    from kelly.journal.queries import make_engine, stop_orders
     from kelly.settings import get_settings
 
     settings = get_settings()

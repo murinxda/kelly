@@ -33,7 +33,8 @@ from kelly.execution.orders import (
     trade_symbol,
 )
 from kelly.execution.planning import PlannedOrder
-from kelly.journal import Cycle, TradeOrder, load_cycle, make_engine, save_cycle
+from kelly.journal.models import Cycle, TradeOrder
+from kelly.journal.queries import load_cycle, make_engine, save_cycle
 from kelly.risk.stops import RestingStop, StopOrder
 
 OLD = UUID(int=1)

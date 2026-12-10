@@ -9,7 +9,7 @@ from sqlalchemy import Engine, func
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
-from kelly.journal import Cycle, Fill, TradeOrder, is_stop
+from kelly.journal.models import Cycle, Fill, TradeOrder, is_stop
 
 PAGE_SIZE = 50
 

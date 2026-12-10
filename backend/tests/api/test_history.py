@@ -10,7 +10,8 @@ from sqlalchemy import Engine
 from kelly.api import history
 from kelly.api.app import api_token, app, journal
 from kelly.api.history import list_orders
-from kelly.journal import Cycle, Fill, TradeOrder, make_engine, save_cycle
+from kelly.journal.models import Cycle, Fill, TradeOrder
+from kelly.journal.queries import make_engine, save_cycle
 
 
 def at(hour: int, minute: int = 0) -> datetime:

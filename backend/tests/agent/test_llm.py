@@ -34,7 +34,8 @@ from kelly.agent.llm import (
     transcript,
 )
 from kelly.execution.broker import Position
-from kelly.journal import Cycle, Decision, make_engine, save_cycle
+from kelly.journal.models import Cycle, Decision
+from kelly.journal.queries import make_engine, save_cycle
 from kelly.risk.engine import Verdict
 from kelly.settings import UNIVERSE
 

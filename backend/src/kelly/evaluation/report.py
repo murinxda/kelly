@@ -29,7 +29,8 @@ from kelly.evaluation.calibration import (
     summarize,
 )
 from kelly.evaluation.rationale_check import Unsupported, check_cycles, checked_cycles
-from kelly.journal import Cycle, TradeOrder, stop_orders
+from kelly.journal.models import Cycle, TradeOrder
+from kelly.journal.queries import stop_orders
 
 
 def remembered(fetch: Closes) -> Closes:

@@ -28,7 +28,8 @@ from kelly.api.app import (
     spy_price,
     trading_client,
 )
-from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
+from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
+from kelly.journal.queries import make_engine, save_cycle
 
 EXPIRES = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
 

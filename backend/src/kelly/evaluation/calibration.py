@@ -16,11 +16,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sqlalchemy import Engine
-from sqlmodel import Session, col, select
 
 from kelly.evaluation.backtest import calibration_table, quantile_crps
 from kelly.forecast.pipeline import HORIZON, RECORDED_QUANTILES
-from kelly.journal import Cycle
+from kelly.journal.models import Cycle
+from kelly.journal.queries import find_cycles
 
 # The journal's names for the kept quantiles: q05 for 0.05... (pipeline.forecast_record).
 QUANTILES = {f"q{round(level * 100):02d}": level for level in RECORDED_QUANTILES}
@@ -30,9 +30,7 @@ RANGES = {"in50": ("q25", "q75"), "in80": ("q10", "q90"), "in90": ("q05", "q95")
 def kept_cycles(engine: Engine) -> list[Cycle]:
     """Every cycle that kept its forecasts, oldest first. Dry runs count: their forecast
     is the one a real cycle would have made."""
-    with Session(engine) as session:
-        cycles = session.exec(select(Cycle).order_by(col(Cycle.started_at))).all()
-    return [c for c in cycles if c.inputs.get("forecasts")]
+    return [c for c in find_cycles(engine) if c.inputs.get("forecasts")]
 
 
 def forecast_points(cycles: list[Cycle]) -> pd.DataFrame:
@@ -111,7 +109,7 @@ def p_up_table(scored: pd.DataFrame) -> pd.DataFrame:
 
 if __name__ == "__main__":
     from kelly.data.market_data import get_hourly_bars, make_data_client
-    from kelly.journal import make_engine
+    from kelly.journal.queries import make_engine
     from kelly.settings import get_settings
 
     settings = get_settings()

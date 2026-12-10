@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from kelly.agent.decision import TargetPosition, Targets
-from kelly.journal import Decision
+from kelly.journal.models import Decision
 from kelly.settings import UNIVERSE
 
 

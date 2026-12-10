@@ -18,15 +18,8 @@ from kelly.agent.llm import Submission, no_edge
 from kelly.data.market_data import Quote
 from kelly.execution.broker import Account, Position
 from kelly.execution.planning import PlannedOrder
-from kelly.journal import (
-    Cycle,
-    Decision,
-    Fill,
-    TradeOrder,
-    latest_theses,
-    load_cycle,
-    make_engine,
-)
+from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
+from kelly.journal.queries import latest_theses, load_cycle, make_engine
 from kelly.risk.engine import Verdict
 from kelly.risk.stops import RestingStop
 from kelly.settings import UNIVERSE

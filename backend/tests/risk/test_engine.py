@@ -1,5 +1,4 @@
 from collections.abc import Collection, Mapping
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -12,7 +11,6 @@ from kelly.risk.engine import (
     MAX_NET,
     Verdict,
     apply_limits,
-    deadline,
     initial_stop,
     review_book,
     verdict_text,
@@ -364,29 +362,6 @@ def test_expired_position_is_not_closed_while_the_market_is_closed() -> None:
     )
 
     assert spy.approved_size == 0.10
-
-
-SESSIONS = pd.DatetimeIndex(
-    # Friday 13:00 to 15:00 and Monday 9:00 to 11:00, New York (UTC-5 in December).
-    [f"2026-12-04 {h}:00" for h in (18, 19, 20)]
-    + [f"2026-12-07 {h}:00" for h in (14, 15, 16)],
-    tz="UTC",
-)
-
-
-def test_deadline_counts_session_hours_only() -> None:
-    # Opened Friday 13:30 New York, horizon 4 h: Friday 14:00 and 15:00, Monday 9:00
-    # and 10:00. The weekend does not count.
-    opened = datetime(2026, 12, 4, 18, 30, tzinfo=UTC)
-
-    assert deadline(opened, 4, SESSIONS) == datetime(2026, 12, 7, 15, tzinfo=UTC)
-
-
-def test_deadline_beyond_the_calendar_fails() -> None:
-    opened = datetime(2026, 12, 4, 18, 30, tzinfo=UTC)
-
-    with pytest.raises(ValueError, match="5 session hours"):
-        deadline(opened, 6, SESSIONS)
 
 
 def forecast(low: float, high: float) -> pd.DataFrame:

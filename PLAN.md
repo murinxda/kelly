@@ -449,7 +449,7 @@ does one thing, and says in its message which files only moved.
       the frontend's `api-types` follow the new module paths
 - [x] Shared settings and constants in one place: `UNIVERSE`, `NEW_YORK`, one cached
       `Settings`, one function that builds the Mistral client
-- [ ] Journal split: tables, queries (one cycle query with its status filter instead of
+- [x] Journal split: tables, queries (one cycle query with its status filter instead of
       five) and the text view of a cycle; the deadline rules move to the risk engine
 - [ ] Each function where it belongs: `execute` moves from `cycle.py` to execution; the
       shared scores (CRPS, p_up bands, summaries) to `evaluation/metrics.py`, no longer

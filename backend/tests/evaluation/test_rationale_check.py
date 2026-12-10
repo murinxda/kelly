@@ -9,7 +9,8 @@ from kelly.evaluation.rationale_check import (
     given_numbers,
     is_supported,
 )
-from kelly.journal import Cycle, Decision, make_engine, save_cycle
+from kelly.journal.models import Cycle, Decision
+from kelly.journal.queries import make_engine, save_cycle
 
 
 def test_cited_numbers_skips_integers_percentages_and_labels() -> None:

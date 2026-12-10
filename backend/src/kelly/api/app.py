@@ -22,7 +22,7 @@ from kelly.api.timeline import CycleDetail, CycleSummary, list_cycles, read_cycl
 from kelly.data.market_data import get_hourly_bars, make_data_client
 from kelly.evaluation.report import Closes, Evaluation, read_evaluation, remembered
 from kelly.execution.broker import make_client
-from kelly.journal import make_engine
+from kelly.journal.queries import make_engine
 from kelly.settings import get_settings
 
 log = logging.getLogger(__name__)

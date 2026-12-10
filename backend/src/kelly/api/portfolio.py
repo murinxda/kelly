@@ -7,7 +7,8 @@ from sqlalchemy import Engine
 
 from kelly.execution.broker import Position, get_account, get_positions
 from kelly.execution.orders import get_resting_stops
-from kelly.journal import Decision, latest_theses
+from kelly.journal.models import Decision
+from kelly.journal.queries import latest_theses
 from kelly.risk.engine import MAX_GROSS, MAX_NET
 from kelly.risk.stops import RestingStop
 

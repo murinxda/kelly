@@ -31,7 +31,8 @@ from sqlalchemy import Engine
 from kelly.agent.decision import TargetPosition, Targets
 from kelly.execution.broker import Position
 from kelly.forecast.pipeline import HORIZON
-from kelly.journal import Decision, latest_theses, recent_cycles
+from kelly.journal.models import Decision
+from kelly.journal.queries import latest_theses, recent_cycles
 from kelly.risk.engine import (
     MAX_GROSS,
     MAX_LOSS,
@@ -499,7 +500,8 @@ if __name__ == "__main__":
     )
     from kelly.forecast.pipeline import forecast_universe
     from kelly.forecast.timestral import load_forecaster
-    from kelly.journal import expired_symbols, make_engine
+    from kelly.journal.queries import make_engine
+    from kelly.risk.deadlines import expired_symbols
     from kelly.settings import get_settings
 
     settings = get_settings()

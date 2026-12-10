@@ -5,7 +5,6 @@ with a note the agent can read for every change (D-022).
 """
 
 from collections.abc import Collection, Mapping
-from datetime import datetime
 from typing import Literal
 
 import pandas as pd
@@ -163,19 +162,6 @@ def check_direction(
         now if side_now else 0.0,
         f"{why}p_up {edge:.4f} gives no edge for a {v.direction}",
     )
-
-
-def deadline(
-    start: datetime, horizon_hours: int, session_starts: pd.DatetimeIndex
-) -> datetime:
-    """When a position's horizon passes: the start of its `horizon_hours`-th session hour
-    after `start`. Counted in session hours, like the forecast: nights, weekends and
-    holidays do not count (`session_starts` comes from Alpaca's calendar)."""
-    later = session_starts[session_starts > pd.Timestamp(start)]
-    if len(later) < horizon_hours:
-        # A calendar too short would make a deadline up (D-014).
-        raise ValueError(f"calendar has {len(later)} session hours after {start}")
-    return later[horizon_hours - 1].to_pydatetime()
 
 
 def signed(v: Verdict) -> float:

@@ -105,7 +105,7 @@ def main() -> None:
     from kelly.data.market_data import make_data_client
     from kelly.execution.broker import make_client
     from kelly.forecast.timestral import load_forecaster
-    from kelly.journal import load_cycle, make_engine
+    from kelly.journal.queries import load_cycle, make_engine
 
     parser = argparse.ArgumentParser(description="Run Kelly's cycles on schedule.")
     parser.add_argument(

@@ -9,12 +9,11 @@ from typing import Any
 import pandas as pd
 from pydantic import BaseModel
 from sqlalchemy import Engine
-from sqlalchemy.orm import selectinload
-from sqlmodel import Session, col, select
 
 from kelly.evaluation.calibration import forecast_points
 from kelly.evaluation.report import Closes
-from kelly.journal import Cycle, Decision, Fill, TradeOrder, load_cycle
+from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
+from kelly.journal.queries import find_cycles, load_cycle
 
 log = logging.getLogger(__name__)
 
@@ -53,14 +52,7 @@ class CycleDetail(BaseModel):
 
 def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
     """The last `limit` cycles, newest first, whatever their status."""
-    with Session(engine) as session:
-        cycles = session.exec(
-            select(Cycle)
-            .order_by(col(Cycle.id).desc())
-            .limit(limit)
-            # Load the decisions now: they cannot be loaded once the session is closed.
-            .options(selectinload(Cycle.decisions))  # type: ignore[arg-type]
-        ).all()
+    cycles = find_cycles(engine, newest_first=True, limit=limit, decisions=True)
     return [
         CycleSummary(
             id=c.id,

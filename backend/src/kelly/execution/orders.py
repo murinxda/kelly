@@ -36,7 +36,7 @@ from alpaca.trading.requests import (
 
 from kelly.data.market_data import Quote
 from kelly.execution.planning import PlannedOrder, limit_price
-from kelly.journal import STOP_PREFIX, Fill, TradeOrder
+from kelly.journal.models import STOP_PREFIX, Fill, TradeOrder
 from kelly.risk.stops import RestingStop, StopOrder, after_trade, before_trade
 
 # A stop waiting for its trigger. Off hours Alpaca shows "accepted" instead of "new".
