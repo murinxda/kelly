@@ -633,7 +633,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-028 — Rolling backtest: how Timestral's forecasts are scored
 
-- **Date:** 2026-12-08 · **Status:** Proposed
+- **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:** `backtest.py` replays the live forecast at past origins and scores it against
   what happened:
   - **Origins:** the bars at 10:00, 12:00 and 15:00 New York (the first forecast bar of the
@@ -1272,7 +1272,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-051 — Live calibration: the forecasts Kelly saw, against what happened
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:** `calibration.py` reads every cycle that kept its forecasts (D-046), dry runs
   included, fetches the closes of the bars they forecast, and scores each point (cycle,
   symbol, hour ahead) whose bar has closed:
@@ -1302,7 +1302,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-052 — Rationale check: the numbers Kelly cites, looked up in what it saw
 
-- **Date:** 2026-12-09 · **Status:** Proposed
+- **Date:** 2026-12-09 · **Status:** Decided
 - **Choice:** `rationale_check.py` takes every decision the LLM wrote and looks up each
   decimal number of its rationale and thesis in what Kelly saw that cycle: the system
   prompt, the cycle's prompt and every tool result of its conversation (D-047), the risk
@@ -1330,7 +1330,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-053 — Exposure-adjusted return: Kelly against SPY at its own net exposure
 
-- **Date:** 2026-12-10 · **Status:** Proposed
+- **Date:** 2026-12-10 · **Status:** Decided
 - **Choice:** `benchmark.py` cuts the journal's traded cycles (done or failed after
   orders; dry runs change nothing on the account) into segments, from one cycle to the
   next. Per segment:
@@ -1365,7 +1365,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-054 — The signals give the median forecast price; Kelly reads its target from it
 
-- **Date:** 2026-12-10 · **Status:** Proposed
+- **Date:** 2026-12-10 · **Status:** Decided
 - **Choice:** each symbol's signals gain `median_price`, the median forecast price at the
   horizon, next to `median_return`. The prompt asks Kelly to take its target from the
   forecast's prices (median_price, or a quantile from the forecast tool) as given, not to
