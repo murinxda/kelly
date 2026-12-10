@@ -20,18 +20,7 @@ export default function OrderHistory({ page }: { page: OrderPage }) {
   }
   return (
     <div className="text-sm">
-      <div
-        className={`grid ${COLUMNS} gap-2 border-b border-zinc-200 pb-2 text-xs text-zinc-500 md:gap-3 dark:border-zinc-800`}
-      >
-        <span />
-        <span>When</span>
-        <span>Symbol</span>
-        <span>Side</span>
-        <span className="text-right">Filled</span>
-        <span className="hidden text-right md:block">Avg price</span>
-        <span className="hidden md:block">Status</span>
-        <span className="hidden md:block">Cycle</span>
-      </div>
+      <Header />
       {page.orders.length === 0 && (
         <p className="py-2 text-zinc-500">No order on this page.</p>
       )}
@@ -39,6 +28,50 @@ export default function OrderHistory({ page }: { page: OrderPage }) {
         <Order key={order.id} order={order} />
       ))}
       <Pages page={page} />
+    </div>
+  );
+}
+
+function Header() {
+  return (
+    <div
+      className={`grid ${COLUMNS} gap-2 border-b border-zinc-200 pb-2 text-xs text-zinc-500 md:gap-3 dark:border-zinc-800`}
+    >
+      <span />
+      <span>When</span>
+      <span>Symbol</span>
+      <span>Side</span>
+      <span className="text-right">Filled</span>
+      <span className="hidden text-right md:block">Avg price</span>
+      <span className="hidden md:block">Status</span>
+      <span className="hidden md:block">Cycle</span>
+    </div>
+  );
+}
+
+// While the orders load: the real header over grey rows the height of real ones (one line
+// on a wide screen, two on a phone), so the page does not jump when they arrive.
+export function OrderHistorySkeleton() {
+  const bar = "h-3 rounded bg-zinc-200 dark:bg-zinc-800";
+  return (
+    <div className="animate-pulse text-sm" aria-busy="true" aria-label="Loading the orders">
+      <Header />
+      {Array.from({ length: 6 }, (_, i) => (
+        <div
+          key={i}
+          className={`grid h-[81px] ${COLUMNS} content-center gap-x-2 gap-y-3 border-b border-zinc-100 md:h-[37px] md:gap-x-3 dark:border-zinc-900`}
+        >
+          <span />
+          <span className={`${bar} w-24`} />
+          <span className={`${bar} w-10`} />
+          <span className={`${bar} w-8`} />
+          <span className={`${bar} ml-auto w-10`} />
+          <span className={`${bar} ml-auto hidden w-14 md:block`} />
+          <span className={`${bar} hidden w-12 md:block`} />
+          <span className={`${bar} hidden w-14 md:block`} />
+          <span className={`${bar} col-span-full col-start-2 w-40 md:hidden`} />
+        </div>
+      ))}
     </div>
   );
 }

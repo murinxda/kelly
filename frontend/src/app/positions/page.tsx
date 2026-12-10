@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import OrderHistory from "@/components/OrderHistory";
+import OrderHistory, { OrderHistorySkeleton } from "@/components/OrderHistory";
 import PositionsTable from "@/components/PositionsTable";
 import Section, { Unavailable } from "@/components/Section";
 import { getOrders, getPortfolio } from "@/lib/api";
@@ -19,7 +19,7 @@ export default async function PositionsPage({ searchParams }: PageProps<"/positi
       </Section>
       <Section title="Order history">
         {/* The page number is only known when the page is asked for. */}
-        <Suspense fallback={<p className="text-sm text-zinc-500">Loading the orders…</p>}>
+        <Suspense fallback={<OrderHistorySkeleton />}>
           <Orders searchParams={searchParams} />
         </Suspense>
       </Section>
