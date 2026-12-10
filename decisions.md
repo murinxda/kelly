@@ -1460,7 +1460,11 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
   their set-up for a one-week paper run that the user watches on the dashboard.
   - **Rerun only before any order:** such a cycle changed nothing at Alpaca, so running it
     again from scratch is safe. After an order, the positions already follow part of its
-    decisions (D-038): a rerun would decide again on top of them. A rerun ends at the
+    decisions (D-038): a rerun would decide again on top of them. "No order" is checked
+    twice: no trade in the journal (each trade is journaled as soon as it is done), and
+    none at Alpaca with the cycle's ids (`kelly-<cycle_id>-`): an order sent just before
+    the time limit fired is journaled then, with its fill. If Alpaca cannot be asked, the
+    journal decides. A rerun ends at the
     latest 45 minutes after its cycle's start (20 + 5 + 20), well before the next cycle,
     at least two hours later.
 - **To add a real alert later:**

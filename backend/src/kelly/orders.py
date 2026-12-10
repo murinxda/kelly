@@ -9,6 +9,7 @@ function here returns only once Alpaca reports the final state.
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime
 from decimal import Decimal
 from time import monotonic
 from typing import Literal
@@ -56,6 +57,55 @@ def client_order_id(cycle_id: int, index: int, planned: PlannedOrder) -> str:
     then: the order at the same place can be a different one (a flip's opening, once its
     close has filled), which must be sent, not mistaken for the old one."""
     return f"kelly-{cycle_id}-{planned.symbol}-{index}-{planned.side}-{planned.qty}"
+
+
+def missed_orders(
+    client: TradingClient, cycle_id: int, since: datetime, journaled: set[str]
+) -> list[TradeOrder]:
+    """The orders of this cycle (ids starting `kelly-<cycle_id>-`) that Alpaca has and the
+    journal does not: one sent just before the time limit fired, while Kelly waited for
+    its fill. Each comes as it stands now, with one fill from Alpaca's total and average
+    price, like a trade's. If Alpaca cannot be asked, none: the journal's answer stands."""
+    prefix = f"kelly-{cycle_id}-"
+    try:
+        orders = client.get_orders(
+            GetOrdersRequest(status=QueryOrderStatus.ALL, after=since, limit=500)
+        )
+    except Exception:
+        log.exception("could not ask Alpaca for cycle %s's orders", cycle_id)
+        return []
+    missed = []
+    for order in orders:
+        if not isinstance(order, Order) or order.client_order_id in journaled:
+            continue
+        if not (order.client_order_id or "").startswith(prefix):
+            continue
+        filled = int(float(order.filled_qty or 0))
+        missed.append(
+            TradeOrder(
+                client_order_id=order.client_order_id,
+                symbol=str(order.symbol),  # always set on a stock order
+                side=OrderSide(order.side).value,
+                qty=int(float(order.qty or 0)),
+                limit_price=(
+                    Decimal(str(order.limit_price)) if order.limit_price else None
+                ),
+                alpaca_id=str(order.id),
+                status=order.status.value,
+                fills=[],
+            )
+        )
+        if filled:
+            filled_at = order.filled_at or order.updated_at
+            assert filled_at is not None and order.filled_avg_price is not None
+            missed[-1].fills = [
+                Fill(
+                    filled_at=filled_at,
+                    qty=filled,
+                    price=Decimal(str(order.filled_avg_price)),
+                )
+            ]
+    return missed
 
 
 def send_order(

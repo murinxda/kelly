@@ -30,6 +30,7 @@ from kelly.orders import (
     client_order_id,
     filled_stops,
     get_resting_stops,
+    missed_orders,
     send_order,
     trade_symbol,
 )
@@ -579,3 +580,55 @@ def test_time_limit_during_a_close_puts_the_stop_back_then_fails() -> None:
     stop = client.submit_order.call_args.args[0]
     assert isinstance(stop, TrailingStopOrderRequest)
     assert (stop.side, stop.qty, stop.trail_percent) == ("sell", 10, STOP.trail_percent)
+
+
+SINCE = datetime(2026, 12, 8, 15, 20, tzinfo=UTC)
+
+
+def test_missed_orders_are_the_cycles_orders_the_journal_lacks() -> None:
+    # Cycle 4's QQQ sell is at Alpaca, filled, though the journal missed it (the time
+    # limit fired while Kelly waited for its fill). Its SPY buy is journaled already;
+    # cycle 41's id must not pass for cycle 4's.
+    def market(cid: str, **fields: Any) -> MagicMock:
+        # A market order: no limit price.
+        return order(
+            OrderStatus.FILLED,
+            kind=OrderType.MARKET,
+            client_order_id=cid,
+            limit_price=None,
+            **fields,
+        )
+
+    client = MagicMock(spec=TradingClient)
+    client.get_orders.return_value = [
+        market("kelly-41-SPY-0-buy-10"),
+        market("kelly-4-SPY-0-buy-10"),
+        market(
+            "kelly-4-QQQ-0-sell-5",
+            symbol="QQQ",
+            qty="5",
+            filled_qty="5",
+            filled_avg_price="500.25",
+            filled_at=SINCE,
+        ),
+    ]
+
+    [missed] = missed_orders(client, 4, SINCE, {"kelly-4-SPY-0-buy-10"})
+
+    assert (missed.client_order_id, missed.symbol, missed.side, missed.qty) == (
+        "kelly-4-QQQ-0-sell-5",
+        "QQQ",
+        "sell",
+        5,
+    )
+    [fill] = missed.fills
+    assert (fill.qty, fill.price, fill.filled_at) == (5, Decimal("500.25"), SINCE)
+    request = client.get_orders.call_args.args[0]
+    assert (request.status, request.after) == ("all", SINCE)
+
+
+def test_missed_orders_unreachable_trusts_the_journal() -> None:
+    client = MagicMock(spec=TradingClient)
+    client.get_orders.side_effect = http_error(500)
+
+    assert missed_orders(client, 4, SINCE, set()) == []

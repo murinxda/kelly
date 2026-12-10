@@ -45,7 +45,7 @@ from kelly.journal import (
 from kelly.known_future import session_bar_starts
 from kelly.llm import ToolContext, decide_book, transcript
 from kelly.market_data import UNIVERSE, get_latest_quotes
-from kelly.orders import filled_stops, get_resting_stops, trade_symbol
+from kelly.orders import filled_stops, get_resting_stops, missed_orders, trade_symbol
 from kelly.pipeline import forecast_record, forecast_universe
 from kelly.risk import Verdict
 
@@ -105,7 +105,12 @@ def run_cycle(
         log.exception("cycle %s failed", cycle_id)
         # Once orders went out, the positions follow this cycle's decisions, at least in
         # part: they stand as theses, like a done cycle's (D-038). A stop it journaled
-        # filled at Alpaca on its own: it does not count.
+        # filled at Alpaca on its own: it does not count. An order sent just before the
+        # time limit fired is not in the journal yet: Alpaca is asked for it (D-056).
+        if not dry_run:
+            cycle.orders += missed_orders(
+                trading, cycle_id, now, {o.client_order_id for o in cycle.orders}
+            )
         sent = any(not is_stop(o) for o in cycle.orders)
         cycle.status = "failed_after_orders" if sent else "failed"
         cycle.error = f"{type(error).__name__}: {error}"
