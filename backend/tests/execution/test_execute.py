@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
+from factories import verdict
 
 from kelly.data.market_data import Quote
 from kelly.execution import execute
@@ -18,17 +19,6 @@ from kelly.risk.stops import RestingStop
 EQUITY = 100_000.0
 NOW = datetime(2026, 12, 8, 15, 21, tzinfo=UTC)
 STOP = RestingStop(order_id="1", qty=80, side="sell", trail_percent=3.0)
-
-
-def verdict(symbol: str, weight: float, trail: float | None = None) -> Verdict:
-    direction = "long" if weight > 0 else "short" if weight < 0 else "flat"
-    return Verdict(
-        symbol=symbol,
-        direction=direction,
-        size=abs(weight),
-        approved_size=abs(weight),
-        trail_percent=trail,
-    )
 
 
 def held(symbol: str, shares: int) -> Position:

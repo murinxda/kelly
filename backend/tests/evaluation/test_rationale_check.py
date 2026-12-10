@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy import Engine
+
 from kelly.evaluation.rationale_check import (
     check_cycles,
     check_decision,
@@ -10,7 +12,7 @@ from kelly.evaluation.rationale_check import (
     is_supported,
 )
 from kelly.journal.models import Cycle, Decision
-from kelly.journal.queries import make_engine, save_cycle
+from kelly.journal.queries import save_cycle
 
 
 def test_cited_numbers_skips_integers_percentages_and_labels() -> None:
@@ -83,8 +85,7 @@ def test_rationales_written_by_code_are_not_checked() -> None:
     assert check_decision(c.decisions[0], given_numbers(c)) == (0, [])
 
 
-def test_checked_cycles_needs_decisions_and_a_conversation() -> None:
-    engine = make_engine("sqlite://")
+def test_checked_cycles_needs_decisions_and_a_conversation(engine: Engine) -> None:
     without = cycle("p_up 0.4348.")
     without.llm_output = {}
     save_cycle(engine, without)

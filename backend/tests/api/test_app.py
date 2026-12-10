@@ -100,15 +100,9 @@ def alpaca() -> MagicMock:
     return client
 
 
-def file_journal(tmp_path: Path) -> Engine:
-    # A file, not "sqlite://": the API reads the journal from another thread, and an
-    # in-memory database is empty for any connection but the one that made it.
-    return make_engine(f"sqlite:///{tmp_path / 'journal.db'}")
-
-
 @pytest.fixture
-def engine(tmp_path: Path) -> Engine:
-    engine = file_journal(tmp_path)
+def engine(file_engine: Engine) -> Engine:
+    engine = file_engine
     save_cycle(
         engine,
         Cycle(

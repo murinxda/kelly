@@ -459,7 +459,7 @@ does one thing, and says in its message which files only moved.
 - [x] A cycle's inputs as a typed model instead of a free dict
 - [x] Checks that protect money raise explicit errors, not `assert` (skipped under
       `python -O`); the gross limit handles a book of fixed positions alone above it
-- [ ] Tests: a `conftest.py` (journal engine) and shared factories instead of helpers
+- [x] Tests: a `conftest.py` (journal engine) and shared factories instead of helpers
       copied in each file
 - [ ] Comments keep the why and drop what the code already says
 - [ ] `decisions.md` matches the code (no news step yet, statuses up to date), with a

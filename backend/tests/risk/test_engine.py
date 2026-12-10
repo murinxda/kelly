@@ -1,9 +1,8 @@
 from collections.abc import Collection, Mapping
-from decimal import Decimal
-from typing import Literal
 
 import pandas as pd
 import pytest
+from factories import target
 
 from kelly.agent.decision import TargetPosition
 from kelly.risk.engine import (
@@ -17,27 +16,6 @@ from kelly.risk.engine import (
     verdict_text,
 )
 from kelly.settings import UNIVERSE
-
-
-def target(
-    symbol: str, direction: Literal["long", "short", "flat"], size: float
-) -> TargetPosition:
-    if direction == "flat":
-        return TargetPosition(
-            symbol=symbol, direction="flat", size=0, confidence=0.5, rationale="r"
-        )
-    stop, goal = (110, 90) if direction == "short" else (90, 110)
-    return TargetPosition(
-        symbol=symbol,
-        direction=direction,
-        size=size,
-        confidence=0.6,
-        rationale="r",
-        thesis="t",
-        invalidation=Decimal(stop),
-        target=Decimal(goal),
-        horizon_hours=7,
-    )
 
 
 def limits(

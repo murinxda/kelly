@@ -1,7 +1,6 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +10,7 @@ from kelly.api import history
 from kelly.api.app import api_token, app, journal
 from kelly.api.history import list_orders
 from kelly.journal.models import Cycle, Fill, TradeOrder
-from kelly.journal.queries import make_engine, save_cycle
+from kelly.journal.queries import save_cycle
 
 
 def at(hour: int, minute: int = 0) -> datetime:
@@ -32,11 +31,11 @@ def order(
 
 
 @pytest.fixture
-def engine(tmp_path: Path) -> Engine:
+def engine(file_engine: Engine) -> Engine:
     """Two cycles on XLE: the first opens a short of 50 in two fills; its stop fills for
     20 shares before the second cycle, which journals it, buys back the other 30 and
     sends a sale that fills nothing."""
-    engine = make_engine(f"sqlite:///{tmp_path / 'journal.db'}")
+    engine = file_engine
     save_cycle(
         engine,
         Cycle(
@@ -102,8 +101,8 @@ def test_orders_by_pages(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Non
     assert second.orders[0].cycle_id == 1  # the oldest last
 
 
-def test_empty_journal_has_one_empty_page(tmp_path: Path) -> None:
-    page = list_orders(make_engine(f"sqlite:///{tmp_path / 'empty.db'}"), 1)
+def test_empty_journal_has_one_empty_page(file_engine: Engine) -> None:
+    page = list_orders(file_engine, 1)
 
     assert (page.orders, page.pages, page.total) == ([], 1, 0)
 

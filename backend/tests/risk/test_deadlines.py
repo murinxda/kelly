@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Literal
 
 import pandas as pd
 import pytest
+from factories import decision
 
 from kelly.journal.models import Decision
 from kelly.risk.deadlines import deadline, expired_symbols, set_deadline
@@ -29,25 +29,6 @@ def test_deadline_beyond_the_calendar_fails() -> None:
 
     with pytest.raises(ValueError, match="5 session hours"):
         deadline(opened, 6, WEEKEND)
-
-
-def decision(
-    symbol: str, direction: Literal["long", "short", "flat"], thesis: str | None = None
-) -> Decision:
-    held = direction != "flat"
-    # A short's stop sits above its target, a long's below.
-    stop, goal = (110, 90) if direction == "short" else (90, 110)
-    return Decision(
-        symbol=symbol,
-        direction=direction,
-        size=0.05 if held else 0,
-        confidence=0.6,
-        rationale="test",
-        thesis=thesis,
-        invalidation=Decimal(stop) if held else None,
-        target=Decimal(goal) if held else None,
-        horizon_hours=7 if held else None,
-    )
 
 
 # Session hours every hour, Tuesday 14:00 to Wednesday 21:00 UTC: enough for any horizon

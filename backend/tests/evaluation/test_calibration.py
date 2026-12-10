@@ -3,6 +3,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from sqlalchemy import Engine
 
 from kelly.evaluation.calibration import (
     SCORES,
@@ -13,7 +14,7 @@ from kelly.evaluation.calibration import (
 )
 from kelly.evaluation.metrics import mean_scores
 from kelly.journal.models import Cycle
-from kelly.journal.queries import make_engine, save_cycle
+from kelly.journal.queries import save_cycle
 
 T1 = "2026-12-09T15:00:00+00:00"
 T2 = "2026-12-09T16:00:00+00:00"
@@ -102,8 +103,7 @@ def test_summarize_and_p_up_table() -> None:
     assert p_up_table(scored).empty
 
 
-def test_kept_cycles_skips_cycles_without_forecasts() -> None:
-    engine = make_engine("sqlite://")
+def test_kept_cycles_skips_cycles_without_forecasts(engine: Engine) -> None:
     save_cycle(engine, cycle(1, forecasts=False))
     save_cycle(engine, cycle(2))
 

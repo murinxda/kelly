@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from factories import verdict
+
 from kelly.data.market_data import Quote
 from kelly.execution.planning import (
     PlannedOrder,
@@ -15,14 +17,6 @@ from kelly.execution.planning import (
 from kelly.risk.engine import Verdict
 
 EQUITY = 100_000.0
-
-
-def verdict(symbol: str, weight: float) -> Verdict:
-    """A verdict approving a signed weight: negative is a short."""
-    direction = "long" if weight > 0 else "short" if weight < 0 else "flat"
-    return Verdict(
-        symbol=symbol, direction=direction, size=abs(weight), approved_size=abs(weight)
-    )
 
 
 def plan(

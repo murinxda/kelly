@@ -14,7 +14,7 @@ from kelly.evaluation.backtest import SCORE_COLUMNS, frozen
 from kelly.evaluation.report import frozen_backtest, remembered, stops_hit
 from kelly.forecast.pipeline import HORIZON
 from kelly.journal.models import Cycle, Decision, Fill, TradeOrder
-from kelly.journal.queries import make_engine, save_cycle
+from kelly.journal.queries import save_cycle
 
 T1 = "2026-12-09T15:00:00+00:00"
 
@@ -70,9 +70,8 @@ def fake_closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Se
 
 
 @pytest.fixture
-def api(tmp_path: Path) -> Iterator[TestClient]:
-    # A file, not "sqlite://": the API reads the journal from another thread.
-    engine: Engine = make_engine(f"sqlite:///{tmp_path / 'journal.db'}")
+def api(file_engine: Engine) -> Iterator[TestClient]:
+    engine = file_engine
     save_cycle(engine, traded(14, 100_000, 700, 0.5))
     save_cycle(engine, traded(16, 101_000, 707, 0.0))
     app.dependency_overrides.update(
@@ -112,8 +111,8 @@ def test_evaluation_gathers_the_three_checks(api: TestClient) -> None:
     assert body["stops_hit"] == {"stops": 0, "openings": 0}  # SPY held, not opened
 
 
-def test_evaluation_of_an_empty_journal(tmp_path: Path) -> None:
-    engine = make_engine(f"sqlite:///{tmp_path / 'empty.db'}")
+def test_evaluation_of_an_empty_journal(file_engine: Engine) -> None:
+    engine = file_engine
     app.dependency_overrides.update(
         {
             journal: lambda: engine,

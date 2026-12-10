@@ -1,9 +1,9 @@
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Literal
 
 import pytest
-from sqlalchemy import inspect
+from factories import decision
+from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlmodel import Session
 
@@ -19,8 +19,7 @@ from kelly.journal.queries import (
 from kelly.journal.render import cycle_text
 
 
-def test_creates_tables() -> None:
-    engine = make_engine("sqlite://")
+def test_creates_tables(engine: Engine) -> None:
 
     assert set(inspect(engine).get_table_names()) == {
         "cycle",
@@ -41,8 +40,7 @@ def spy_order() -> TradeOrder:
     )
 
 
-def test_client_order_id_is_unique() -> None:
-    engine = make_engine("sqlite://")
+def test_client_order_id_is_unique(engine: Engine) -> None:
 
     cycle = Cycle(
         started_at=datetime(2026, 12, 7, 15, 20, tzinfo=UTC),
@@ -56,9 +54,8 @@ def test_client_order_id_is_unique() -> None:
             session.commit()
 
 
-def test_foreign_keys_are_checked() -> None:
+def test_foreign_keys_are_checked(engine: Engine) -> None:
     # SQLite ignores them by default; Postgres would refuse an order of a missing cycle.
-    engine = make_engine("sqlite://")
     order = spy_order()
     order.cycle_id = 42
 
@@ -103,8 +100,7 @@ def full_cycle() -> Cycle:
     )
 
 
-def test_saves_and_loads_a_full_cycle() -> None:
-    engine = make_engine("sqlite://")
+def test_saves_and_loads_a_full_cycle(engine: Engine) -> None:
 
     cycle_id = save_cycle(engine, full_cycle())
     cycle = load_cycle(engine, cycle_id)
@@ -127,8 +123,7 @@ def test_saves_and_loads_a_full_cycle() -> None:
     assert order.fills[0].filled_at.tzinfo == UTC
 
 
-def test_saved_cycle_stays_usable() -> None:
-    engine = make_engine("sqlite://")
+def test_saved_cycle_stays_usable(engine: Engine) -> None:
     cycle = full_cycle()
 
     save_cycle(engine, cycle)
@@ -148,38 +143,17 @@ def test_dates_read_back_in_utc_from_postgres() -> None:
     assert value is not None and value.tzinfo == UTC
 
 
-def test_unknown_cycle_fails() -> None:
-    engine = make_engine("sqlite://")
+def test_unknown_cycle_fails(engine: Engine) -> None:
 
     with pytest.raises(LookupError):
         load_cycle(engine, 42)
 
 
-def test_naive_datetime_is_refused() -> None:
-    engine = make_engine("sqlite://")
+def test_naive_datetime_is_refused(engine: Engine) -> None:
     cycle = Cycle(started_at=datetime(2026, 12, 7, 15, 20), status="running")
 
     with pytest.raises(StatementError):
         save_cycle(engine, cycle)
-
-
-def decision(
-    symbol: str, direction: Literal["long", "short", "flat"], thesis: str | None = None
-) -> Decision:
-    held = direction != "flat"
-    # A short's stop sits above its target, a long's below.
-    stop, goal = (110, 90) if direction == "short" else (90, 110)
-    return Decision(
-        symbol=symbol,
-        direction=direction,
-        size=0.05 if held else 0,
-        confidence=0.6,
-        rationale="test",
-        thesis=thesis,
-        invalidation=Decimal(stop) if held else None,
-        target=Decimal(goal) if held else None,
-        horizon_hours=7 if held else None,
-    )
 
 
 def cycle_at(hour: int, status: str, *decisions: Decision) -> Cycle:
@@ -190,8 +164,7 @@ def cycle_at(hour: int, status: str, *decisions: Decision) -> Cycle:
     )
 
 
-def test_latest_theses() -> None:
-    engine = make_engine("sqlite://")
+def test_latest_theses(engine: Engine) -> None:
     save_cycle(
         engine,
         cycle_at(
@@ -215,12 +188,11 @@ def test_latest_theses() -> None:
     }
 
 
-def test_no_theses_before_the_first_cycle() -> None:
-    assert latest_theses(make_engine("sqlite://")) == {}
+def test_no_theses_before_the_first_cycle(engine: Engine) -> None:
+    assert latest_theses(engine) == {}
 
 
-def test_recent_cycles() -> None:
-    engine = make_engine("sqlite://")
+def test_recent_cycles(engine: Engine) -> None:
     for hour in (15, 16, 17):
         save_cycle(engine, cycle_at(hour, "done", decision("SPY", "flat")))
     save_cycle(engine, cycle_at(18, "failed"))
@@ -233,8 +205,7 @@ def test_recent_cycles() -> None:
     assert cycles[0].decisions[0].symbol == "SPY"  # loaded with the cycle
 
 
-def test_deadline_is_saved_with_the_decision() -> None:
-    engine = make_engine("sqlite://")
+def test_deadline_is_saved_with_the_decision(engine: Engine) -> None:
     spy = decision("SPY", "long", "thesis")
     spy.expires_at = datetime(2026, 12, 9, 12, tzinfo=UTC)
     cycle_id = save_cycle(engine, cycle_at(15, "done", spy))
@@ -242,8 +213,7 @@ def test_deadline_is_saved_with_the_decision() -> None:
     assert load_cycle(engine, cycle_id).decisions[0].expires_at == spy.expires_at
 
 
-def test_cycle_text_shows_the_whole_cycle() -> None:
-    engine = make_engine("sqlite://")
+def test_cycle_text_shows_the_whole_cycle(engine: Engine) -> None:
     cycle = full_cycle()
     # Inputs and LLM output in the shapes run_cycle writes them.
     cycle.inputs = {
@@ -308,8 +278,7 @@ def test_cycle_text_of_a_cycle_that_failed_at_once() -> None:
     )
 
 
-def test_latest_cycle_is_the_last_started() -> None:
-    engine = make_engine("sqlite://")
+def test_latest_cycle_is_the_last_started(engine: Engine) -> None:
     with pytest.raises(LookupError):
         latest_cycle_id(engine)
 

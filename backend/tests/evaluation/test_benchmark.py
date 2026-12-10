@@ -4,10 +4,11 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from sqlalchemy import Engine
 
 from kelly.evaluation.benchmark import compound, net_exposure, segments, traded_cycles
 from kelly.journal.models import Cycle, Fill, TradeOrder
-from kelly.journal.queries import make_engine, save_cycle, stop_orders
+from kelly.journal.queries import save_cycle, stop_orders
 
 FILLED_AT = datetime(2026, 12, 9, 14, 21, tzinfo=UTC)
 
@@ -130,8 +131,7 @@ def test_compound() -> None:
     assert compound([]) == 0.0
 
 
-def test_traded_cycles_load_their_fills_and_leave_dry_runs_out() -> None:
-    engine = make_engine("sqlite://")
+def test_traded_cycles_load_their_fills_and_leave_dry_runs_out(engine: Engine) -> None:
     save_cycle(engine, cycle(14, 100_000, 700, status="dry_run"))
     save_cycle(
         engine,
@@ -287,8 +287,7 @@ def test_net_exposure_leaves_out_a_stop_the_cycle_journaled() -> None:
     assert net_exposure(c) == pytest.approx(0.10)
 
 
-def test_stop_orders_are_read_whichever_cycle_found_them() -> None:
-    engine = make_engine("sqlite://")
+def test_stop_orders_are_read_whichever_cycle_found_them(engine: Engine) -> None:
     found = cycle(16, 100_000, 700, orders=[stop("sell", 70, "714.00", 15)])
     found.status = "dry_run"  # a dry run journals stops too: they happened
     save_cycle(engine, found)

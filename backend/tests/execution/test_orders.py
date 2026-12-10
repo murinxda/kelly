@@ -20,6 +20,7 @@ from alpaca.trading.requests import (
     MarketOrderRequest,
     TrailingStopOrderRequest,
 )
+from sqlalchemy import Engine
 
 from kelly.cycle import CycleTimeout
 from kelly.data.market_data import Quote
@@ -34,7 +35,7 @@ from kelly.execution.orders import (
 )
 from kelly.execution.planning import PlannedOrder
 from kelly.journal.models import Cycle, TradeOrder
-from kelly.journal.queries import load_cycle, make_engine, save_cycle
+from kelly.journal.queries import load_cycle, save_cycle
 from kelly.risk.stops import RestingStop, StopOrder
 
 OLD = UUID(int=1)
@@ -327,7 +328,7 @@ def test_order_that_did_not_fill_has_no_fill() -> None:
     )
 
 
-def test_close_without_a_quote_goes_as_a_market_order() -> None:
+def test_close_without_a_quote_goes_as_a_market_order(engine: Engine) -> None:
     client = new_order_client(trade(OrderStatus.FILLED, "10", "680.10"))
     close = PlannedOrder(symbol="SPY", side="sell", qty=10, opens=False)
 
@@ -337,7 +338,6 @@ def test_close_without_a_quote_goes_as_a_market_order() -> None:
     assert isinstance(request, MarketOrderRequest)
     assert request.time_in_force == TimeInForce.IOC
     # The journal takes an order with no limit price.
-    engine = make_engine("sqlite://")
     cycle_id = save_cycle(
         engine, Cycle(started_at=FILLED_AT, status="done", orders=[sent])
     )
