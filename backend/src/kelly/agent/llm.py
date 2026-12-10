@@ -29,7 +29,6 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 
 from kelly.agent.decision import TargetPosition, Targets
-from kelly.data.market_data import UNIVERSE
 from kelly.execution.broker import Position
 from kelly.forecast.pipeline import HORIZON
 from kelly.journal import Decision, latest_theses, recent_cycles
@@ -43,6 +42,7 @@ from kelly.risk.engine import (
     review_book,
     verdict_text,
 )
+from kelly.settings import NEW_YORK, UNIVERSE, Settings
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +75,14 @@ RETRY = RetryConfig(
     ),
     retry_connection_errors=True,
 )
+
+
+def make_mistral(settings: Settings) -> Mistral:
+    """The Mistral client, with the retries above."""
+    return Mistral(
+        api_key=settings.mistral_api_key.get_secret_value(), retry_config=RETRY
+    )
+
 
 SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
@@ -482,8 +490,6 @@ def decide_book(
 
 
 if __name__ == "__main__":
-    from zoneinfo import ZoneInfo
-
     from kelly.data.market_data import make_data_client
     from kelly.execution.broker import (
         get_account,
@@ -494,20 +500,18 @@ if __name__ == "__main__":
     from kelly.forecast.pipeline import forecast_universe
     from kelly.forecast.timestral import load_forecaster
     from kelly.journal import expired_symbols, make_engine
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
-    settings = Settings()
+    settings = get_settings()
     trading = make_client(settings)
-    now = datetime.now(ZoneInfo("America/New_York"))
+    now = datetime.now(NEW_YORK)
     signals, forecasts = forecast_universe(
         trading, make_data_client(settings), load_forecaster(), now.date()
     )
     positions = get_positions(trading)
     engine = make_engine(settings.database_url)
     prompt, targets, submissions = decide_book(
-        Mistral(
-            api_key=settings.mistral_api_key.get_secret_value(), retry_config=RETRY
-        ),
+        make_mistral(settings),
         signals,
         positions,
         get_account(trading).equity,

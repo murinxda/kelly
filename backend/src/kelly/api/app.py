@@ -23,7 +23,7 @@ from kelly.data.market_data import get_hourly_bars, make_data_client
 from kelly.evaluation.report import Closes, Evaluation, read_evaluation, remembered
 from kelly.execution.broker import make_client
 from kelly.journal import make_engine
-from kelly.settings import Settings
+from kelly.settings import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -33,20 +33,20 @@ app = FastAPI(title="Kelly")
 @cache
 def trading_client() -> TradingClient:
     """One Alpaca client for the API's life; tests replace it."""
-    return make_client(Settings())
+    return make_client(get_settings())
 
 
 @cache
 def journal() -> Engine:
     """One connection pool to the journal for the API's life; tests replace it."""
-    return make_engine(Settings().database_url)
+    return make_engine(get_settings().database_url)
 
 
 @cache
 def bar_closes() -> Closes:
     """Alpaca's closes of the forecast bars, for the live calibration and the fans, each
     fetched once (remembered); tests replace it."""
-    data = make_data_client(Settings())
+    data = make_data_client(get_settings())
 
     def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
         # Bars not closed yet are not asked for: Alpaca would answer with no column.
@@ -76,7 +76,7 @@ def last_spy_trade(data: StockHistoricalDataClient) -> float | None:
 @cache
 def spy_price() -> Callable[[], float | None]:
     """SPY's last trade, asked each time; tests replace it."""
-    data = make_data_client(Settings())
+    data = make_data_client(get_settings())
     return lambda: last_spy_trade(data)
 
 
@@ -84,7 +84,7 @@ def spy_price() -> Callable[[], float | None]:
 def api_token() -> str | None:
     """The token every call but /health must carry, if one is set (D-049); tests replace
     it."""
-    token = Settings().kelly_api_token
+    token = get_settings().kelly_api_token
     return token.get_secret_value() if token else None
 
 

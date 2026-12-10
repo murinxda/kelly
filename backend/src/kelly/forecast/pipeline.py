@@ -4,7 +4,6 @@ import logging
 from datetime import date, datetime, timedelta
 from math import isclose
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
@@ -12,9 +11,10 @@ from alpaca.trading.client import TradingClient
 
 from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
 from kelly.data.fred import FRED_SERIES, align_to_bars, get_fred_series
-from kelly.data.market_data import UNIVERSE, Quote, get_hourly_bars, get_latest_quotes
+from kelly.data.market_data import Quote, get_hourly_bars, get_latest_quotes
 from kelly.forecast.signals import compute_signals
 from kelly.forecast.timestral import forecast_prices
+from kelly.settings import NEW_YORK, UNIVERSE
 
 if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): the
     # API imports this module and must not load Timestral and torch
@@ -139,15 +139,15 @@ if __name__ == "__main__":
     from kelly.data.market_data import make_data_client
     from kelly.execution.broker import make_client
     from kelly.forecast.timestral import load_forecaster
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
-    settings = Settings()
+    settings = get_settings()
     table, _ = forecast_universe(
         make_client(settings),
         make_data_client(settings),
         load_forecaster(),
         # The market's date, not the machine's: from Paris after 18:00 it is already
         # tomorrow locally, but still today in New York.
-        datetime.now(ZoneInfo("America/New_York")).date(),
+        datetime.now(NEW_YORK).date(),
     )
     print(table.to_string(float_format="{:.4f}".format))

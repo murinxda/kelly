@@ -15,7 +15,7 @@ from sqlalchemy import Engine
 from kelly import cycle
 from kelly.agent.decision import TargetPosition, Targets
 from kelly.agent.llm import Submission, no_edge
-from kelly.data.market_data import UNIVERSE, Quote
+from kelly.data.market_data import Quote
 from kelly.execution.broker import Account, Position
 from kelly.execution.planning import PlannedOrder
 from kelly.journal import (
@@ -29,6 +29,7 @@ from kelly.journal import (
 )
 from kelly.risk.engine import Verdict
 from kelly.risk.stops import RestingStop
+from kelly.settings import UNIVERSE
 
 EQUITY = 100_000.0
 NOW = datetime(2026, 12, 8, 15, 21, tzinfo=UTC)

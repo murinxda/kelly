@@ -391,10 +391,10 @@ def cycle_text(cycle: Cycle) -> str:
 if __name__ == "__main__":
     import argparse
 
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
     parser = argparse.ArgumentParser(description="Print one cycle of the journal.")
     parser.add_argument("cycle_id", nargs="?", type=int, help="default: the last cycle")
     args = parser.parse_args()
-    engine = make_engine(Settings().database_url)
+    engine = make_engine(get_settings().database_url)
     print(cycle_text(load_cycle(engine, args.cycle_id or latest_cycle_id(engine))))

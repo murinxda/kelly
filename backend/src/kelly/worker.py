@@ -13,13 +13,13 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock_time
-from zoneinfo import ZoneInfo
 
 from alpaca.trading.client import TradingClient
 from alpaca.trading.models import Calendar, Clock
 from alpaca.trading.requests import GetCalendarRequest
 
-NEW_YORK = ZoneInfo("America/New_York")
+from kelly.settings import NEW_YORK, get_settings
+
 # New York times. 10:20 is the first moment the 9:00 bar is complete in the SIP feed, 15
 # minutes delayed (D-015); 15:20 leaves 40 minutes for the orders before the close.
 CYCLE_TIMES = (clock_time(10, 20), clock_time(12, 20), clock_time(15, 20))
@@ -100,15 +100,12 @@ def wait_and_run(
 
 def main() -> None:
     # Imported here: they load Timestral and the API clients, which the tests do not need.
-    from mistralai.client import Mistral
-
-    from kelly.agent.llm import RETRY
+    from kelly.agent.llm import make_mistral
     from kelly.cycle import run_cycle
     from kelly.data.market_data import make_data_client
     from kelly.execution.broker import make_client
     from kelly.forecast.timestral import load_forecaster
     from kelly.journal import load_cycle, make_engine
-    from kelly.settings import Settings
 
     parser = argparse.ArgumentParser(description="Run Kelly's cycles on schedule.")
     parser.add_argument(
@@ -120,13 +117,11 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
-    settings = Settings()
+    settings = get_settings()
     trading = make_client(settings)
     data = make_data_client(settings)
     forecaster = load_forecaster()  # once: about 1.4 GB, ten seconds to load
-    mistral = Mistral(
-        api_key=settings.mistral_api_key.get_secret_value(), retry_config=RETRY
-    )
+    mistral = make_mistral(settings)
     engine = make_engine(settings.database_url)
 
     def run(now: datetime) -> str:

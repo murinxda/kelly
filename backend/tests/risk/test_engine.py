@@ -7,7 +7,6 @@ import pandas as pd
 import pytest
 
 from kelly.agent.decision import TargetPosition
-from kelly.data.market_data import UNIVERSE
 from kelly.risk.engine import (
     MAX_GROSS,
     MAX_NET,
@@ -18,6 +17,7 @@ from kelly.risk.engine import (
     review_book,
     verdict_text,
 )
+from kelly.settings import UNIVERSE
 
 
 def target(

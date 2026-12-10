@@ -6,7 +6,7 @@ from alpaca.trading.models import Asset, Clock, TradeAccount
 from alpaca.trading.models import Position as AlpacaPosition
 from pydantic import BaseModel
 
-from kelly.settings import Settings
+from kelly.settings import Settings, get_settings
 
 
 class Account(BaseModel):
@@ -89,7 +89,7 @@ def get_borrowable(client: TradingClient, symbols: tuple[str, ...]) -> set[str]:
 
 
 if __name__ == "__main__":
-    client = make_client(Settings())
+    client = make_client(get_settings())
     print(get_account(client))
     print(f"Market open: {market_is_open(client)}")
     for position in get_positions(client):

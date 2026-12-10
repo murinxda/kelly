@@ -33,10 +33,10 @@ from kelly.agent.llm import (
     shown_symbols,
     transcript,
 )
-from kelly.data.market_data import UNIVERSE
 from kelly.execution.broker import Position
 from kelly.journal import Cycle, Decision, make_engine, save_cycle
 from kelly.risk.engine import Verdict
+from kelly.settings import UNIVERSE
 
 
 def flat(symbol: str) -> dict[str, Any]:

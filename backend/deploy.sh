@@ -19,9 +19,9 @@ cycle_state() {
   docker compose exec -T worker python -c '
 from datetime import UTC, datetime, timedelta
 from kelly.journal import latest_cycle_id, load_cycle, make_engine
-from kelly.settings import Settings
+from kelly.settings import get_settings
 
-engine = make_engine(Settings().database_url)
+engine = make_engine(get_settings().database_url)
 try:
     cycle = load_cycle(engine, latest_cycle_id(engine))
 except LookupError:

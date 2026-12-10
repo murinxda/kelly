@@ -4,6 +4,8 @@ from datetime import date
 
 import pandas as pd
 
+from kelly.settings import NEW_YORK
+
 # VIX close (market fear), 2-year and 10-year US Treasury yields.
 FRED_SERIES = ("VIXCLS", "DGS2", "DGS10")
 
@@ -42,7 +44,7 @@ def align_to_bars(series: pd.DataFrame, bar_starts: pd.DatetimeIndex) -> pd.Data
     not published yet) carry the last value. Business days ignore market holidays: right
     after one, a value can be used a day before FRED actually posts it.
     """
-    bar_days = pd.DatetimeIndex(bar_starts.tz_convert("America/New_York").date)
+    bar_days = pd.DatetimeIndex(bar_starts.tz_convert(NEW_YORK).date)
     # Relabel each value with the first day it is known, then take the latest label <= bar
     # day.
     columns = [

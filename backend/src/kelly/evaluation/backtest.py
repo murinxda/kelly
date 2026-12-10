@@ -14,7 +14,6 @@ import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -23,11 +22,12 @@ from alpaca.trading.client import TradingClient
 
 from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
 from kelly.data.fred import FRED_SERIES, align_to_bars, get_fred_series
-from kelly.data.market_data import UNIVERSE, get_hourly_bars
+from kelly.data.market_data import get_hourly_bars
 from kelly.forecast.pipeline import HISTORY_DAYS, HORIZON
 from kelly.forecast.signals import compute_signals
 from kelly.forecast.timestral import forecast_prices
 from kelly.risk.engine import MIN_EDGE
+from kelly.settings import NEW_YORK, UNIVERSE
 
 if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): the
     # API imports this module and must not load Timestral and torch
@@ -162,7 +162,7 @@ def run_backtest(
     bars = get_hourly_bars(data, UNIVERSE, bar_starts[bar_starts.date <= today])
     fred = get_fred_series(FRED_SERIES, start - timedelta(days=30))
 
-    local = bar_starts.tz_convert("America/New_York")
+    local = bar_starts.tz_convert(NEW_YORK)
     sessions = sorted({day for day in local.date if day <= today})[-TEST_SESSIONS:]
     origins = bar_starts[np.isin(local.date, sessions) & local.hour.isin(ORIGIN_HOURS)]
 
@@ -219,11 +219,11 @@ if __name__ == "__main__":
     from kelly.data.market_data import make_data_client
     from kelly.execution.broker import make_client
     from kelly.forecast.timestral import load_forecaster
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
-    settings = Settings()
+    settings = get_settings()
     began = time.monotonic()
-    today = datetime.now(ZoneInfo("America/New_York")).date()
+    today = datetime.now(NEW_YORK).date()
     records = run_backtest(
         make_client(settings), make_data_client(settings), load_forecaster(), today
     )

@@ -112,9 +112,9 @@ def p_up_table(scored: pd.DataFrame) -> pd.DataFrame:
 if __name__ == "__main__":
     from kelly.data.market_data import get_hourly_bars, make_data_client
     from kelly.journal import make_engine
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
-    settings = Settings()
+    settings = get_settings()
     cycles = kept_cycles(make_engine(settings.database_url))
     points = forecast_points(cycles)
     if points.empty:

@@ -5,8 +5,8 @@ import pytest
 from pydantic import ValidationError
 
 from kelly.agent.decision import TargetPosition, Targets
-from kelly.data.market_data import UNIVERSE
 from kelly.journal import Decision
+from kelly.settings import UNIVERSE
 
 
 def long_spy(**changes: Any) -> dict[str, Any]:

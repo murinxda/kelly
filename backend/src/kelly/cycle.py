@@ -14,7 +14,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import FrameType
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
@@ -24,7 +23,7 @@ from sqlalchemy import Engine
 
 from kelly.agent.llm import ToolContext, decide_book, transcript
 from kelly.data.calendar import session_bar_starts
-from kelly.data.market_data import UNIVERSE, get_latest_quotes
+from kelly.data.market_data import get_latest_quotes
 from kelly.execution.broker import (
     Position,
     get_account,
@@ -53,12 +52,12 @@ from kelly.journal import (
     set_deadline,
 )
 from kelly.risk.engine import Verdict
+from kelly.settings import NEW_YORK, UNIVERSE
 
 if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): the
     # API imports this module and must not load Timestral and torch
     from timestral import TimestralForecaster
 
-NEW_YORK = ZoneInfo("America/New_York")
 # A normal cycle takes a few minutes; the next one starts an hour later (D-038).
 TIME_LIMIT = 20 * 60
 

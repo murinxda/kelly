@@ -7,6 +7,8 @@ from alpaca.trading.client import TradingClient
 from alpaca.trading.models import Calendar
 from alpaca.trading.requests import GetCalendarRequest
 
+from kelly.settings import NEW_YORK
+
 # Event dates are kept by hand: they change a few times a year and are published long in
 # advance, so fetching them during a trading cycle would add a failure point for no gain.
 # Both lists end with December 2026 and must be extended before 2027.
@@ -53,7 +55,7 @@ def session_bar_starts(
         if isinstance(day, Calendar)
         for hour in range(9, day.close.hour)
     ]
-    return pd.DatetimeIndex(starts).tz_localize("America/New_York").tz_convert("UTC")
+    return pd.DatetimeIndex(starts).tz_localize(NEW_YORK).tz_convert("UTC")
 
 
 def holiday_flags(
@@ -93,7 +95,7 @@ def known_covariates(
 ) -> pd.DataFrame:
     """One row per bar: session hour and weekday (numbers), and 0/1 flags for FOMC and
     CPI days, early-close days and days before a market holiday (from holiday_flags)."""
-    local = bar_starts.tz_convert("America/New_York")
+    local = bar_starts.tz_convert(NEW_YORK)
     days = [timestamp.date() for timestamp in local]
     return pd.DataFrame(
         {

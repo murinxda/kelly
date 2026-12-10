@@ -13,9 +13,6 @@ from pydantic import BaseModel
 
 from kelly.settings import Settings
 
-# Liquid US ETFs and large caps, all easy to borrow so they can be shorted.
-UNIVERSE = ("SPY", "QQQ", "XLK", "XLF", "XLE", "XLV", "AAPL", "MSFT", "NVDA")
-
 # On Alpaca's free plan, SIP history covers all US exchanges but not the latest 15 minutes.
 SIP_DELAY = timedelta(minutes=16)
 

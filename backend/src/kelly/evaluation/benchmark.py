@@ -237,9 +237,9 @@ def traded_cycles(engine: Engine) -> list[Cycle]:
 if __name__ == "__main__":
     from kelly.data.market_data import get_hourly_bars, make_data_client
     from kelly.journal import make_engine, stop_orders
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
-    settings = Settings()
+    settings = get_settings()
     engine = make_engine(settings.database_url)
     data = make_data_client(settings)
 

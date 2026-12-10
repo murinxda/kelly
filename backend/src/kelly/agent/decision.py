@@ -13,7 +13,7 @@ from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 from sqlalchemy import String
 from sqlmodel import Field, SQLModel
 
-from kelly.data.market_data import UNIVERSE
+from kelly.settings import UNIVERSE
 
 # What Mistral writes for "nothing" in an optional field (D-048).
 EMPTY = ("", "null", "none")

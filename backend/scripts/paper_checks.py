@@ -27,7 +27,7 @@ from alpaca.trading.requests import (
 )
 
 from kelly.execution.broker import make_client, market_is_open
-from kelly.settings import Settings
+from kelly.settings import get_settings
 
 SYMBOL = "F"  # cheap, liquid, easy to borrow; outside Kelly's universe
 TRAIL_PERCENT = 3.0
@@ -150,7 +150,7 @@ def run(client: TradingClient) -> None:
 
 
 if __name__ == "__main__":
-    client = make_client(Settings())
+    client = make_client(get_settings())
     assert market_is_open(client), "run while the market is open"
     asset = client.get_asset(SYMBOL)
     assert isinstance(asset, Asset) and asset.borrow_status == "easy_to_borrow", (

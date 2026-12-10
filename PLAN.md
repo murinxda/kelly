@@ -447,7 +447,7 @@ does one thing, and says in its message which files only moved.
       named like its folder takes the name of its role (`forecast/timestral`,
       `risk/engine`, `execution/planning`, `evaluation/report`); README, Dockerfile, CI and
       the frontend's `api-types` follow the new module paths
-- [ ] Shared settings and constants in one place: `UNIVERSE`, `NEW_YORK`, one cached
+- [x] Shared settings and constants in one place: `UNIVERSE`, `NEW_YORK`, one cached
       `Settings`, one function that builds the Mistral client
 - [ ] Journal split: tables, queries (one cycle query with its status filter instead of
       five) and the text view of a cycle; the deadline rules move to the risk engine

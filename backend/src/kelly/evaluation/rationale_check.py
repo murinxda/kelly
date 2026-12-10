@@ -127,9 +127,9 @@ def check_cycles(cycles: list[Cycle]) -> tuple[int, list[Unsupported]]:
 
 if __name__ == "__main__":
     from kelly.journal import make_engine
-    from kelly.settings import Settings
+    from kelly.settings import get_settings
 
-    cycles = checked_cycles(make_engine(Settings().database_url))
+    cycles = checked_cycles(make_engine(get_settings().database_url))
     checked, unsupported = check_cycles(cycles)
     if not checked:
         raise SystemExit("No cited number to check yet (D-047).")
