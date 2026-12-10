@@ -24,6 +24,7 @@ from kelly.agent.llm import (
     MODEL,
     RETRY,
     SYSTEM_PROMPT,
+    TARGETS_SCHEMA,
     ToolContext,
     build_prompt,
     deadline_text,
@@ -132,6 +133,16 @@ def accept(targets: list[TargetPosition]) -> list[Verdict]:
         )
         for t in targets
     ]
+
+
+def test_the_schema_describes_the_book_for_the_llm() -> None:
+    # The models' docstrings reach Mistral: notes for developers stay in comments.
+    assert (
+        TARGETS_SCHEMA["description"]
+        == "One target for each symbol shown in the prompt."
+    )
+    position = TARGETS_SCHEMA["$defs"]["TargetPosition"]["description"]
+    assert position == "The position wanted on one symbol. A flat target closes it."
 
 
 def test_decide_records_the_conversation(monkeypatch: pytest.MonkeyPatch) -> None:

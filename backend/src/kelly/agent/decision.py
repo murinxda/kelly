@@ -16,8 +16,10 @@ EMPTY = ("", "null", "none")
 
 
 class TargetPosition(SQLModel):
-    """The position Kelly wants on one symbol; flat closes it. The journal's table does
-    not validate again, so old rows load if a rule gets stricter."""
+    """The position wanted on one symbol. A flat target closes it."""
+
+    # The docstring above is the schema's description: the LLM reads it. The journal's
+    # table does not validate again, so old rows load if a rule gets stricter.
 
     symbol: str
     # SQLModel cannot map a Literal to a column by itself: stored as plain text.
@@ -107,7 +109,10 @@ class TargetPosition(SQLModel):
 
 
 class Targets(BaseModel):
-    """One target per symbol of the universe, or of `context={"symbols": [...]}`."""
+    """One target for each symbol shown in the prompt."""
+
+    # The docstring above is the schema's description: the LLM reads it. The symbols are
+    # the universe's, or those of `context={"symbols": [...]}`.
 
     targets: list[TargetPosition]
 
