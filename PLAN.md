@@ -379,8 +379,9 @@ trading.
 - [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by
       `/evaluation` (6 minutes of Timestral: not on each call)
 - [x] Evaluation page, 3/3: the page in the dashboard
-- [ ] Actual closes on each cycle's forecast fans: the API returns the closes of the
-      forecast hours once known, the cycle page draws them over the fans (D-050)
+- [x] Actual closes on the fans, 1/2: `/cycles/{id}` returns the closes of the forecast
+      hours once known (D-050)
+- [ ] Actual closes on the fans, 2/2: the cycle page draws them over the fans
 
 ### 13. `news-and-reflection` — bonus, optional
 - [ ] Fetch news (Alpaca news API, GDELT)

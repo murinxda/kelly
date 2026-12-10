@@ -39,7 +39,13 @@ def bar_closes() -> Closes:
     data = make_data_client(Settings())
 
     def closes(symbols: tuple[str, ...], bar_starts: pd.DatetimeIndex) -> pd.Series:
-        return get_hourly_bars(data, symbols, bar_starts)["close"]
+        # Bars not closed yet are not asked for: Alpaca would answer with no column.
+        closed = bar_starts[
+            bar_starts + pd.Timedelta(hours=1) <= pd.Timestamp.now("UTC")
+        ]
+        if closed.empty:
+            return pd.Series(dtype=float)
+        return get_hourly_bars(data, symbols, closed)["close"]
 
     return closes
 
@@ -91,9 +97,13 @@ def cycles(
 
 
 @app.get("/cycles/{cycle_id}", dependencies=PROTECTED)
-def cycle(engine: Annotated[Engine, Depends(journal)], cycle_id: int) -> CycleDetail:
+def cycle(
+    engine: Annotated[Engine, Depends(journal)],
+    closes: Annotated[Closes, Depends(bar_closes)],
+    cycle_id: int,
+) -> CycleDetail:
     try:
-        return read_cycle(engine, cycle_id)
+        return read_cycle(engine, cycle_id, closes)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
 

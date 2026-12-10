@@ -192,6 +192,16 @@ export interface components {
             decisions: components["schemas"]["Decision"][];
             /** Orders */
             orders: components["schemas"]["OrderWithFills"][];
+            /**
+             * Actuals
+             * @default {}
+             */
+            actuals: {
+                [key: string]: [
+                    string,
+                    number
+                ][];
+            };
         };
         /**
          * CycleSummary

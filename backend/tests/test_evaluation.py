@@ -156,3 +156,21 @@ def test_frozen_backtest_round_trip(tmp_path: Path) -> None:
     assert [s.symbol for s in backtest.by_symbol] == ["SPY", "XLE"]
     assert backtest.by_step[0].crps_timestral == 5000  # in basis points
     assert [(b.band, b.count) for b in backtest.p_up] == [("long (p_up >= 0.55)", 4)]
+
+
+def test_a_cycle_shows_the_closes_of_its_forecast_hours(api: TestClient) -> None:
+    body = api.get("/cycles/1").json()
+
+    assert body["actuals"] == {"SPY": [["2026-12-09T15:00:00Z", 700.5]]}
+
+
+def test_a_cycle_without_its_closes_is_still_shown(api: TestClient) -> None:
+    def failing(*_: object) -> pd.Series:
+        raise ConnectionError("Alpaca down")
+
+    app.dependency_overrides[bar_closes] = lambda: failing
+
+    body = api.get("/cycles/1").json()
+
+    assert body["actuals"] == {}
+    assert body["cycle"]["id"] == 1

@@ -2,15 +2,21 @@
 equity curve, and one cycle in full to see how it decided. The journal's models are
 reused whole."""
 
+import logging
 from datetime import datetime
 from typing import Any
 
+import pandas as pd
 from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
+from kelly.calibration import forecast_points
+from kelly.evaluation import Closes
 from kelly.journal import Cycle, Decision, Fill, TradeOrder, load_cycle
+
+log = logging.getLogger(__name__)
 
 
 class CycleSummary(BaseModel):
@@ -40,6 +46,9 @@ class CycleDetail(BaseModel):
     cycle: Cycle  # with its inputs, prompt and the LLM's submissions
     decisions: list[Decision]
     orders: list[OrderWithFills]
+    # Per symbol, the real closes of the forecast hours that have closed (bar start, close):
+    # what happened, to draw over the forecast fans.
+    actuals: dict[str, list[tuple[datetime, float]]] = {}
 
 
 def list_cycles(engine: Engine, limit: int) -> list[CycleSummary]:
@@ -80,11 +89,40 @@ def exposure(inputs: dict[str, Any]) -> dict[str, float | None]:
     return {"gross": sum(abs(w) for w in weights), "net": sum(weights)}
 
 
-def read_cycle(engine: Engine, cycle_id: int) -> CycleDetail:
-    """One cycle in full. Raises LookupError if the journal has no such cycle."""
+def read_cycle(
+    engine: Engine, cycle_id: int, closes: Closes | None = None
+) -> CycleDetail:
+    """One cycle in full, with the real closes of its forecast hours if `closes` is given.
+    Raises LookupError if the journal has no such cycle."""
     cycle = load_cycle(engine, cycle_id)
     return CycleDetail(
         cycle=cycle,
         decisions=cycle.decisions,
         orders=[OrderWithFills(order=o, fills=o.fills) for o in cycle.orders],
+        actuals=actual_closes(cycle, closes) if closes else {},
     )
+
+
+def actual_closes(
+    cycle: Cycle, closes: Closes
+) -> dict[str, list[tuple[datetime, float]]]:
+    """The closes of the hours the cycle forecast, per symbol, for those already known. A
+    failed call to the data source leaves them out: the page still shows the cycle."""
+    if not cycle.inputs.get("forecasts"):  # before D-046, or failed before forecasting
+        return {}
+    points = forecast_points([cycle])
+    if points.empty:
+        return {}
+    bar_starts = pd.DatetimeIndex(sorted(points["time"].unique()))
+    try:
+        known = closes(tuple(points["symbol"].unique()), bar_starts)
+    except Exception:
+        log.exception("closes of cycle %s's forecast hours not available", cycle.id)
+        return {}
+    actuals: dict[str, list[tuple[datetime, float]]] = {}
+    for symbol, time in zip(points["symbol"], points["time"], strict=True):
+        if (symbol, time) in known.index:
+            actuals.setdefault(symbol, []).append(
+                (time.to_pydatetime(), float(known[(symbol, time)]))
+            )
+    return actuals

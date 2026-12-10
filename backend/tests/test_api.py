@@ -8,6 +8,7 @@ from typing import Literal
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import pandas as pd
 import pytest
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import OrderSide, OrderStatus, OrderType, PositionSide
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from kelly.journal import Cycle, Decision, Fill, TradeOrder, make_engine, save_cycle
-from kelly.main import api_token, app, journal, trading_client
+from kelly.main import api_token, app, bar_closes, journal, trading_client
 
 EXPIRES = datetime(2026, 12, 9, 20, 0, tzinfo=UTC)
 
@@ -113,6 +114,8 @@ def api(alpaca: MagicMock, engine: Engine) -> Iterator[TestClient]:
     app.dependency_overrides[trading_client] = lambda: alpaca
     app.dependency_overrides[journal] = lambda: engine
     app.dependency_overrides[api_token] = lambda: None  # open, as on a laptop
+    # No close known yet: the actual closes are tested in test_evaluation.
+    app.dependency_overrides[bar_closes] = lambda: lambda *_: pd.Series(dtype=float)
     yield TestClient(app)
     app.dependency_overrides.clear()
 
