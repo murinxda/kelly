@@ -1439,7 +1439,7 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
 
 ## D-056 — A failed call is tried again; a failed cycle is logged, not alerted
 
-- **Date:** 2026-12-10 · **Status:** Proposed
+- **Date:** 2026-12-10 · **Status:** Decided
 - **Choice:**
   - **Mistral:** its SDK retries nothing unless asked. The worker's client gets a
     `RetryConfig`: a 429 (rate limit), a 500/502/503/504 or a lost connection is tried
@@ -1464,9 +1464,8 @@ Status: **Decided** (we agreed on it) or **Proposed** (suggested, not yet confir
     twice: no trade in the journal (each trade is journaled as soon as it is done), and
     none at Alpaca with the cycle's ids (`kelly-<cycle_id>-`): an order sent just before
     the time limit fired is journaled then, with its fill. If Alpaca cannot be asked, the
-    journal decides. A rerun ends at the
-    latest 45 minutes after its cycle's start (20 + 5 + 20), well before the next cycle,
-    at least two hours later.
+    journal decides. A rerun ends at the latest 45 minutes after its cycle's start
+    (20 + 5 + 20), well before the next cycle, at least two hours later.
 - **To add a real alert later:**
   - **On a failure:** where the worker logs `cycle %s failed` (`run_cycle`) and `could not
     schedule the next cycle` (`main`), POST a short message to a webhook whose URL is in
