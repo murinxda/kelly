@@ -30,7 +30,7 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 ### Universe and cadence
 
 - 12 liquid US ETFs and large caps: SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT, NVDA, and
-  JPM, LLY, WMT outside tech (D-057). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
+  JPM, LLY, WMT outside tech (D-063). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
 - Hourly bars. The agent decides about 3 times per trading day (after the open, midday, before
   the close), so about 15–20 real decisions in the week.
 
@@ -103,7 +103,7 @@ changes, orders, fills and unfilled quantities. Any decision can be audited and 
 
 ### News covariates (bonus)
 
-- Source: Alpaca news API: articles for the 6 stocks, none for the ETFs (step 13, D-057).
+- Source: Alpaca news API: articles for the 6 stocks, none for the ETFs (step 13, D-063).
 - Mistral Small 4 extracts per-symbol sentiment and events (structured output).
 - Sentiment becomes a **past** covariate. Scheduled events found in the news (earnings,
   guidance dates) become **known-future** covariates.
@@ -412,7 +412,7 @@ trading.
 
 ### 11g. `wider-universe` — beyond tech
 - [x] JPM, LLY and WMT join the universe: finance, health and consumer staples, each with
-      news before about 90% of the cycles (for step 13); all easy to borrow (D-057)
+      news before about 90% of the cycles (for step 13); all easy to borrow (D-063)
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
@@ -566,4 +566,5 @@ leave shares, an opening stays short of its size.
       out of the README (`docs/experiments.md`, `docs/operations.md`)
 - [x] A shorter README: pitch, screenshots, diagram, results, one quickstart for backend
       and frontend, layout, links
-- [ ] D-057 to D-062 confirmed (Proposed → Decided)
+- [x] D-057 to D-062 confirmed (Proposed → Decided); the universe entry, numbered D-058
+      twice after two branches merged, renumbered D-063, and the entries put back in order

@@ -65,7 +65,7 @@ is dropped (D-022).
   reasoning with tools; Small 4 is cheap enough to run over many news articles. The $20 of
   credit covers the week comfortably.
 - *Update 2026-12-10: the news step (step 13) is not built, so Small 4 is not used yet.*
-- *Update 2026-12-11 (Proposed): Small 4 (`mistral-small-2603`, the dated id so a kept
+- *Update 2026-12-11 (Decided): Small 4 (`mistral-small-2603`, the dated id so a kept
   score keeps meaning one model) scores each article for its stock: sentiment from -1 to 1
   and relevance from 0 to 1, in structured output, at temperature 0, one call per article
   and symbol (`data/news_scores.py`). Cost is no longer the reason: the 60 sessions hold
@@ -468,7 +468,7 @@ is dropped (D-022).
   - **Reflection after the close.** Once a day, after the close, Kelly writes a short review:
     what it did, which theses held or broke, what it would do differently. The review is saved
     in the journal and shown to the next cycles as notes, not as rules.
-    *Update 2026-12-08 (Proposed): postponed and optional, with the news (step 13).
+    *Update 2026-12-08 (Decided): postponed and optional, with the news (step 13).
     Trading live comes first: the reflection needs days of track record to say anything,
     and a review of the day reads best with the day's news.*
   - **No order tool.** The agent never places orders itself: execution stays in code (D-016),
@@ -525,7 +525,7 @@ is dropped (D-022).
   - Kelly may trade very little in a quiet week, the "did nothing" outcome D-003 wanted to
     avoid. The threshold is a parameter: step 12 checks whether p_up is calibrated (does
     0.55 come true about 55% of the time?) and tunes it from that, not from the trade count.
-  - **Checked by the backtest (D-028, 2026-12-11) · Proposed:** it is not. Over 60
+  - **Checked by the backtest (D-028, 2026-12-11) · Decided:** it is not. Over 60
     sessions every p_up band went up about as often as the others (47% at p_up ≥ 0.55,
     46% at ≤ 0.45), and no other threshold did better. The threshold stays at 0.55, but
     as a **turnover filter**: it keeps Kelly out of most trades, and so out of the spread
@@ -1563,7 +1563,7 @@ is dropped (D-022).
 
 ## D-057 — Trades as DAY orders: closes at market, openings at a capped limit
 
-- **Date:** 2026-12-10 · **Status:** Proposed
+- **Date:** 2026-12-10 · **Status:** Decided
 - **Choice** (`orders.py`, `trade_symbol`, `send_order`):
   - A **close or a reduction** (a planned order that does not open) goes as a **market
     order, time in force DAY**, whatever the quote.
@@ -1592,35 +1592,9 @@ is dropped (D-022).
   again: at 63% per attempt, a quarter of closes would still end short after three);
   a market order only for what an IOC limit left (two orders where one does).
 
-## D-058 — JPM, LLY and WMT join the universe
-
-- **Date:** 2026-12-11 · **Status:** Proposed
-- **Choice:** the universe goes from 9 symbols to 12: JPM (finance), LLY (health) and WMT
-  (consumer staples) are added to the 6 ETFs and the 3 tech stocks.
-- **Why:**
-  - **A book beyond tech.** 6 of the 9 symbols were tech or held much of it (QQQ, XLK,
-    AAPL, MSFT, NVDA, and SPY in part): their forecasts moved together, and so did Kelly's
-    positions.
-  - **News to evaluate (step 13).** Alpaca's news tags no article with the sector ETFs and
-    only 4 with QQQ over the backtest's 60 sessions; AAPL, MSFT and NVDA get about 4 a
-    session. Over the same window JPM gets 4.2 a session, LLY 2.1, WMT 2.6, with an
-    article in the 24 hours before 98%, 93% and 89% of the cycle times
-    (`scripts/news_coverage.py`). The news ablation goes from 3 symbols to 6, in 4 sectors.
-  - Not for an edge: the backtest found p_up has no direction in any sector (D-028);
-    more sectors spread the book, they do not make the forecasts better.
-- **Checked:** all three are tradable, shortable and easy to borrow on Alpaca. They
-  usually report earnings from mid-January, so none is expected in the assignment week
-  (D-018 still has no earnings dates).
-- **Costs:** Timestral forecasts 12 symbols a cycle instead of 9 (well within the
-  20-minute limit, D-038); the frozen backtest results cover the 9 old symbols until the
-  backtest is run again.
-- **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
-  of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
-  to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
-
 ## D-058 — News as two past covariates: sentiment against the usual tone, and attention
 
-- **Date:** 2026-12-11 · **Status:** Proposed
+- **Date:** 2026-12-11 · **Status:** Decided
 - **Choice:** `data/news_covariates.py` turns a symbol's scored articles (D-002) into two
   past covariates per hourly bar, for Timestral:
   - **`news_sentiment`:** each article counts as its relevance × (its sentiment − the
@@ -1646,7 +1620,7 @@ is dropped (D-022).
   - Alpaca's news start on **2026-04-29**. Live, the 180-day context is covered; in the
     backtest, the first origins' context begins about six weeks earlier, with both
     covariates at 0 there. The same context goes into both arms of the ablation.
-  - The ETFs get no news: their covariates are always 0 (D-057).
+  - The ETFs get no news: their covariates are always 0 (D-063).
   - The half-life of one session is a guess, not tuned: tuning it on the backtest would
     fit the noise of one window.
 - **Alternatives:** the mean sentiment of the last 24 hours (a hard cut, and the
@@ -1655,9 +1629,9 @@ is dropped (D-022).
 
 ## D-059 — News ablation: the rule to adopt news, set before running it
 
-- **Date:** 2026-12-11 · **Status:** Proposed
+- **Date:** 2026-12-11 · **Status:** Decided
 - **Choice:** `evaluation/news_ablation.py` runs the backtest of D-028 three times on the
-  6 stocks with news (the ETFs have none, D-057), same 60 sessions, same origins, same
+  6 stocks with news (the ETFs have none, D-063), same 60 sessions, same origins, same
   context and covariates, and only the news changing:
   - **base:** as live today, no news;
   - **news:** plus the two covariates of D-058, computed at each origin from the context
@@ -1718,34 +1692,9 @@ is dropped (D-022).
   - Timestral is deterministic: base, news and placebo scored exactly as in the first
     run (largest difference 0.0).
 
-## D-062 — Experiments apart from the code Kelly runs
-
-- **Date:** 2026-12-11 · **Status:** Proposed
-- **Choice:** code that measures an idea without being used live lives in
-  `kelly/experiments/` (and its tests in `tests/experiments/`), one package per
-  experiment. The news one (D-057 to D-059) moved there: `data/news.py` →
-  `experiments/news/fetch.py`, `data/news_scores.py` → `scores.py`,
-  `data/news_covariates.py` → `covariates.py`, `evaluation/news_ablation.py` →
-  `ablation.py`, `scripts/news_coverage.py` → `coverage.py`, and the `news_score` table
-  with its queries from the journal → `store.py`. The paths in D-002, D-057 to D-059 are
-  the old ones.
-- **Why:**
-  - **What runs live is what a reader of `kelly/` sees.** A rejected experiment in
-    `data/` or `journal/` looks like part of Kelly; in `experiments/` it reads as what it
-    is, kept so it can be rerun and checked.
-  - **Enforced, not by convention:** a test fails if any module outside
-    `kelly/experiments/` imports it, so no cycle can run an experiment's code.
-  - **No experiment table in production:** `news_score` has its own SQLModel metadata.
-    `make_engine` (every cycle, the API) creates only the journal's tables; only
-    `make_store`, run by the experiment, creates `news_score`, in the database it is
-    pointed at (the local one).
-- **What stays shared:** `evaluation/backtest.py`, the documented evaluation, keeps a
-  generic `extra_past` hook (off by default) that the news ablation uses; it knows
-  nothing of news.
-
 ## D-060 — Earnings dates from the SEC, as the session the price reacts in
 
-- **Date:** 2026-12-11 · **Status:** Proposed
+- **Date:** 2026-12-11 · **Status:** Decided
 - **Choice:** `data/calendar.py` keeps, per stock, the sessions its price reacts to its
   earnings (`EARNINGS_REACTIONS`, 49 from January 2025 to November 2026). They come from
   each 8-K with item 2.02 ("Results of Operations") at the SEC, printed by
@@ -1770,7 +1719,7 @@ is dropped (D-022).
   - LLY's 2025-01-14 filing is a revenue pre-announcement at 9:05, not a quarterly
     release: kept, it moved the price the same way.
   - A reaction session on a market holiday is not checked by the script (none in the 49).
-- **Update 2026-12-11 (Proposed): in the live forecast before the ablation.** The
+- **Update 2026-12-11 (Decided): in the live forecast before the ablation.** The
   pipeline passes each symbol, so Timestral gets `earnings_day` live too, chosen without
   waiting for the ablation. Until mid-January 2027 the flag is 0 for every symbol, but
   one more column, even at 0, can move the quantiles a little (the news ablation saw any
@@ -1782,7 +1731,7 @@ is dropped (D-022).
 
 ## D-061 — Earnings ablation: the rule to keep the flag, set before the run
 
-- **Date:** 2026-12-11 · **Status:** Proposed
+- **Date:** 2026-12-11 · **Status:** Decided
 - **Choice:** `evaluation/earnings_ablation.py` runs the backtest three times on the 6
   stocks, over the last 250 sessions, one origin a day at 15:00 New York:
   - **base:** no `earnings_day` column;
@@ -1827,9 +1776,59 @@ is dropped (D-022).
   - **What stays:** the dates (D-060) and the backtest's `earnings` parameter, for a
     later use outside Timestral, e.g. the risk engine shrinking or closing a position
     held into its stock's results.
-- **Update 2026-12-11 (Proposed): moved to `kelly/experiments/earnings/`** (D-062, with
+- **Update 2026-12-11 (Decided): moved to `kelly/experiments/earnings/`** (D-062, with
   the news): the dates and the flag (`dates.py`, out of `data/calendar.py`, which is back
   as before), the SEC script (`sec.py`, from `scripts/earnings_dates.py`) and the
   ablation (`ablation.py`, from `evaluation/`). The backtest's `earnings` parameter
   becomes a generic `extra_known(symbol, bars)`, off by default, as `extra_past` is for
   the news. The SEC script now runs as `python -m kelly.experiments.earnings.sec`.
+## D-062 — Experiments apart from the code Kelly runs
+
+- **Date:** 2026-12-11 · **Status:** Decided
+- **Choice:** code that measures an idea without being used live lives in
+  `kelly/experiments/` (and its tests in `tests/experiments/`), one package per
+  experiment. The news one (D-058, D-059) moved there: `data/news.py` →
+  `experiments/news/fetch.py`, `data/news_scores.py` → `scores.py`,
+  `data/news_covariates.py` → `covariates.py`, `evaluation/news_ablation.py` →
+  `ablation.py`, `scripts/news_coverage.py` → `coverage.py`, and the `news_score` table
+  with its queries from the journal → `store.py`. The paths in D-002, D-058 and D-059 are
+  the old ones.
+- **Why:**
+  - **What runs live is what a reader of `kelly/` sees.** A rejected experiment in
+    `data/` or `journal/` looks like part of Kelly; in `experiments/` it reads as what it
+    is, kept so it can be rerun and checked.
+  - **Enforced, not by convention:** a test fails if any module outside
+    `kelly/experiments/` imports it, so no cycle can run an experiment's code.
+  - **No experiment table in production:** `news_score` has its own SQLModel metadata.
+    `make_engine` (every cycle, the API) creates only the journal's tables; only
+    `make_store`, run by the experiment, creates `news_score`, in the database it is
+    pointed at (the local one).
+- **What stays shared:** `evaluation/backtest.py`, the documented evaluation, keeps a
+  generic `extra_past` hook (off by default) that the news ablation uses; it knows
+  nothing of news.
+
+## D-063 — JPM, LLY and WMT join the universe
+
+- **Date:** 2026-12-11 · **Status:** Decided
+- **Choice:** the universe goes from 9 symbols to 12: JPM (finance), LLY (health) and WMT
+  (consumer staples) are added to the 6 ETFs and the 3 tech stocks.
+- **Why:**
+  - **A book beyond tech.** 6 of the 9 symbols were tech or held much of it (QQQ, XLK,
+    AAPL, MSFT, NVDA, and SPY in part): their forecasts moved together, and so did Kelly's
+    positions.
+  - **News to evaluate (step 13).** Alpaca's news tags no article with the sector ETFs and
+    only 4 with QQQ over the backtest's 60 sessions; AAPL, MSFT and NVDA get about 4 a
+    session. Over the same window JPM gets 4.2 a session, LLY 2.1, WMT 2.6, with an
+    article in the 24 hours before 98%, 93% and 89% of the cycle times
+    (`scripts/news_coverage.py`). The news ablation goes from 3 symbols to 6, in 4 sectors.
+  - Not for an edge: the backtest found p_up has no direction in any sector (D-028);
+    more sectors spread the book, they do not make the forecasts better.
+- **Checked:** all three are tradable, shortable and easy to borrow on Alpaca. They
+  usually report earnings from mid-January, so none is expected in the assignment week
+  (D-018 still has no earnings dates).
+- **Costs:** Timestral forecasts 12 symbols a cycle instead of 9 (well within the
+  20-minute limit, D-038); the frozen backtest results cover the 9 old symbols until the
+  backtest is run again.
+- **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
+  of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
+  to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
