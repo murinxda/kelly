@@ -8,7 +8,22 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Liquid US ETFs and large caps, all easy to borrow so they can be shorted.
-UNIVERSE = ("SPY", "QQQ", "XLK", "XLF", "XLE", "XLV", "AAPL", "MSFT", "NVDA")
+# Index and sector ETFs, then single stocks; JPM, LLY and WMT spread the book beyond tech
+# (D-057).
+UNIVERSE = (
+    "SPY",
+    "QQQ",
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "JPM",
+    "LLY",
+    "WMT",
+)
 
 # The market's time zone: sessions, cycle times and "today" are New York's, whatever the
 # machine's (from Paris after 18:00 it is already tomorrow locally).

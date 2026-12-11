@@ -1518,3 +1518,29 @@ SPY held at Kelly's own net exposure (D-053).
 - **Alternatives:** the `tenacity` library around each call (a new dependency, for what
   the SDK already does); retrying the whole cycle only (a passing error would redo the
   forecasts and the whole decision, 5 minutes later).
+
+## D-057 — JPM, LLY and WMT join the universe
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** the universe goes from 9 symbols to 12: JPM (finance), LLY (health) and WMT
+  (consumer staples) are added to the 6 ETFs and the 3 tech stocks.
+- **Why:**
+  - **A book beyond tech.** 6 of the 9 symbols were tech or held much of it (QQQ, XLK,
+    AAPL, MSFT, NVDA, and SPY in part): their forecasts moved together, and so did Kelly's
+    positions.
+  - **News to evaluate (step 13).** Alpaca's news tags no article with the sector ETFs and
+    only 4 with QQQ over the backtest's 60 sessions; AAPL, MSFT and NVDA get about 4 a
+    session. Over the same window JPM gets 4.2 a session, LLY 2.1, WMT 2.6, with an
+    article in the 24 hours before 98%, 93% and 89% of the cycle times
+    (`scripts/news_coverage.py`). The news ablation goes from 3 symbols to 6, in 4 sectors.
+  - Not for an edge: the backtest found p_up has no direction in any sector (D-028);
+    more sectors spread the book, they do not make the forecasts better.
+- **Checked:** all three are tradable, shortable and easy to borrow on Alpaca. They
+  usually report earnings from mid-January, so none is expected in the assignment week
+  (D-018 still has no earnings dates).
+- **Costs:** Timestral forecasts 12 symbols a cycle instead of 9 (well within the
+  20-minute limit, D-038); the frozen backtest results cover the 9 old symbols until the
+  backtest is run again.
+- **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
+  of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
+  to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
