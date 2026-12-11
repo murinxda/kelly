@@ -456,12 +456,13 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       symbol's earlier mean, times relevance, and log(1 + articles), both halved every
       session; an article counts from the first bar closing after it (overnight news on
       the first bar) (D-058)
-- [ ] Ablation in the backtest (`--news`), on the symbols with news: CRPS, coverage, MASE,
-      p_up AUC with and without, paired by origin with a bootstrap by day; a placebo
-      (sentiment shuffled across days); coverage in news-heavy hours. Adoption rule and
-      results in `decisions.md`
-- [ ] Only if the rule holds: a shadow forecast in each cycle (with and without news, both
-      journaled), the live one with news
+- [x] Ablation (`evaluation/news_ablation.py`), on the 6 stocks with news: base, news,
+      and a placebo (the same news six weeks late), paired, with a bootstrap by day; the
+      rule set before running it (D-059)
+- [x] Result: CRPS 0.4% better with news, but as much with the placebo: the rule says no,
+      the news stay out of the forecast (D-059)
+- ~~Only if the rule holds: a shadow forecast in each cycle (with and without news, both
+      journaled), the live one with news~~ (the rule did not hold)
 - [ ] A `get_news` tool for the agent, and the news on the cycle page
 - [ ] End-of-day reflection (D-022): dropped for the assignment week
 

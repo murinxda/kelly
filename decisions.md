@@ -1645,3 +1645,25 @@ reflection is dropped (D-022).
 - **Why a rule first:** with 3 variants, 6 symbols and several metrics, some difference
   will look good by chance. Writing the bar before seeing the numbers keeps the choice
   honest; CRPS is the score that judges what Kelly uses (the whole range, D-025).
+- **First run** (2026-12-11, 60 sessions from 2026-09-18, 173 origins, 1,038 forecasts per
+  variant, 58 days, 28 minutes): **the rule says no; the news stay out of the forecast.**
+
+  | | CRPS (bps) | 80% coverage | MASE | p_up AUC |
+  |---|---|---|---|---|
+  | base | 75.00 | 0.831 | 2.265 | 0.513 |
+  | news | 74.68 | 0.827 | 2.259 | 0.517 |
+  | placebo (6 weeks late) | 74.56 | 0.827 | 2.259 | 0.513 |
+
+  1. CRPS improves beyond noise: news − base = −0.32 bps, interval [−0.66, −0.04]. Passed.
+  2. Coverage moves by 0.004. Passed.
+  3. **The placebo does as well:** placebo − base = −0.44 bps, interval [−1.07, −0.02],
+     and news − placebo = +0.12 bps, interval [−0.17, +0.52]. Failed: news six weeks late
+     help as much as news on time, so the gain (0.4% of the CRPS) comes from Timestral
+     having one more covariate of that shape, not from what the news say when they say
+     it. The same on 5 of the 6 stocks (NVDA most: −1.28 with news, −1.65 late).
+  - p_up still has no direction with news (AUC 0.517).
+  - Busiest quarter of origins (top `news_attention`): news − base −0.60 bps, interval
+    [−1.45, +0.04]; placebo −0.32 [−0.91, +0.21]. A lean the same way, within the noise.
+  - The news step is still built and tested (fetch, scores, covariates), and the rule can
+    be run again on more sessions or a new prompt version: `python -m
+    kelly.evaluation.news_ablation`.
