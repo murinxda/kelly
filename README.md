@@ -18,7 +18,7 @@ Three times per trading day (10:20, 12:20 and 15:20 New York time), the worker r
 **cycle**:
 
 1. **Forecast:** Timestral forecasts the next 7 session hours of each symbol of the
-   universe (9 ETFs and stocks), as quantiles; the code turns them into signals (median
+   universe (6 ETFs and 6 stocks), as quantiles; the code turns them into signals (median
    price, probability of a rise, range).
 2. **Decide:** Mistral Large 4 reads the signals, the positions and its earlier theses, may
    call tools (a symbol's full forecast, its recent decisions), and submits target

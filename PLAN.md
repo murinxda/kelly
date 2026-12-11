@@ -32,8 +32,8 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 ### Universe and cadence
 
-- About 8–10 liquid US ETFs and large caps (e.g. SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT,
-  NVDA). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
+- 12 liquid US ETFs and large caps: SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT, NVDA, and
+  JPM, LLY, WMT outside tech (D-057). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
 - Hourly bars. The agent decides about 3 times per trading day (after the open, midday, before
   the close), so about 15–20 real decisions in the week.
 
@@ -408,6 +408,10 @@ trading.
 ### 11f. `kelly-avatar` — Kelly's portrait
 - [x] The avatar and the favicon: the bust of a generated illustration (Kelly in a blue
       "K" shirt, a rising green arrow) in place of the drawn SVG portrait
+
+### 11g. `wider-universe` — beyond tech
+- [x] JPM, LLY and WMT join the universe: finance, health and consumer staples, each with
+      news before about 90% of the cycles (for step 13); all easy to borrow (D-057)
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
