@@ -39,8 +39,10 @@ baselines (D-028); live calibration checks the forecasts Kelly actually saw (D-0
 rationale check looks up every number Kelly cites (D-052); the return is compared with
 SPY held at Kelly's own net exposure (D-053).
 
-**Not built yet.** The news step is in progress (step 13, D-002); the end-of-day
-reflection is dropped (D-022).
+**Tested, not kept.** News scored by Mistral Small 4 (D-058, D-059) and earnings dates
+(D-060, D-061) were each tested as Timestral covariates against a placebo, under a rule set
+before the run; neither passed, so neither is used live (D-062). The end-of-day reflection
+is dropped (D-022).
 
 ---
 

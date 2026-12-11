@@ -3,7 +3,7 @@ name = "kelly"
 version = "0.1.0"
 description = "Kelly: autonomous paper-trading agent powered by Timestral and Mistral"
 authors = [
-    { name = "Ludovic", email = "ludovic.auberger@gmail.com" }
+    { name = "Ludovic Auberger", email = "ludovic.auberger@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
