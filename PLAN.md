@@ -452,8 +452,8 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
 - [x] Earnings dates from the SEC (`scripts/earnings_dates.py`): each 8-K with item 2.02
       of the 6 stocks, its acceptance time (UTC, read in New York time) saying before the
       open or after the close; 49 releases since 2025-01-01
-- [ ] The dates kept by hand in `data/calendar.py`, as the session the price reacts in
-      (the next one for results after the close), with tests
+- [x] The dates kept by hand in `data/calendar.py`, as the session the price reacts in
+      (the next one for results after the close), with tests (D-060)
 - [ ] An `earnings_day` flag per symbol in the known-future covariates (0 for the ETFs);
       the pipeline and the backtest pass the symbol
 - [ ] Ablation on a longer window (about 250 sessions, about 24 releases), with and

@@ -314,6 +314,7 @@ SPY held at Kelly's own net exposure (D-053).
     in the next morning's first bar.
 - **Not yet:** earnings dates (none for the universe in the assignment week; needed for
   backtests). Planned with the news covariates (step 13).
+  *Update 2026-12-11: the earnings dates are kept by hand from the SEC (D-060).*
 
 ## D-019 — Timestral forecasts prices, not returns
 
@@ -1569,3 +1570,31 @@ SPY held at Kelly's own net exposure (D-053).
 - **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
   of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
   to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
+
+## D-060 — Earnings dates from the SEC, as the session the price reacts in
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `data/calendar.py` keeps, per stock, the sessions its price reacts to its
+  earnings (`EARNINGS_REACTIONS`, 49 from January 2025 to November 2026). They come from
+  each 8-K with item 2.02 ("Results of Operations") at the SEC, printed by
+  `scripts/earnings_dates.py`, and are copied by hand like the FOMC dates (D-018). Results
+  before the open move that day's session; results after the close, the next one.
+- **Why:**
+  - Earnings move a stock more than any other scheduled event, and their dates are known
+    months ahead: a known-future covariate, the case where ranges matter most (D-025).
+  - **The SEC, not the news:** the 8-K is the official record, filed minutes after the
+    release, and its acceptance time says before the open or after the close. The news
+    feed misdates results (an article on NVIDIA's results dated two months early).
+  - **The acceptance time is in UTC**, though the SEC's format looks local: Apple's
+    results read 21:30 in winter and 20:30 in summer, 16:30 in New York both times. Read
+    in New York time, JPM (about 6:30), LLY (7:05) and WMT (6:58) release before the
+    open; AAPL (16:30), MSFT (16:05) and NVDA (16:20) after the close.
+  - **Hand-kept,** so a cycle never calls the SEC (one failure point less), and the SEC
+    asks every automated client for a contact address: the script reads it from
+    `SEC_USER_AGENT`, never from the repository.
+- **Limits:**
+  - The list ends in November 2026; the next releases come from mid-January 2027. Run
+    the script again to extend it.
+  - LLY's 2025-01-14 filing is a revenue pre-announcement at 9:05, not a quarterly
+    release: kept, it moved the price the same way.
+  - A reaction session on a market holiday is not checked by the script (none in the 49).
