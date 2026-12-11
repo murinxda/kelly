@@ -11,6 +11,7 @@ closes that followed. Baselines:
 """
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -116,15 +117,18 @@ def run_backtest(
     data: StockHistoricalDataClient,
     forecaster: "TimestralForecaster",
     today: date,
+    symbols: tuple[str, ...] = UNIVERSE,
+    extra_past: Callable[[str, pd.DatetimeIndex], pd.DataFrame] | None = None,
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
-    origin only. Data is fetched once; each forecast slices it at its origin."""
+    origin only. Data is fetched once; each forecast slices it at its origin.
+    `extra_past(symbol, context)` adds past covariates, for the news ablation (D-059)."""
     # Twelve weeks of origins, plus the live context before the first one.
     start = today - timedelta(days=HISTORY_DAYS + 2 * TEST_SESSIONS)
     calendar_end = today + timedelta(days=10)
     bar_starts = session_bar_starts(trading, start, calendar_end)
     early_closes, before_holidays = holiday_flags(trading, start, calendar_end)
-    bars = get_hourly_bars(data, UNIVERSE, bar_starts[bar_starts.date <= today])
+    bars = get_hourly_bars(data, symbols, bar_starts[bar_starts.date <= today])
     fred = get_fred_series(FRED_SERIES, start - timedelta(days=30))
 
     local = bar_starts.tz_convert(NEW_YORK)
@@ -134,7 +138,7 @@ def run_backtest(
     rows = []
     for origin in origins:
         future = bar_starts[bar_starts >= origin][:HORIZON]
-        for symbol in UNIVERSE:
+        for symbol in symbols:
             symbol_bars = bars.loc[symbol]
             timestamps = pd.DatetimeIndex(symbol_bars.index)
             # The live context: HISTORY_DAYS of bars, all before the origin.
@@ -148,11 +152,14 @@ def run_backtest(
                 continue  # the outcome is not known yet (or a bar is missing)
             if len(closes) <= HORIZON:
                 continue  # too short for the baselines (only at the start of the data)
+            past = align_to_bars(fred, context)
+            if extra_past is not None:
+                past = pd.concat([past, extra_past(symbol, context)], axis=1)
             forecast = forecast_prices(
                 forecaster,
                 closes,
                 HORIZON,
-                past=align_to_bars(fred, context),
+                past=past,
                 known=known_covariates(
                     pd.DatetimeIndex(context.append(future)),
                     early_closes,

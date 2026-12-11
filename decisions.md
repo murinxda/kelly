@@ -39,7 +39,8 @@ baselines (D-028); live calibration checks the forecasts Kelly actually saw (D-0
 rationale check looks up every number Kelly cites (D-052); the return is compared with
 SPY held at Kelly's own net exposure (D-053).
 
-**Not built.** The news step and the end-of-day reflection (step 13, D-002, D-022).
+**Not built yet.** The news step is in progress (step 13, D-002); the end-of-day
+reflection is dropped (D-022).
 
 ---
 
@@ -62,6 +63,16 @@ SPY held at Kelly's own net exposure (D-053).
   reasoning with tools; Small 4 is cheap enough to run over many news articles. The $20 of
   credit covers the week comfortably.
 - *Update 2026-12-10: the news step (step 13) is not built, so Small 4 is not used yet.*
+- *Update 2026-12-11 (Proposed): Small 4 (`mistral-small-2603`, the dated id so a kept
+  score keeps meaning one model) scores each article for its stock: sentiment from -1 to 1
+  and relevance from 0 to 1, in structured output, at temperature 0, one call per article
+  and symbol (`data/news_scores.py`). Cost is no longer the reason: the 60 sessions hold
+  about 1,200 articles, about 0.1M tokens. Small 4 because the task is short and needs no
+  reasoning; no comparison with Large 4 was run. The prompt has no date, so what the model
+  may know of the days after weighs less. First scores lean positive (a partnership
+  announcement at +0.8), and the model does not know the price (a price target below the
+  stock's price read as good news): the ablation will say whether the scores carry
+  anything; a new prompt version would be scored next to this one.*
 
 ## D-003 — Long/short book instead of long-only
 
@@ -1603,3 +1614,128 @@ SPY held at Kelly's own net exposure (D-053).
 - **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
   of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
   to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
+
+## D-058 — News as two past covariates: sentiment against the usual tone, and attention
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `data/news_covariates.py` turns a symbol's scored articles (D-002) into two
+  past covariates per hourly bar, for Timestral:
+  - **`news_sentiment`:** each article counts as its relevance × (its sentiment − the
+    mean sentiment of the symbol's earlier articles), summed in its bar.
+  - **`news_attention`:** log(1 + articles).
+  - Both **fade by half every session** (7 bars), counted in bars, so a night does not
+    fade them.
+  - An article belongs to the **first bar that closes after it was published**: news of
+    the night lands on the next session's first bar, and an article at 15:00 sharp
+    misses the bar that closed then. No bar sees an article before it came out.
+- **Why:**
+  - **Centred on the symbol's own past.** Mistral's scores lean positive, and by symbol
+    (NVDA about +0.5, JPM +0.15 on 3,400 articles): a raw sentiment would mostly measure
+    how much a stock is in the news, which `news_attention` already says. Only the
+    earlier articles set the mean, so no bar uses a later score. Over the last 180 days
+    the centred sentiment averages between −0.44 (NVDA) and +0.26 (WMT).
+  - **Relevance as a weight:** an article mostly about something else counts less.
+  - **A sum that fades,** not a mean over a window: a run of bad news weighs more than
+    one, and a news is not dropped at once when a window passes it.
+  - **Attention apart from sentiment:** busy hours may move a stock more, whatever the
+    tone; the ablation can tell the two apart.
+- **Limits:**
+  - Alpaca's news start on **2026-04-29**. Live, the 180-day context is covered; in the
+    backtest, the first origins' context begins about six weeks earlier, with both
+    covariates at 0 there. The same context goes into both arms of the ablation.
+  - The ETFs get no news: their covariates are always 0 (D-057).
+  - The half-life of one session is a guess, not tuned: tuning it on the backtest would
+    fit the noise of one window.
+- **Alternatives:** the mean sentiment of the last 24 hours (a hard cut, and the
+  positive lean stays); sentiment as scored, uncentred (measures volume more than tone);
+  one covariate only (sentiment × attention: the ablation could not tell which one helps).
+
+## D-059 — News ablation: the rule to adopt news, set before running it
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `evaluation/news_ablation.py` runs the backtest of D-028 three times on the
+  6 stocks with news (the ETFs have none, D-057), same 60 sessions, same origins, same
+  context and covariates, and only the news changing:
+  - **base:** as live today, no news;
+  - **news:** plus the two covariates of D-058, computed at each origin from the context
+    only, exactly as live would;
+  - **placebo:** the same news, **six weeks late** (each article dated 42 days after it
+    came out): the same series and distribution, at the wrong time, and still only past
+    information. If the placebo helps as much as the news, the gain is not the news.
+  - Scores per (origin, symbol, step ahead), paired across the three runs. Uncertainty by
+    a **bootstrap by day**: the days are drawn with replacement (2,000 times), each with
+    all its origins, symbols and steps, since these move together within a day.
+- **The rule, fixed before the first run.** News go into the live forecast only if all
+  three hold:
+  1. **CRPS improves beyond noise:** the mean of (CRPS news − CRPS base) is below 0,
+     and so is the upper end of its 95% bootstrap interval.
+  2. **The ranges stay calibrated:** the 80% range's coverage with news is within 0.02
+     of the base's.
+  3. **The placebo does not explain it:** the placebo's 95% interval for the same
+     difference contains 0.
+  Otherwise the news stay out of the forecast, and the result is reported as it is, like
+  p_up's (D-028). Reported but not in the rule: MASE, p_up's AUC, and the same
+  differences on the origins with the most news (top quarter of `news_attention`).
+- **Why a rule first:** with 3 variants, 6 symbols and several metrics, some difference
+  will look good by chance. Writing the bar before seeing the numbers keeps the choice
+  honest; CRPS is the score that judges what Kelly uses (the whole range, D-025).
+- **First run** (2026-12-11, 60 sessions from 2026-09-18, 173 origins, 1,038 forecasts per
+  variant, 58 days, 28 minutes): **the rule says no; the news stay out of the forecast.**
+
+  | | CRPS (bps) | 80% coverage | MASE | p_up AUC |
+  |---|---|---|---|---|
+  | base | 75.00 | 0.831 | 2.265 | 0.513 |
+  | news | 74.68 | 0.827 | 2.259 | 0.517 |
+  | placebo (6 weeks late) | 74.56 | 0.827 | 2.259 | 0.513 |
+
+  1. CRPS improves beyond noise: news − base = −0.32 bps, interval [−0.66, −0.04]. Passed.
+  2. Coverage moves by 0.004. Passed.
+  3. **The placebo does as well:** placebo − base = −0.44 bps, interval [−1.07, −0.02],
+     and news − placebo = +0.12 bps, interval [−0.17, +0.52]. Failed: news six weeks late
+     help as much as news on time, so the gain (0.4% of the CRPS) comes from Timestral
+     having one more covariate of that shape, not from what the news say when they say
+     it. The same on 5 of the 6 stocks (NVDA most: −1.28 with news, −1.65 late).
+  - p_up still has no direction with news (AUC 0.517).
+  - Busiest quarter of origins (top `news_attention`): news − base −0.60 bps, interval
+    [−1.45, +0.04]; placebo −0.32 [−0.91, +0.21]. A lean the same way, within the noise.
+  - The news step is still built and tested (fetch, scores, covariates), and the rule can
+    be run again on more sessions or a new prompt version: `python -m
+    kelly.evaluation.news_ablation`.
+- **Diagnostic: is the placebo a real placebo?** (2026-12-11, same run plus a fourth
+  variant, 38 minutes; not in the rule, which stays as it is.) Six weeks late, the news
+  still say how much each stock is in the news, a slow level that could track its
+  volatility. So a **noise** variant: the same articles and scores, each at a random time
+  between the first and last article of its stock (fixed seed).
+  - **Noise helps as much:** noise − base = −0.31 bps, interval [−0.82, +0.08]; news −
+    noise = −0.01 [−0.39, +0.37]; placebo − noise = −0.13 [−0.42, +0.15]. On time, late
+    or at random, the news covariates do the same.
+  - So the 0.3–0.4 bps gain is Timestral's response to **one more covariate of this
+    shape**, not information in the news, not even their slow level. The rule's no
+    stands, now explained.
+  - Timestral is deterministic: base, news and placebo scored exactly as in the first
+    run (largest difference 0.0).
+
+## D-062 — Experiments apart from the code Kelly runs
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** code that measures an idea without being used live lives in
+  `kelly/experiments/` (and its tests in `tests/experiments/`), one package per
+  experiment. The news one (D-057 to D-059) moved there: `data/news.py` →
+  `experiments/news/fetch.py`, `data/news_scores.py` → `scores.py`,
+  `data/news_covariates.py` → `covariates.py`, `evaluation/news_ablation.py` →
+  `ablation.py`, `scripts/news_coverage.py` → `coverage.py`, and the `news_score` table
+  with its queries from the journal → `store.py`. The paths in D-002, D-057 to D-059 are
+  the old ones.
+- **Why:**
+  - **What runs live is what a reader of `kelly/` sees.** A rejected experiment in
+    `data/` or `journal/` looks like part of Kelly; in `experiments/` it reads as what it
+    is, kept so it can be rerun and checked.
+  - **Enforced, not by convention:** a test fails if any module outside
+    `kelly/experiments/` imports it, so no cycle can run an experiment's code.
+  - **No experiment table in production:** `news_score` has its own SQLModel metadata.
+    `make_engine` (every cycle, the API) creates only the journal's tables; only
+    `make_store`, run by the experiment, creates `news_score`, in the database it is
+    pointed at (the local one).
+- **What stays shared:** `evaluation/backtest.py`, the documented evaluation, keeps a
+  generic `extra_past` hook (off by default) that the news ablation uses; it knows
+  nothing of news.
