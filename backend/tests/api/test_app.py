@@ -168,6 +168,35 @@ def test_position_without_thesis_or_stop_is_still_shown(api: TestClient) -> None
         None,
         None,
     )
+    assert gld["closed_in"] is None  # no cycle decided on GLD: not Kelly's
+
+
+def test_position_left_by_a_partly_filled_close_names_its_cycle(
+    api: TestClient, engine: Engine
+) -> None:
+    # Cycle 2 decided GLD flat, and its close filled only partly: 2 shares are left.
+    flat = Decision(
+        symbol="GLD",
+        direction="flat",
+        size=0.0,
+        confidence=0.5,
+        rationale="no edge left",
+        approved_size=0.0,
+        approved_direction="flat",
+    )
+    cycle_id = save_cycle(
+        engine,
+        Cycle(
+            started_at=datetime(2026, 12, 10, 15, 20, tzinfo=UTC),
+            status="done",
+            decisions=[held("XLE", "short"), held("XLV", "long"), flat],
+        ),
+    )
+
+    xle, _, gld = api.get("/portfolio").json()["positions"]
+
+    assert (gld["thesis"], gld["closed_in"]) == (None, cycle_id)
+    assert (xle["thesis"]["cycle_id"], xle["closed_in"]) == (cycle_id, None)
 
 
 def test_spy_last_trade_is_read_from_market_data() -> None:

@@ -49,7 +49,7 @@ export default function PositionsTable({
         <span className="hidden text-right md:block">Stop</span>
         <span className="hidden md:block">Thesis</span>
       </div>
-      {positions.map(({ position, stop, thesis }) => (
+      {positions.map(({ position, stop, thesis, closed_in }) => (
         <details key={position.symbol} className="group border-b border-zinc-100 dark:border-zinc-900">
           <summary className="grid cursor-pointer list-none grid-cols-[0.75rem_3.5rem_3rem_3.5rem_1fr] md:grid-cols-[1rem_4rem_4rem_4rem_6rem_6rem_1fr] items-baseline gap-x-2 gap-y-1 py-2 md:gap-x-3 tabular-nums">
             {/* Opens to the agent's reasoning. */}
@@ -75,6 +75,10 @@ export default function PositionsTable({
                     </>
                   )}
                 </>
+              ) : closed_in != null ? (
+                // A flat decision whose close filled only partly: the next cycle closes
+                // the rest (D-057).
+                `closing: cycle ${closed_in} decided flat, its close filled partly`
               ) : (
                 "no thesis: not opened by Kelly"
               )}

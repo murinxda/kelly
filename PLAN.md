@@ -474,8 +474,8 @@ cancels the rest: a flat decision can leave shares, an opening stays short of it
 - [x] Openings fill whole at a capped price: a DAY limit order, cancelled after the wait
       (chosen from a test on the test paper account: IOC filled 51/100, DAY 100/100); the
       price check (D-032) stays
-- [ ] Dashboard: a position left by a partly filled close says so, not "not opened by
-      Kelly"; the cycle page shows filled against planned shares per order
+- [x] Dashboard: a position left by a partly filled close says so, not "not opened by
+      Kelly" (the cycle page already shows filled against planned shares per order)
 - [ ] `decisions.md`: D-057, the attempts and the market finish for closes
 
 Presentation prep happens outside the repository.

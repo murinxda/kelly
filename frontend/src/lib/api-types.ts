@@ -361,6 +361,8 @@ export interface components {
             position: components["schemas"]["Position"];
             stop: components["schemas"]["RestingStop"] | null;
             thesis: components["schemas"]["Decision"] | null;
+            /** Closed In */
+            closed_in?: number | null;
         };
         /** LiveCalibration */
         LiveCalibration: {

@@ -14,7 +14,7 @@ from kelly.execution.broker import (
 )
 from kelly.execution.orders import get_resting_stops
 from kelly.journal.models import Decision
-from kelly.journal.queries import latest_theses
+from kelly.journal.queries import latest_theses, recent_cycles
 from kelly.risk.engine import MAX_GROSS, MAX_NET
 from kelly.risk.stops import RestingStop
 
@@ -24,6 +24,9 @@ class HeldPosition(BaseModel):
     stop: RestingStop | None  # the trailing stop resting at Alpaca, if any
     # None: a position no thesis explains (one Kelly does not manage, or a journal gap).
     thesis: Decision | None
+    # The cycle that decided flat, when the position is still held: its close filled only
+    # partly, and the next cycle closes the rest (D-057).
+    closed_in: int | None = None
 
 
 class Portfolio(BaseModel):
@@ -47,6 +50,12 @@ def read_portfolio(
     positions = get_positions(client)
     stops = get_resting_stops(client)
     theses = latest_theses(engine)
+    cycles = recent_cycles(engine, 1)
+    flats = {
+        d.symbol: d.cycle_id
+        for d in (cycles[0].decisions if cycles else [])
+        if (d.approved_direction or d.direction) == "flat"
+    }
     gross, net = exposure(weights(positions, equity).values())
     return Portfolio(
         equity=equity,
@@ -57,7 +66,10 @@ def read_portfolio(
         spy=spy,
         positions=[
             HeldPosition(
-                position=p, stop=stops.get(p.symbol), thesis=theses.get(p.symbol)
+                position=p,
+                stop=stops.get(p.symbol),
+                thesis=theses.get(p.symbol),
+                closed_in=flats.get(p.symbol),
             )
             for p in positions
         ],
