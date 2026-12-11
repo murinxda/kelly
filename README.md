@@ -176,7 +176,8 @@ uv run mypy src tests scripts
 ## Evaluation
 
 Are Kelly's decisions sound? Four scripts, run by hand from `backend/`; the dashboard's
-Evaluation page (`/evaluation` in the API) shows the same numbers.
+Evaluation page (`/evaluation` in the API) shows the same numbers. Whether news improve
+the forecasts is tested [below](#news-do-they-make-the-forecasts-better).
 
 The **backtest** replays Timestral at the cycle hours of the last 60 sessions and scores
 it against naive baselines (D-028). It takes about 14 minutes of Timestral, too long for
@@ -203,6 +204,59 @@ uv run python -m kelly.evaluation.benchmark
 
 On the production journal, run them on the server, e.g.
 `docker compose run --rm worker python -m kelly.evaluation.calibration`.
+
+### News: do they make the forecasts better?
+
+Kelly can turn news into covariates for Timestral, and tests whether they help before
+using them. They do not, so **the live cycle does not use news**.
+
+**How it works** (`decisions.md`, D-057 to D-059):
+
+1. **Fetch:** Alpaca's news API (`data/news.py`). It tags articles with the 6 stocks, 2 to 4
+   a session each, and none with the ETFs. The feed starts on 2026-04-29.
+2. **Score:** Mistral Small 4 scores each article for its stock: sentiment from -1 to 1,
+   relevance from 0 to 1, as structured output, with no date in the prompt
+   (`data/news_scores.py`, D-002). Scores are kept in the journal (`news_score`), so each
+   article is scored once.
+3. **Covariates:** per hourly bar, the sentiment against the stock's own earlier mean
+   (the scores lean positive), times relevance, and log(1 + articles); both halve every
+   session. An article counts from the first bar that closes after it
+   (`data/news_covariates.py`, D-058).
+4. **Ablation:** the backtest on the 6 stocks, run with and without the news, and with a
+   placebo (the same news six weeks late). Scores are paired by origin, and the
+   difference gets a 95% interval from a bootstrap by day. **The rule to adopt news was
+   committed before the first run** (D-059): CRPS better beyond noise, coverage within
+   0.02, and no gain from the placebo. A fourth variant, the news at random times, is a
+   diagnostic outside the rule (`evaluation/news_ablation.py`).
+
+**Reproduce it locally.** It needs the backend set up as in [Run locally](#run-locally):
+Alpaca and Mistral keys in `backend/.env`, and the Timestral weights. The scores go to
+the journal at `DATABASE_URL` (the local SQLite file by default).
+
+```bash
+cd backend
+uv run python scripts/news_coverage.py                 # articles per symbol, seconds
+uv run python -m kelly.data.news_scores 270            # ~3,400 articles, ~26 min, a few cents
+uv run python -m kelly.evaluation.news_ablation --csv news_ablation.csv   # ~40 min
+```
+
+Scoring skips the articles already scored, so it can be stopped and run again. The
+ablation covers the last 60 sessions: run on another day, its numbers will differ. It
+prints each variant's scores, the busiest quarter of origins, and the rule's verdict.
+
+**Conclusion** (run of 2026-12-11, 1,038 forecasts per variant):
+
+| | CRPS (bps) | Against the base | 95% interval |
+|---|---|---|---|
+| Base, no news | 75.00 | | |
+| News | 74.68 | -0.32 | [-0.66, -0.04] |
+| Placebo, six weeks late | 74.56 | -0.44 | [-1.07, -0.02] |
+| Noise, random times | 74.69 | -0.31 | [-0.82, +0.08] |
+
+The news improve CRPS a little, but news six weeks late, or at random times, improve it
+as much. The gain is Timestral's response to one more covariate of that shape, not
+information in the news. The rule says no: **the news stay out of the forecast**.
+Coverage holds (0.83), and p_up still has no direction with news (AUC 0.51).
 
 ## Frontend
 
