@@ -106,7 +106,7 @@ changes, orders, fills and unfilled quantities. Any decision can be audited and 
 
 ### News covariates (bonus)
 
-- Sources: Alpaca news API and GDELT.
+- Source: Alpaca news API (it tags only AAPL, MSFT and NVDA in the universe; step 13).
 - Mistral Small 4 extracts per-symbol sentiment and events (structured output).
 - Sentiment becomes a **past** covariate. Scheduled events found in the news (earnings,
   guidance dates) become **known-future** covariates.
@@ -438,13 +438,28 @@ trading.
       hours once known (D-051)
 - [x] Actual closes on the fans, 2/2: the cycle page draws them over the fans
 
-### 13. `news-and-reflection` — bonus, optional
-- [ ] Fetch news (Alpaca news API, GDELT)
-- [ ] Mistral Small 4 extracts sentiment and events per symbol (structured output)
-- [ ] Sentiment as a past covariate, scheduled events as known-future covariates
-- [ ] News shown in the cycle detail
-- [ ] End-of-day reflection: after the close, Kelly reviews its day (and the day's news);
-      saved in the journal and shown to the next cycles (D-022)
+### 13. `news` — bonus, optional
+The question: do news make Timestral's forecasts better (ranges, direction)? Answered by
+the backtest, with a rule set before running it; adopted live only if it holds.
+- [x] Coverage first (`scripts/news_coverage.py`): over the 60 sessions, Alpaca news tags
+      no article with SPY, XLK, XLF, XLE or XLV and 4 with QQQ; AAPL, MSFT and NVDA get
+      about 4 a session (news in the 24 hours before 92–99% of origins), one source, one
+      symbol each, 62% published outside market hours; scoring them all is about 0.04M
+      tokens. GDELT dropped
+- [ ] Fetch news (`data/news.py`), tested with a mocked client
+- [ ] Mistral Small 4 scores each article for its symbol (sentiment, relevance; structured
+      output), cached in the journal by article and prompt version: live and backtest read
+      the same scores
+- [ ] Hourly past covariates per symbol: decayed sentiment and log(1 + articles), from
+      articles published before each bar's close (overnight news lands on the first bar)
+- [ ] Ablation in the backtest (`--news`), on the symbols with news: CRPS, coverage, MASE,
+      p_up AUC with and without, paired by origin with a bootstrap by day; a placebo
+      (sentiment shuffled across days); coverage in news-heavy hours. Adoption rule and
+      results in `decisions.md`
+- [ ] Only if the rule holds: a shadow forecast in each cycle (with and without news, both
+      journaled), the live one with news
+- [ ] A `get_news` tool for the agent, and the news on the cycle page
+- [ ] End-of-day reflection (D-022): dropped for the assignment week
 
 ### 14. `hardening` — ready to hand over
 - [x] Retries, 1/2: a Mistral call that gets a 429 or 5xx, or loses its connection, is
