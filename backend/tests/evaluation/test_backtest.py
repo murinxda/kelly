@@ -59,7 +59,6 @@ def test_run_backtest_forecasts_from_the_past_only(
         [day + pd.Timedelta(hours=hour) for day in days for hour in range(14, 21)],
         tz="UTC",
     )
-    monkeypatch.setattr(backtest, "UNIVERSE", ("SPY",))
     monkeypatch.setattr(backtest, "session_bar_starts", lambda *args: bar_starts)
     monkeypatch.setattr(backtest, "holiday_flags", lambda *args: (set(), set()))
     fred = pd.DataFrame({"VIXCLS": [20.0]}, index=pd.to_datetime(["2026-11-25"]))
@@ -88,7 +87,7 @@ def test_run_backtest_forecasts_from_the_past_only(
     monkeypatch.setattr(backtest, "forecast_prices", fake_forecast)
 
     records = backtest.run_backtest(
-        MagicMock(), MagicMock(), MagicMock(), days[-1].date()
+        MagicMock(), MagicMock(), MagicMock(), days[-1].date(), symbols=("SPY",)
     )
 
     # Origins at 10:00, 12:00 and 15:00 New York, kept when the context has more than 7

@@ -11,6 +11,7 @@ closes that followed. Baselines:
 """
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -121,25 +122,35 @@ def run_backtest(
     data: StockHistoricalDataClient,
     forecaster: "TimestralForecaster",
     today: date,
+    symbols: tuple[str, ...] = UNIVERSE,
+    sessions: int = TEST_SESSIONS,
+    earnings: dict[str, set[date]] = EARNINGS_REACTIONS,
+    origin_hours: tuple[int, ...] = ORIGIN_HOURS,
+    keep: Callable[[str, pd.DatetimeIndex], bool] | None = None,
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
-    origin only. Data is fetched once; each forecast slices it at its origin."""
-    # Twelve weeks of origins, plus the live context before the first one.
-    start = today - timedelta(days=HISTORY_DAYS + 2 * TEST_SESSIONS)
+    origin only. Data is fetched once; each forecast slices it at its origin.
+    `symbols`, `sessions`, `earnings` (the reaction sessions per stock) and
+    `origin_hours` are the live ones by default; the earnings ablation changes them, and
+    forecasts only the (symbol, future bars) that `keep` accepts (D-061)."""
+    # The sessions of origins, plus the live context before the first one.
+    start = today - timedelta(days=HISTORY_DAYS + 2 * sessions)
     calendar_end = today + timedelta(days=10)
     bar_starts = session_bar_starts(trading, start, calendar_end)
     early_closes, before_holidays = holiday_flags(trading, start, calendar_end)
-    bars = get_hourly_bars(data, UNIVERSE, bar_starts[bar_starts.date <= today])
+    bars = get_hourly_bars(data, symbols, bar_starts[bar_starts.date <= today])
     fred = get_fred_series(FRED_SERIES, start - timedelta(days=30))
 
     local = bar_starts.tz_convert(NEW_YORK)
-    sessions = sorted({day for day in local.date if day <= today})[-TEST_SESSIONS:]
-    origins = bar_starts[np.isin(local.date, sessions) & local.hour.isin(ORIGIN_HOURS)]
+    days = sorted({day for day in local.date if day <= today})[-sessions:]
+    origins = bar_starts[np.isin(local.date, days) & local.hour.isin(origin_hours)]
 
     rows = []
     for origin in origins:
         future = bar_starts[bar_starts >= origin][:HORIZON]
-        for symbol in UNIVERSE:
+        for symbol in symbols:
+            if keep is not None and not keep(symbol, future):
+                continue
             symbol_bars = bars.loc[symbol]
             timestamps = pd.DatetimeIndex(symbol_bars.index)
             # The live context: HISTORY_DAYS of bars, all before the origin.
@@ -162,7 +173,7 @@ def run_backtest(
                     pd.DatetimeIndex(context.append(future)),
                     early_closes,
                     before_holidays,
-                    EARNINGS_REACTIONS.get(symbol),
+                    earnings.get(symbol),
                 ),
             )
             for row in score_forecast(forecast, closes, actuals):
