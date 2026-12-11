@@ -81,15 +81,23 @@ def test_run_backtest_forecasts_from_the_past_only(
         known: pd.DataFrame,
     ) -> pd.DataFrame:
         calls.append((past.index, known.index))
-        columns.append(list(known.columns))
+        columns.append((list(past.columns), list(known.columns)))
         last = context_closes[-1]  # median at the last close, a 2-wide 80% range
         steps = pd.RangeIndex(1, horizon + 1, name="step")
         return pd.DataFrame({0.1: last - 1.0, 0.5: last, 0.9: last + 1.0}, index=steps)
 
     monkeypatch.setattr(backtest, "forecast_prices", fake_forecast)
 
+    def extra_past(symbol: str, context: pd.DatetimeIndex) -> pd.DataFrame:
+        return pd.DataFrame({"news": 0.0}, index=context)
+
     records = backtest.run_backtest(
-        MagicMock(), MagicMock(), MagicMock(), days[-1].date(), symbols=("SPY",)
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        days[-1].date(),
+        symbols=("SPY",),
+        extra_past=extra_past,
     )
 
     # Origins at 10:00, 12:00 and 15:00 New York, kept when the context has more than 7
@@ -107,7 +115,8 @@ def test_run_backtest_forecasts_from_the_past_only(
     assert (records["mase_timestral"] == records["step"]).all()
     assert (records["in80_timestral"] == (records["step"] <= 1)).all()
     assert (records["went_up"] == 1.0).all()
-    assert "flag" not in columns[0]
+    assert all(past == ["VIXCLS", "news"] for past, _ in columns)
+    assert "flag" not in columns[0][1]
 
     # An experiment's options: one origin a day, a known covariate added, a day skipped.
     def flag(symbol: str, bars: pd.DatetimeIndex) -> pd.DataFrame:
@@ -121,4 +130,4 @@ def test_run_backtest_forecasts_from_the_past_only(
     )  # fmt: skip
 
     assert list(pd.DatetimeIndex(again["origin"].unique()).day) == [2, 4]
-    assert columns[-1][-1] == "flag"
+    assert columns[-1] == (["VIXCLS"], [*columns[0][1], "flag"])

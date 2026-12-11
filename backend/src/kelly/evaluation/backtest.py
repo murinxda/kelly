@@ -119,6 +119,7 @@ def run_backtest(
     today: date,
     symbols: tuple[str, ...] = UNIVERSE,
     sessions: int = TEST_SESSIONS,
+    extra_past: Callable[[str, pd.DatetimeIndex], pd.DataFrame] | None = None,
     extra_known: Callable[[str, pd.DatetimeIndex], pd.DataFrame] | None = None,
     origin_hours: tuple[int, ...] = ORIGIN_HOURS,
     keep: Callable[[str, pd.DatetimeIndex], bool] | None = None,
@@ -126,8 +127,9 @@ def run_backtest(
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
     origin only. Data is fetched once; each forecast slices it at its origin.
     `symbols`, `sessions` and `origin_hours` are the live ones by default; an experiment
-    changes them, adds known-future covariates with `extra_known(symbol, bars)`, and
-    forecasts only the (symbol, future bars) that `keep` accepts."""
+    changes them, adds covariates with `extra_past(symbol, context)` and
+    `extra_known(symbol, bars)`, and forecasts only the (symbol, future bars) that `keep`
+    accepts (D-062)."""
     # The sessions of origins, plus the live context before the first one.
     start = today - timedelta(days=HISTORY_DAYS + 2 * sessions)
     calendar_end = today + timedelta(days=10)
@@ -159,6 +161,9 @@ def run_backtest(
                 continue  # the outcome is not known yet (or a bar is missing)
             if len(closes) <= HORIZON:
                 continue  # too short for the baselines (only at the start of the data)
+            past = align_to_bars(fred, context)
+            if extra_past is not None:
+                past = pd.concat([past, extra_past(symbol, context)], axis=1)
             bars_ahead = pd.DatetimeIndex(context.append(future))
             known = known_covariates(bars_ahead, early_closes, before_holidays)
             if extra_known is not None:
@@ -167,7 +172,7 @@ def run_backtest(
                 forecaster,
                 closes,
                 HORIZON,
-                past=align_to_bars(fred, context),
+                past=past,
                 known=known,
             )
             for row in score_forecast(forecast, closes, actuals):

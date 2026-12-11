@@ -106,7 +106,7 @@ changes, orders, fills and unfilled quantities. Any decision can be audited and 
 
 ### News covariates (bonus)
 
-- Sources: Alpaca news API and GDELT.
+- Source: Alpaca news API: articles for the 6 stocks, none for the ETFs (step 13, D-057).
 - Mistral Small 4 extracts per-symbol sentiment and events (structured output).
 - Sentiment becomes a **past** covariate. Scheduled events found in the news (earnings,
   guidance dates) become **known-future** covariates.
@@ -438,13 +438,38 @@ trading.
       hours once known (D-051)
 - [x] Actual closes on the fans, 2/2: the cycle page draws them over the fans
 
-### 13. `news-and-reflection` — bonus, optional
-- [ ] Fetch news (Alpaca news API, GDELT)
-- [ ] Mistral Small 4 extracts sentiment and events per symbol (structured output)
-- [ ] Sentiment as a past covariate, scheduled events as known-future covariates
-- [ ] News shown in the cycle detail
-- [ ] End-of-day reflection: after the close, Kelly reviews its day (and the day's news);
-      saved in the journal and shown to the next cycles (D-022)
+### 13. `news` — bonus, optional
+The question: do news make Timestral's forecasts better (ranges, direction)? Answered by
+the backtest, with a rule set before running it; adopted live only if it holds.
+- [x] Coverage first (`scripts/news_coverage.py`): over the 60 sessions, Alpaca news tags
+      no article with SPY, XLK, XLF, XLE or XLV and 4 with QQQ; AAPL, MSFT and NVDA get
+      about 4 a session (news in the 24 hours before 92–99% of origins), one source, one
+      symbol each, 62% published outside market hours; scoring them all is about 0.04M
+      tokens. GDELT dropped
+- [x] Fetch news (`data/news.py`): one article per symbol of ours, by publication time;
+      tested with a mocked client
+- [x] Scores kept in the journal (`news_score`): one row per article, symbol and prompt
+      version, so live and backtest read the same scores and none is paid for twice
+- [x] Mistral Small 4 scores each article for its symbol (sentiment, relevance; structured
+      output), only the articles not scored yet (`python -m kelly.data.news_scores`, D-002)
+- [x] Hourly past covariates per symbol (`data/news_covariates.py`): sentiment against the
+      symbol's earlier mean, times relevance, and log(1 + articles), both halved every
+      session; an article counts from the first bar closing after it (overnight news on
+      the first bar) (D-058)
+- [x] Ablation (`evaluation/news_ablation.py`), on the 6 stocks with news: base, news,
+      and a placebo (the same news six weeks late), paired, with a bootstrap by day; the
+      rule set before running it (D-059)
+- [x] Result: CRPS 0.4% better with news, but as much with the placebo: the rule says no,
+      the news stay out of the forecast (D-059)
+- [x] Diagnostic, not in the rule: a fourth variant with the news at random times helps
+      as much, so the gain is Timestral's response to one more covariate (D-059)
+- ~~Only if the rule holds: a shadow forecast in each cycle (with and without news, both
+      journaled), the live one with news~~ (the rule did not hold)
+- [x] The news code moved to `kelly/experiments/news/`, apart from the code Kelly runs:
+      no cycle imports it (a test checks), its table has its own metadata, so the
+      production journal never gets it (D-062)
+- [ ] A `get_news` tool for the agent, and the news on the cycle page
+- [ ] End-of-day reflection (D-022): dropped for the assignment week
 
 ### 13b. `earnings-dates` — earnings as a known-future event
 Earnings move a stock more than any other scheduled news, and their dates are known
@@ -515,6 +540,21 @@ does one thing, and says in its message which files only moved.
 - [x] Comments keep the why and drop what the code already says
 - [x] `decisions.md` matches the code (no news step yet, statuses up to date), with a
       one-page summary of the decisions that matter
+
+### 16. `partial-fills` — orders that fill whole
+Alpaca's paper account fills an order in pieces (19 of Kelly's 30 production orders filled
+only partly), and an IOC order cancels the rest after the first piece: a flat decision can
+leave shares, an opening stays short of its size.
+- [x] Measure the partial fills in the production journal (a read-only query, run by you)
+- [x] Closes and reductions go as DAY market orders, waited for until filled: a flat
+      decision ends flat (not IOC: an IOC market order also cancels what did not fill)
+- [x] Openings fill whole at a capped price: a DAY limit order, cancelled after the wait
+      (chosen from a test on the test paper account: IOC filled 51/100, DAY 100/100); the
+      price check (D-032) stays
+- [x] Dashboard: a position the last cycle decided flat says it is closing, not "not
+      opened by Kelly" (the cycle page already shows filled against planned shares per
+      order)
+- [x] `decisions.md`: D-057, DAY orders, closes at market, openings at a capped limit
 
 Presentation prep happens outside the repository.
 
