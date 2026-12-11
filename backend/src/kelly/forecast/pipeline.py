@@ -66,7 +66,9 @@ def forecast_universe(
             closes,
             HORIZON,
             past=align_to_bars(fred, context),
-            known=known_covariates(context_and_future, early_closes, before_holidays),
+            known=known_covariates(
+                context_and_future, early_closes, before_holidays, symbol
+            ),
         )
         forecast.attrs["bar_starts"] = [t.isoformat() for t in future]
         forecast.attrs["closes"] = [

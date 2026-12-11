@@ -456,7 +456,7 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
       (the next one for results after the close), with tests (D-060)
 - [x] An `earnings_day` flag per symbol in the known-future covariates (0 for the ETFs),
       passed by the backtest
-- [ ] The flag in the live forecast too: the pipeline passes the symbol (decided before
+- [x] The flag in the live forecast too: the pipeline passes the symbol (decided before
       the ablation, D-060)
 - [ ] Ablation on a longer window (about 250 sessions, about 24 releases), with and
       without the flag, the rule committed before the run

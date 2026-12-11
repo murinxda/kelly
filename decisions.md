@@ -1598,3 +1598,9 @@ SPY held at Kelly's own net exposure (D-053).
   - LLY's 2025-01-14 filing is a revenue pre-announcement at 9:05, not a quarterly
     release: kept, it moved the price the same way.
   - A reaction session on a market holiday is not checked by the script (none in the 49).
+- **Update 2026-12-11 (Proposed): in the live forecast before the ablation.** The
+  pipeline passes each symbol, so Timestral gets `earnings_day` live too, chosen without
+  waiting for the ablation. Until mid-January 2027 the flag is 0 for every symbol, but
+  one more column, even at 0, can move the quantiles a little (the news ablation saw any
+  covariate of that shape shift CRPS, D-059). The ablation measures the flag; if it fails
+  its rule, the flag comes out of the pipeline.

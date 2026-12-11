@@ -77,6 +77,7 @@ def test_forecast_universe(monkeypatch: pytest.MonkeyPatch) -> None:
     assert past["VIXCLS"].tolist() == [20.0] * 14
     assert len(known) == 14 + pipeline.HORIZON
     assert known.index[-1] == BAR_STARTS[-1]  # the future is the 9th's session
+    assert known["earnings_day"].sum() == 0  # SPY, an ETF: no earnings
     # Each forecast carries the bars it forecasts and the closes before them.
     assert forecasts["SPY"].attrs["bar_starts"][0] == "2026-12-09T14:00:00+00:00"
     assert forecasts["SPY"].attrs["closes"][-1] == ["2026-12-08T20:00:00+00:00", 13.0]
