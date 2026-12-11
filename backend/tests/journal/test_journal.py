@@ -7,14 +7,24 @@ from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlmodel import Session
 
-from kelly.journal.models import Cycle, Decision, Fill, TradeOrder, UTCDateTime
+from kelly.journal.models import (
+    Cycle,
+    Decision,
+    Fill,
+    NewsScore,
+    TradeOrder,
+    UTCDateTime,
+)
 from kelly.journal.queries import (
     latest_cycle_id,
     latest_theses,
     load_cycle,
     make_engine,
+    news_scores,
     recent_cycles,
     save_cycle,
+    save_scores,
+    scored_articles,
 )
 from kelly.journal.render import cycle_text
 
@@ -26,6 +36,7 @@ def test_creates_tables(engine: Engine) -> None:
         "decision",
         "trade_order",
         "fill",
+        "news_score",
     }
 
 
@@ -308,3 +319,58 @@ def test_inputs_read_through_the_model_older_cycles_included() -> None:
         Cycle(started_at=old.started_at, status="failed").read_inputs().positions
         is None
     )
+
+
+def score(article_id: int, symbol: str, hour: int, version: str = "v1") -> NewsScore:
+    return NewsScore(
+        article_id=article_id,
+        symbol=symbol,
+        prompt_version=version,
+        published=datetime(2026, 12, 9, hour, tzinfo=UTC),
+        headline=f"headline {article_id}",
+        sentiment=-0.5,
+        relevance=0.9,
+        model="mistral-small",
+    )
+
+
+def test_scored_articles_per_prompt_version(engine: Engine) -> None:
+    save_scores(
+        engine, [score(1, "NVDA", 13), score(1, "AAPL", 13), score(2, "NVDA", 9)]
+    )
+    save_scores(engine, [score(1, "NVDA", 13, version="v2")])
+
+    assert scored_articles(engine, "v1") == {(1, "NVDA"), (1, "AAPL"), (2, "NVDA")}
+    assert scored_articles(engine, "v2") == {(1, "NVDA")}
+    assert scored_articles(engine, "v3") == set()
+
+
+def test_news_scores_in_window_oldest_first(engine: Engine) -> None:
+    save_scores(
+        engine,
+        [
+            score(3, "NVDA", 15),
+            score(1, "NVDA", 13),
+            score(2, "AAPL", 13),
+            score(4, "MSFT", 9),
+        ],
+    )
+    save_scores(engine, [score(5, "NVDA", 14, version="v2")])
+
+    scores = news_scores(
+        engine,
+        "v1",
+        datetime(2026, 12, 9, 10, tzinfo=UTC),
+        datetime(2026, 12, 9, 15, tzinfo=UTC),  # excluded: the 15:00 article is out
+    )
+
+    assert [(s.article_id, s.symbol) for s in scores] == [(2, "AAPL"), (1, "NVDA")]
+    assert scores[0].published == datetime(2026, 12, 9, 13, tzinfo=UTC)
+    assert (scores[0].sentiment, scores[0].relevance) == (-0.5, 0.9)
+
+
+def test_an_article_is_scored_once_per_version(engine: Engine) -> None:
+    save_scores(engine, [score(1, "NVDA", 13)])
+
+    with pytest.raises(IntegrityError):
+        save_scores(engine, [score(1, "NVDA", 13)])

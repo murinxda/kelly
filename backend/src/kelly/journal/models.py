@@ -154,3 +154,20 @@ def is_stop(order: TradeOrder) -> bool:
 
 # Cycles whose decisions reached the account, at least in part.
 TRADED = ("done", "failed_after_orders")
+
+
+class NewsScore(SQLModel, table=True):
+    """An article's score for one symbol, by Mistral Small 4 (step 13). Kept apart from
+    the cycles: scored once, read by every cycle and by the backtest. A new prompt
+    version scores the articles again, next to the old scores."""
+
+    __tablename__ = "news_score"
+
+    article_id: int = Field(primary_key=True)  # Alpaca's article id
+    symbol: str = Field(primary_key=True)
+    prompt_version: str = Field(primary_key=True)
+    published: datetime = Field(sa_type=UTCDateTime, index=True)
+    headline: str
+    sentiment: float  # from -1 (bad for the stock) to 1 (good)
+    relevance: float  # from 0 (only mentions it) to 1 (about it)
+    model: str

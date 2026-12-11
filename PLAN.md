@@ -448,9 +448,10 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       tokens. GDELT dropped
 - [x] Fetch news (`data/news.py`): one article per symbol of ours, by publication time;
       tested with a mocked client
+- [x] Scores kept in the journal (`news_score`): one row per article, symbol and prompt
+      version, so live and backtest read the same scores and none is paid for twice
 - [ ] Mistral Small 4 scores each article for its symbol (sentiment, relevance; structured
-      output), cached in the journal by article and prompt version: live and backtest read
-      the same scores
+      output), only the articles not scored yet
 - [ ] Hourly past covariates per symbol: decayed sentiment and log(1 + articles), from
       articles published before each bar's close (overnight news lands on the first bar)
 - [ ] Ablation in the backtest (`--news`), on the symbols with news: CRPS, coverage, MASE,
