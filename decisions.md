@@ -1615,3 +1615,33 @@ reflection is dropped (D-022).
 - **Alternatives:** the mean sentiment of the last 24 hours (a hard cut, and the
   positive lean stays); sentiment as scored, uncentred (measures volume more than tone);
   one covariate only (sentiment × attention: the ablation could not tell which one helps).
+
+## D-059 — News ablation: the rule to adopt news, set before running it
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `evaluation/news_ablation.py` runs the backtest of D-028 three times on the
+  6 stocks with news (the ETFs have none, D-057), same 60 sessions, same origins, same
+  context and covariates, and only the news changing:
+  - **base:** as live today, no news;
+  - **news:** plus the two covariates of D-058, computed at each origin from the context
+    only, exactly as live would;
+  - **placebo:** the same news, **six weeks late** (each article dated 42 days after it
+    came out): the same series and distribution, at the wrong time, and still only past
+    information. If the placebo helps as much as the news, the gain is not the news.
+  - Scores per (origin, symbol, step ahead), paired across the three runs. Uncertainty by
+    a **bootstrap by day**: the days are drawn with replacement (2,000 times), each with
+    all its origins, symbols and steps, since these move together within a day.
+- **The rule, fixed before the first run.** News go into the live forecast only if all
+  three hold:
+  1. **CRPS improves beyond noise:** the mean of (CRPS news − CRPS base) is below 0,
+     and so is the upper end of its 95% bootstrap interval.
+  2. **The ranges stay calibrated:** the 80% range's coverage with news is within 0.02
+     of the base's.
+  3. **The placebo does not explain it:** the placebo's 95% interval for the same
+     difference contains 0.
+  Otherwise the news stay out of the forecast, and the result is reported as it is, like
+  p_up's (D-028). Reported but not in the rule: MASE, p_up's AUC, and the same
+  differences on the origins with the most news (top quarter of `news_attention`).
+- **Why a rule first:** with 3 variants, 6 symbols and several metrics, some difference
+  will look good by chance. Writing the bar before seeing the numbers keeps the choice
+  honest; CRPS is the score that judges what Kelly uses (the whole range, D-025).
