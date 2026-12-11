@@ -51,7 +51,7 @@ is dropped (D-022).
 - **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** Python 3.12 with FastAPI for the backend and the agent; Next.js (TypeScript) for
   the dashboard.
-- **Why:** it is what Mistral teams commonly use, and we are comfortable with both. Python is
+- **Why:** both are widely used for ML services and dashboards, and we know them well. Python is
   required anyway: Timestral, `mistralai`, `alpaca-py` and the data libraries are Python.
 - **Alternatives:** a single Python app with a Streamlit dashboard (faster to build, but looks
   less like something shipped to a client).
@@ -61,9 +61,9 @@ is dropped (D-022).
 - **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:** Mistral Large 4 for trading decisions, Mistral Small 4 for news extraction,
   Timestral for forecasts.
-- **Why:** it is a Mistral assignment. Large 4 is the most capable model for multi-step
-  reasoning with tools; Small 4 is cheap enough to run over many news articles. The $20 of
-  credit covers the week comfortably.
+- **Why:** the project shows Mistral's models working together end to end. Large 4 is the
+  most capable model for multi-step reasoning with tools; Small 4 is cheap enough to run
+  over many news articles.
 - *Update 2026-12-10: the news step (step 13) is not built, so Small 4 is not used yet.*
 - *Update 2026-12-11 (Decided): Small 4 (`mistral-small-2603`, the dated id so a kept
   score keeps meaning one model) scores each article for its stock: sentiment from -1 to 1
@@ -84,14 +84,14 @@ is dropped (D-022).
   Limits: each position between −15% and +15% of equity, gross exposure ≤ 100%, net exposure
   between −50% and +50%.
 - **Why:**
-  - The assignment lasts one week. With long-only, if the market falls, the best the agent
+  - The track record starts short. With long-only, if the market falls, the best the agent
     can do is sit in cash: a week of "did nothing" shows nothing.
   - It uses the whole Timestral forecast. A confident "down" forecast becomes a short instead
     of being thrown away.
   - It is simple to explain: for each symbol, Timestral says where the price is likely to go
     and how sure it is; the LLM checks that against context, then goes long or short,
     sized by conviction.
-  - It still fits the brief ("trades a small portfolio"): a long/short book is a portfolio.
+  - It is still a small portfolio: a long/short book of a dozen liquid symbols.
 - **Trade-offs:** shorts carry theoretically unlimited loss (handled by the per-position cap
   and the stops, with a max loss per position, D-025) and, in live trading, a borrow fee and the dividends of the
   shorted stock (Alpaca paper trading simulates neither).
@@ -138,13 +138,13 @@ is dropped (D-022).
 ## D-008 — Hourly bars, about 3 decisions per trading day
 
 - **Date:** 2026-12-07 · **Status:** Decided
-- **Why:** daily bars would give only 5 decisions in the week, too few to show anything.
+- **Why:** daily bars would give only 5 decisions a week, too few to show anything.
   Hourly gives 15–20 decisions while staying far from high-frequency noise.
 
 ## D-009 — Timestral-209M run locally on CPU
 
 - **Date:** 2026-12-07 · **Status:** Decided
-- **Why:** the brief says it runs free on CPU; 209M is the most accurate size and fast enough
+- **Why:** Timestral runs on CPU, with no GPU to pay for; 209M is the most accurate size and fast enough
   (around 100 ms per forecast). Can drop to 123M (almost the same accuracy) if memory on the
   server is tight.
 
@@ -163,8 +163,7 @@ is dropped (D-022).
   - Mistral-style: Tradestral (could be mistaken for a real Mistral product).
   - People: Bachelier / Louis (founder of quantitative finance), Laplace, Mandelbrot, Thorp
     (long/short pioneer), Thales (also a large French defence company), Émilie du Châtelet.
-- **Note for the presentation:** the name invites the question "do you use the Kelly
-  criterion?". Answer honestly: sizing is inspired by it (bigger when the forecast is
+- **The Kelly criterion:** the sizing is inspired by it (bigger when the forecast is
   confident and the range narrow), but capped by the risk engine, since full Kelly is known to
   be far too aggressive with noisy probability estimates.
 
@@ -175,9 +174,9 @@ is dropped (D-022).
   one branch = one pull request; one small step = one commit. A commit modifies at most 5 files
   (exceptions such as the initial skeleton are announced first) and changes as few lines as
   possible.
-- **Why:** the user must own the code and be able to explain every change on demo day. Small,
-  focused commits are easy to review, to explain, and to revert. The git history also tells
-  the story of how Kelly was built, which helps the presentation.
+- **Why:** every change must stay reviewable and explainable by the people who own the code.
+  Small, focused commits are easy to review, to explain, and to revert. The git history also
+  tells the story of how Kelly was built.
 - **Trade-off:** slower than large AI-generated changes, and some steps need careful splitting
   to stay under 5 files.
 
@@ -327,7 +326,7 @@ is dropped (D-022).
     its session hours, so pre-market, after-hours, the overnight session (23/5 trading, live
     since 2026-12-06) and early-close afternoons are left out. Overnight moves still show up
     in the next morning's first bar.
-- **Not yet:** earnings dates (none for the universe in the assignment week; needed for
+- **Not yet:** earnings dates (none for the universe in the first weeks of trading; needed for
   backtests). Planned with the news covariates (step 13).
   *Update 2026-12-11: the earnings dates are kept by hand from the SEC (D-060).*
 
@@ -383,7 +382,7 @@ is dropped (D-022).
   a true `NUMERIC`.
 - **Trade-offs:** SQLModel is younger and less complete than SQLAlchemy (it is built on it,
   so SQLAlchemy stays available where needed). Tables are created at start-up, with no
-  migration tool: fine for a one-week project, Alembic would be the next step.
+  migration tool: fine while the schema is young, Alembic would be the next step.
 - **Alternatives:** SQLAlchemy alone (more standard, but separate Pydantic schemas for the
   API).
 
@@ -489,7 +488,7 @@ is dropped (D-022).
     final.
   - A reflection drawn from one day of noise can teach a wrong lesson. Reflections are shown
     as notes, dated, and only the last few days.
-  - More Mistral calls per cycle: bounded by the two revisions, small against the $20 credit.
+  - More Mistral calls per cycle: bounded by the two revisions, a small cost per cycle.
 - **Alternatives:** an order tool for the agent, with limits in the prompt (rejected: the
   limits would depend on the LLM, D-005); a final answer with no feedback (the original plan:
   the agent never learns that a proposal was cut).
@@ -794,21 +793,21 @@ is dropped (D-022).
 - **Later (after step 8):** Docker Compose with the API, the worker and Postgres, using this
   same image.
 
-## D-030 — Two paper accounts: one for tests, one for the demo
+## D-030 — Two paper accounts: one for tests, one for production
 
 - **Date:** 2026-12-08 · **Status:** Decided
 - **Choice:** two Alpaca paper accounts. The **test** account (the one used so far) takes
   the checks that place real orders (`paper_checks.py`) and the runs from a laptop. The
-  **production** account belongs to the deployed Kelly only, for the demo.
+  **production** account belongs to the deployed Kelly only.
   - Same variable names in both environments (`ALPACA_API_KEY`, `ALPACA_SECRET_KEY`), each
     with its own `.env`: the code does not know which account it runs on.
 - **Why:**
-  - The demo's track record must come from Kelly's decisions alone. A test order, a stop
+  - The production track record must come from Kelly's decisions alone. A test order, a stop
     left behind or a manual check on the same account would show up in its positions and
     its performance.
   - Kelly treats any position it did not open (outside the universe) as fixed weight: test
-    positions on the demo account would shrink its room.
-- **Alternatives:** one account, with test orders cleaned up by hand (the demo's history
+    positions on the production account would shrink its room.
+- **Alternatives:** one account, with test orders cleaned up by hand (its history
   would still show them).
 
 ## D-031 — From the verdict to orders: whole shares, reductions first, flips in two
@@ -1060,8 +1059,8 @@ is dropped (D-022).
   - The cycle ends as **`dry_run`**, not `done`. Theses and the recent decisions the LLM
     can read come from `done` cycles only, so a dry run's decisions, which took no
     position, never become theses or past decisions for the next cycle.
-- **Why:** run Kelly without touching the account, to try a prompt change or show the
-  demo, and see the exact orders it would send.
+- **Why:** run Kelly without touching the account, to try a prompt change or show how
+  it works, and see the exact orders it would send.
 - **Cost:** a series of dry runs does not see its own past decisions: each one decides as
   if it were the first.
 - **Alternatives:** a `dry_run` column on the cycle (a schema change for what the status
@@ -1107,14 +1106,14 @@ is dropped (D-022).
   - **SQLite stays the local default**: a laptop's `.env` does not set `DATABASE_URL`. The
     production URL is passed for a single command when reading the production journal
     (`DATABASE_URL=... python -m kelly.journal`), so a laptop run on the test account never
-    writes into the demo's journal (D-030).
+    writes into the production journal (D-030).
   - Each pooled connection is **checked before use** (`pool_pre_ping`): Neon closes idle
     connections when it suspends the database, and a dead connection would otherwise fail
     the next cycle.
   - **Docker Compose runs the API and the worker only**, from the same image (D-029); there
     is no Postgres container.
 - **Why:**
-  - Nothing to run or back up for the database, and the journal (the demo's evidence)
+  - Nothing to run or back up for the database, and the journal (Kelly's track record)
     survives the VM. It can be read from a laptop to debug.
   - The worker still needs a machine always on with about 1.5 GB of RAM for Timestral, which
     free container plans do not give: a small VM runs the image.
@@ -1202,7 +1201,7 @@ is dropped (D-022).
     `Decision` whole. The logic lives in `portfolio.py`; `main.py` only holds the routes.
     The API's shape follows the journal's, so there is one definition to keep; Decimal
     prices arrive as text, which the dashboard turns into numbers.
-- **Why:** what a reviewer cannot see anywhere else is why Kelly holds what it holds and
+- **Why:** what a reader cannot see anywhere else is why Kelly holds what it holds and
   how each cycle decided it.
 - **Alternatives:** the account's equity curve and P&L from Alpaca (already in Alpaca's
   dashboard); the book from the journal only (stale between cycles).
@@ -1341,7 +1340,7 @@ is dropped (D-022).
     written.
   - The dashboard's first tests: **Node's own test runner** (`node --test`, which reads
     TypeScript since Node 22), run by `npm test` and in CI. No new dependency.
-- **Why:** the notes are the risk engine's reasons, the part of a decision a reviewer
+- **Why:** the notes are the risk engine's reasons, the part of a decision a reader
   questions first; as written, they read as code. Translating them on display covers the
   cycles already in the journal, with nothing to migrate.
 - **Costs:** the note formats live in the backend and their reading in the frontend: a
@@ -1538,7 +1537,7 @@ is dropped (D-022).
 - **Why:** a chat call changes nothing on Mistral's side, so trying it again is safe; a
   passing 429 or 503 should not cost one of the day's three cycles. Two minutes stay well
   inside the cycle's 20-minute limit, which still holds. Alerts were judged not worth
-  their set-up for a one-week paper run that the user watches on the dashboard.
+  their set-up for a paper run watched on the dashboard.
   - **Rerun only before any order:** such a cycle changed nothing at Alpaca, so running it
     again from scratch is safe. After an order, the positions already follow part of its
     decisions (D-038): a rerun would decide again on top of them. "No order" is checked
@@ -1824,7 +1823,7 @@ is dropped (D-022).
   - Not for an edge: the backtest found p_up has no direction in any sector (D-028);
     more sectors spread the book, they do not make the forecasts better.
 - **Checked:** all three are tradable, shortable and easy to borrow on Alpaca. They
-  usually report earnings from mid-January, so none is expected in the assignment week
+  usually report earnings from mid-January, so none is expected in the first weeks of trading
   (D-018 still has no earnings dates).
 - **Costs:** Timestral forecasts 12 symbols a cycle instead of 9 (well within the
   20-minute limit, D-038); the frozen backtest results cover the 9 old symbols until the
