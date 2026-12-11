@@ -51,6 +51,23 @@ def test_known_covariates_flags_fomc_and_cpi_days() -> None:
     assert covariates["cpi_day"].tolist() == [0, 1, 0]
     assert covariates["early_close"].tolist() == [0, 0, 1]
     assert covariates["before_holiday"].tolist() == [0, 0, 0]
+    assert "earnings_day" not in covariates  # no symbol given
+
+
+def test_known_covariates_flag_the_earnings_reaction_session() -> None:
+    # NVIDIA reported after the close on Tuesday 2026-11-17: the price reacts on the 18th.
+    # 10:00 New York on the 17th, 18th and 19th.
+    bar_starts = pd.DatetimeIndex(
+        ["2026-11-17 15:00", "2026-11-18 15:00", "2026-11-19 15:00"], tz="UTC"
+    )
+
+    def earnings(symbol: str) -> list[int]:
+        flags = known_covariates(bar_starts, set(), set(), symbol)["earnings_day"]
+        return flags.tolist()
+
+    assert earnings("NVDA") == [0, 1, 0]
+    assert earnings("WMT") == [0, 0, 1]  # before the open on the 19th
+    assert earnings("SPY") == [0, 0, 0]  # an ETF reports none
 
 
 def test_holiday_flags_christmas_week() -> None:

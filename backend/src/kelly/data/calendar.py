@@ -125,13 +125,17 @@ def next_weekday(day: date) -> date:
 
 
 def known_covariates(
-    bar_starts: pd.DatetimeIndex, early_closes: set[date], before_holidays: set[date]
+    bar_starts: pd.DatetimeIndex,
+    early_closes: set[date],
+    before_holidays: set[date],
+    symbol: str | None = None,
 ) -> pd.DataFrame:
     """One row per bar: session hour and weekday (numbers), and 0/1 flags for FOMC and
-    CPI days, early-close days and days before a market holiday (from holiday_flags)."""
+    CPI days, early-close days and days before a market holiday (from holiday_flags).
+    With a symbol, also the sessions its price reacts to its earnings (0 for an ETF)."""
     local = bar_starts.tz_convert(NEW_YORK)
     days = [timestamp.date() for timestamp in local]
-    return pd.DataFrame(
+    covariates = pd.DataFrame(
         {
             "hour": local.hour,
             "weekday": local.day_of_week,
@@ -142,3 +146,7 @@ def known_covariates(
         },
         index=bar_starts,
     )
+    if symbol is not None:
+        earnings = EARNINGS_REACTIONS.get(symbol, set())
+        covariates["earnings_day"] = [int(day in earnings) for day in days]
+    return covariates

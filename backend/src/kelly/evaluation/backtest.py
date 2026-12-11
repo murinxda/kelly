@@ -157,6 +157,7 @@ def run_backtest(
                     pd.DatetimeIndex(context.append(future)),
                     early_closes,
                     before_holidays,
+                    symbol,
                 ),
             )
             for row in score_forecast(forecast, closes, actuals):

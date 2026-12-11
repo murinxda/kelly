@@ -454,11 +454,12 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
       open or after the close; 49 releases since 2025-01-01
 - [x] The dates kept by hand in `data/calendar.py`, as the session the price reacts in
       (the next one for results after the close), with tests (D-060)
-- [ ] An `earnings_day` flag per symbol in the known-future covariates (0 for the ETFs);
-      the pipeline and the backtest pass the symbol
+- [x] An `earnings_day` flag per symbol in the known-future covariates (0 for the ETFs),
+      passed by the backtest
+- [ ] The flag in the live forecast too: the pipeline passes the symbol (decided before
+      the ablation, D-060)
 - [ ] Ablation on a longer window (about 250 sessions, about 24 releases), with and
-      without the flag, the rule to adopt it committed before the run
-- [ ] Only if the rule holds: the flag in the live forecast
+      without the flag, the rule committed before the run
 
 ### 14. `hardening` — ready to hand over
 - [x] Retries, 1/2: a Mistral call that gets a 429 or 5xx, or loses its connection, is
