@@ -1638,3 +1638,20 @@ SPY held at Kelly's own net exposure (D-053).
     quantiles whatever it holds; a gain the misplaced flag also gets is not the dates.
 - **Limits:** about 24 releases, so about 70 forecasts near earnings over about 24 days:
   the interval will be wide, and a "no" will often mean "not shown", not "useless".
+- **Result (2026-12-11): the flag comes out of the live forecast.** 1,476 forecasts over
+  246 days, 48 of them near earnings, covering 24 releases.
+
+  | CRPS (bps) | base | flag | flag − base, 95% interval |
+  |---|---|---|---|
+  | near earnings | 246.1 | 245.3 | −0.8 [−25.3, +19.5] |
+  | all forecasts | 86.9 | 87.4 | +0.5 [−0.4, +1.4] |
+
+  The placebo near earnings: +0.05 [−0.37, +0.60]. Rule: it does not help near
+  earnings (1 fails), no harm elsewhere (2 holds), the placebo does nothing (3 holds).
+  - **What it shows:** near earnings Timestral's error is three times its usual, and its
+    80% range holds the price only half the time (coverage 0.49 base, 0.53 flag). The
+    flag barely changes that: with about two releases in its 180-day context, Timestral
+    cannot learn what the flag means.
+  - **What stays:** the dates (D-060) and the backtest's `earnings` parameter, for a
+    later use outside Timestral, e.g. the risk engine shrinking or closing a position
+    held into its stock's results.

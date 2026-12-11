@@ -464,7 +464,10 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
 - [x] Ablation (`evaluation/earnings_ablation.py`): base, flag and a placebo two weeks
       late, 250 sessions, one origin a day at 15:00; the rule committed before the run
       (D-061)
-- [ ] The ablation run, its result in D-061, the flag kept or taken out
+- [x] The ablation run, its result in D-061: the flag taken out of the live forecast
+- [ ] Later, not for this submission: a risk-engine rule on earnings (no new position
+      in the 2 sessions before a stock's results, or a smaller one), which needs the
+      upcoming dates from the companies' announcements (the SEC only has past ones)
 
 ### 14. `hardening` — ready to hand over
 - [x] Retries, 1/2: a Mistral call that gets a 429 or 5xx, or loses its connection, is

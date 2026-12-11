@@ -9,12 +9,7 @@ import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
 
-from kelly.data.calendar import (
-    EARNINGS_REACTIONS,
-    holiday_flags,
-    known_covariates,
-    session_bar_starts,
-)
+from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
 from kelly.data.fred import FRED_SERIES, align_to_bars, get_fred_series
 from kelly.data.market_data import Quote, get_hourly_bars, get_latest_quotes
 from kelly.forecast.signals import compute_signals
@@ -71,12 +66,7 @@ def forecast_universe(
             closes,
             HORIZON,
             past=align_to_bars(fred, context),
-            known=known_covariates(
-                context_and_future,
-                early_closes,
-                before_holidays,
-                EARNINGS_REACTIONS.get(symbol),
-            ),
+            known=known_covariates(context_and_future, early_closes, before_holidays),
         )
         forecast.attrs["bar_starts"] = [t.isoformat() for t in future]
         forecast.attrs["closes"] = [

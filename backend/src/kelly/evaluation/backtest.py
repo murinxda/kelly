@@ -21,12 +21,7 @@ import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
 
-from kelly.data.calendar import (
-    EARNINGS_REACTIONS,
-    holiday_flags,
-    known_covariates,
-    session_bar_starts,
-)
+from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
 from kelly.data.fred import FRED_SERIES, align_to_bars, get_fred_series
 from kelly.data.market_data import get_hourly_bars
 from kelly.evaluation.metrics import calibration_table, mean_scores, quantile_crps
@@ -124,14 +119,15 @@ def run_backtest(
     today: date,
     symbols: tuple[str, ...] = UNIVERSE,
     sessions: int = TEST_SESSIONS,
-    earnings: dict[str, set[date]] = EARNINGS_REACTIONS,
+    earnings: dict[str, set[date]] | None = None,
     origin_hours: tuple[int, ...] = ORIGIN_HOURS,
     keep: Callable[[str, pd.DatetimeIndex], bool] | None = None,
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
     origin only. Data is fetched once; each forecast slices it at its origin.
-    `symbols`, `sessions`, `earnings` (the reaction sessions per stock) and
-    `origin_hours` are the live ones by default; the earnings ablation changes them, and
+    `symbols`, `sessions`, `earnings` (the reaction sessions per stock: none live,
+    D-061) and `origin_hours` are the live ones by default; the earnings ablation
+    changes them, and
     forecasts only the (symbol, future bars) that `keep` accepts (D-061)."""
     # The sessions of origins, plus the live context before the first one.
     start = today - timedelta(days=HISTORY_DAYS + 2 * sessions)
@@ -173,7 +169,7 @@ def run_backtest(
                     pd.DatetimeIndex(context.append(future)),
                     early_closes,
                     before_holidays,
-                    earnings.get(symbol),
+                    (earnings or {}).get(symbol),
                 ),
             )
             for row in score_forecast(forecast, closes, actuals):
