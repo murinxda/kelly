@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from kelly.evaluation.earnings_ablation import (
+from kelly.experiments.earnings.ablation import (
     Interval,
     Report,
     bootstrap,

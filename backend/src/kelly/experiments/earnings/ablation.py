@@ -13,22 +13,23 @@ the close move the price. Three runs, the same origins:
 Scores are paired by (origin, symbol, step); a difference gets a 95% interval from a
 bootstrap by day. The rule to keep the flag live was set before the first run.
 
-Run from `backend/`: `uv run python -m kelly.evaluation.earnings_ablation [--csv PATH]`
-(about 30 minutes of Timestral; `--csv` keeps the paired scores).
+Run from `backend/`: `uv run python -m kelly.experiments.earnings.ablation [--csv PATH]`
+(about 40 minutes of Timestral; `--csv` keeps the paired scores).
 """
 
 import json
 import sys
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
-from kelly.data.calendar import EARNINGS_REACTIONS
 from kelly.data.market_data import make_data_client
 from kelly.evaluation.backtest import run_backtest
 from kelly.execution.broker import make_client
+from kelly.experiments.earnings.dates import EARNINGS_REACTIONS, earnings_day
 from kelly.forecast.pipeline import HORIZON
 from kelly.settings import NEW_YORK, get_settings
 
@@ -129,6 +130,13 @@ def verdict(report: Report) -> dict[str, bool]:
     return checks | {"keep_live": all(checks.values())}
 
 
+def flag_on(
+    reactions: dict[str, set[date]],
+) -> Callable[[str, pd.DatetimeIndex], pd.DataFrame]:
+    """The backtest's extra known-future covariate: each stock's flag on these days."""
+    return lambda symbol, bars: earnings_day(reactions[symbol], bars)
+
+
 def run(today: date) -> tuple[pd.DataFrame, pd.Series, int]:
     """The three backtests, paired; which rows are near earnings; how many releases."""
     from kelly.forecast.timestral import load_forecaster  # loads torch: only to run
@@ -155,16 +163,16 @@ def run(today: date) -> tuple[pd.DataFrame, pd.Series, int]:
         return touches(EARNINGS_REACTIONS[symbol], future)
 
     options = {
-        "base": ({}, None),
-        "flag": (EARNINGS_REACTIONS, note),
-        "placebo": (placebo, only_near),
+        "base": (None, None),
+        "flag": (flag_on(EARNINGS_REACTIONS), note),
+        "placebo": (flag_on(placebo), only_near),
     }
     runs = {}
-    for name, (earnings, keep) in options.items():
+    for name, (extra_known, keep) in options.items():
         print(f"{name}...", flush=True)
         runs[name] = run_backtest(
             trading, data, forecaster, today,
-            symbols=STOCKS, sessions=SESSIONS, earnings=earnings,
+            symbols=STOCKS, sessions=SESSIONS, extra_known=extra_known,
             origin_hours=ORIGIN_HOURS, keep=keep,
         )  # fmt: skip
     table = paired(runs)

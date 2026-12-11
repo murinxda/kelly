@@ -5,15 +5,15 @@ when it publishes its quarterly results, usually minutes after the press release
 SEC's time of acceptance says whether the results came before the open or after the
 close, so which session the price reacts in: the same day, or the next one.
 
-Prints the dates as Python lines, to copy into the hand-kept list in `data/calendar.py`
-(like the FOMC dates, D-018): the cycle never calls the SEC.
+Prints the dates as Python lines, to copy into the hand-kept list in `dates.py` (like
+the FOMC dates, D-018): nothing calls the SEC but this script.
 
 The SEC asks every automated client to name itself with a contact address
 (https://www.sec.gov/os/accessing-edgar-data). Set it yourself before running, then run
 from `backend/`:
 
     export SEC_USER_AGENT="Your Name your.address@example.com"
-    uv run python scripts/earnings_dates.py [since, default 2025-01-01]
+    uv run python -m kelly.experiments.earnings.sec [since, default 2025-01-01]
 """
 
 import json

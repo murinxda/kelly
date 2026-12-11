@@ -1655,3 +1655,9 @@ SPY held at Kelly's own net exposure (D-053).
   - **What stays:** the dates (D-060) and the backtest's `earnings` parameter, for a
     later use outside Timestral, e.g. the risk engine shrinking or closing a position
     held into its stock's results.
+- **Update 2026-12-11 (Proposed): moved to `kelly/experiments/earnings/`** (D-062, with
+  the news): the dates and the flag (`dates.py`, out of `data/calendar.py`, which is back
+  as before), the SEC script (`sec.py`, from `scripts/earnings_dates.py`) and the
+  ablation (`ablation.py`, from `evaluation/`). The backtest's `earnings` parameter
+  becomes a generic `extra_known(symbol, bars)`, off by default, as `extra_past` is for
+  the news. The SEC script now runs as `python -m kelly.experiments.earnings.sec`.

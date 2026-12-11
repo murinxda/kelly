@@ -119,16 +119,15 @@ def run_backtest(
     today: date,
     symbols: tuple[str, ...] = UNIVERSE,
     sessions: int = TEST_SESSIONS,
-    earnings: dict[str, set[date]] | None = None,
+    extra_known: Callable[[str, pd.DatetimeIndex], pd.DataFrame] | None = None,
     origin_hours: tuple[int, ...] = ORIGIN_HOURS,
     keep: Callable[[str, pd.DatetimeIndex], bool] | None = None,
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
     origin only. Data is fetched once; each forecast slices it at its origin.
-    `symbols`, `sessions`, `earnings` (the reaction sessions per stock: none live,
-    D-061) and `origin_hours` are the live ones by default; the earnings ablation
-    changes them, and
-    forecasts only the (symbol, future bars) that `keep` accepts (D-061)."""
+    `symbols`, `sessions` and `origin_hours` are the live ones by default; an experiment
+    changes them, adds known-future covariates with `extra_known(symbol, bars)`, and
+    forecasts only the (symbol, future bars) that `keep` accepts."""
     # The sessions of origins, plus the live context before the first one.
     start = today - timedelta(days=HISTORY_DAYS + 2 * sessions)
     calendar_end = today + timedelta(days=10)
@@ -160,17 +159,16 @@ def run_backtest(
                 continue  # the outcome is not known yet (or a bar is missing)
             if len(closes) <= HORIZON:
                 continue  # too short for the baselines (only at the start of the data)
+            bars_ahead = pd.DatetimeIndex(context.append(future))
+            known = known_covariates(bars_ahead, early_closes, before_holidays)
+            if extra_known is not None:
+                known = pd.concat([known, extra_known(symbol, bars_ahead)], axis=1)
             forecast = forecast_prices(
                 forecaster,
                 closes,
                 HORIZON,
                 past=align_to_bars(fred, context),
-                known=known_covariates(
-                    pd.DatetimeIndex(context.append(future)),
-                    early_closes,
-                    before_holidays,
-                    (earnings or {}).get(symbol),
-                ),
+                known=known,
             )
             for row in score_forecast(forecast, closes, actuals):
                 rows.append({"origin": origin, "symbol": symbol} | row)

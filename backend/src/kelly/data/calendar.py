@@ -39,40 +39,6 @@ CPI_RELEASES = {
     date(2026, 9, 11), date(2026, 10, 14), date(2026, 11, 10), date(2026, 12, 10),
 }  # fmt: skip
 
-# Earnings: per stock, the session its price reacts in (the ETFs report none). From each
-# 8-K with item 2.02 at the SEC (`scripts/earnings_dates.py` prints them): results before
-# the open (JPM, LLY, WMT, about 7:00) move that day's session, results after the close
-# (AAPL, MSFT, NVDA, 16:05 to 16:30) the next one. LLY on 2025-01-14 is a revenue
-# pre-announcement at 9:05, not a quarterly release: kept, it moved the price the same way.
-# The next releases come from mid-January 2027: run the script again to add them (D-060).
-EARNINGS_REACTIONS = {
-    "AAPL": {
-        date(2025, 1, 31), date(2025, 5, 2), date(2025, 8, 1), date(2025, 10, 31),
-        date(2026, 1, 30), date(2026, 5, 1), date(2026, 7, 31), date(2026, 11, 3),
-    },
-    "MSFT": {
-        date(2025, 1, 30), date(2025, 5, 1), date(2025, 7, 31), date(2025, 10, 30),
-        date(2026, 1, 29), date(2026, 4, 30), date(2026, 7, 30), date(2026, 10, 29),
-    },
-    "NVDA": {
-        date(2025, 2, 27), date(2025, 5, 29), date(2025, 8, 28), date(2025, 11, 20),
-        date(2026, 2, 26), date(2026, 5, 21), date(2026, 8, 27), date(2026, 11, 18),
-    },
-    "JPM": {
-        date(2025, 1, 15), date(2025, 4, 11), date(2025, 7, 15), date(2025, 10, 14),
-        date(2026, 1, 13), date(2026, 4, 14), date(2026, 7, 14), date(2026, 10, 13),
-    },
-    "LLY": {
-        date(2025, 1, 14), date(2025, 2, 6), date(2025, 5, 1), date(2025, 8, 7),
-        date(2025, 10, 30), date(2026, 2, 4), date(2026, 4, 30), date(2026, 8, 5),
-        date(2026, 10, 29),
-    },
-    "WMT": {
-        date(2025, 2, 20), date(2025, 5, 15), date(2025, 8, 21), date(2025, 11, 20),
-        date(2026, 2, 19), date(2026, 5, 21), date(2026, 8, 20), date(2026, 11, 19),
-    },
-}  # fmt: skip
-
 
 def session_bar_starts(
     client: TradingClient, start: date, end: date
@@ -125,18 +91,13 @@ def next_weekday(day: date) -> date:
 
 
 def known_covariates(
-    bar_starts: pd.DatetimeIndex,
-    early_closes: set[date],
-    before_holidays: set[date],
-    earnings: set[date] | None = None,
+    bar_starts: pd.DatetimeIndex, early_closes: set[date], before_holidays: set[date]
 ) -> pd.DataFrame:
     """One row per bar: session hour and weekday (numbers), and 0/1 flags for FOMC and
-    CPI days, early-close days and days before a market holiday (from holiday_flags).
-    With `earnings`, a stock's reaction sessions (EARNINGS_REACTIONS), also a flag on
-    them; an ETF gets no such column, so its forecast is as before (D-060)."""
+    CPI days, early-close days and days before a market holiday (from holiday_flags)."""
     local = bar_starts.tz_convert(NEW_YORK)
     days = [timestamp.date() for timestamp in local]
-    covariates = pd.DataFrame(
+    return pd.DataFrame(
         {
             "hour": local.hour,
             "weekday": local.day_of_week,
@@ -147,6 +108,3 @@ def known_covariates(
         },
         index=bar_starts,
     )
-    if earnings is not None:
-        covariates["earnings_day"] = [int(day in earnings) for day in days]
-    return covariates

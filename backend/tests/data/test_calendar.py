@@ -1,18 +1,11 @@
 from datetime import date, datetime
-from itertools import pairwise
 from unittest.mock import MagicMock
 
 import pandas as pd
 from alpaca.trading.client import TradingClient
 from alpaca.trading.models import Calendar
 
-from kelly.data.calendar import (
-    EARNINGS_REACTIONS,
-    holiday_flags,
-    known_covariates,
-    session_bar_starts,
-)
-from kelly.settings import UNIVERSE
+from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
 
 
 def trading_day(day: date, close_hour: int) -> MagicMock:
@@ -51,22 +44,6 @@ def test_known_covariates_flags_fomc_and_cpi_days() -> None:
     assert covariates["cpi_day"].tolist() == [0, 1, 0]
     assert covariates["early_close"].tolist() == [0, 0, 1]
     assert covariates["before_holiday"].tolist() == [0, 0, 0]
-    assert "earnings_day" not in covariates  # no earnings given
-
-
-def test_known_covariates_flag_the_earnings_reaction_session() -> None:
-    # NVIDIA reported after the close on Tuesday 2026-11-17: the price reacts on the 18th.
-    # 10:00 New York on the 17th, 18th and 19th.
-    bar_starts = pd.DatetimeIndex(
-        ["2026-11-17 15:00", "2026-11-18 15:00", "2026-11-19 15:00"], tz="UTC"
-    )
-
-    def earnings(symbol: str) -> list[int]:
-        days = EARNINGS_REACTIONS[symbol]
-        return known_covariates(bar_starts, set(), set(), days)["earnings_day"].tolist()
-
-    assert earnings("NVDA") == [0, 1, 0]
-    assert earnings("WMT") == [0, 0, 1]  # before the open on the 19th
 
 
 def test_holiday_flags_christmas_week() -> None:
@@ -103,20 +80,3 @@ def test_holiday_flags_long_weekend() -> None:
     _, before_holidays = holiday_flags(client, date(2027, 1, 14), date(2027, 1, 15))
 
     assert before_holidays == {date(2027, 1, 15)}
-
-
-def test_earnings_for_the_stocks_only() -> None:
-    etfs = {"SPY", "QQQ", "XLK", "XLF", "XLE", "XLV"}
-    assert set(EARNINGS_REACTIONS) == set(UNIVERSE) - etfs
-
-
-def test_earnings_reactions_are_weekdays_about_a_quarter_apart() -> None:
-    for symbol, days in EARNINGS_REACTIONS.items():
-        ordered = sorted(days)
-        assert all(day.weekday() < 5 for day in ordered), symbol
-        # Four releases a year: never two within three weeks (LLY's pre-announcement
-        # of 2025-01-14 comes 23 days before its release), never a gap over four months.
-        gaps = [(b - a).days for a, b in pairwise(ordered)]
-        assert 21 <= min(gaps) and max(gaps) <= 120, symbol
-        # From January 2025 to November 2026: the backtest's window and its context.
-        assert ordered[0] <= date(2025, 2, 27) and ordered[-1] >= date(2026, 10, 13)
