@@ -32,7 +32,7 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 - 12 liquid US ETFs and large caps: SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT, NVDA, and
   JPM, LLY, WMT outside tech (D-063). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
 - Hourly bars. The agent decides about 3 times per trading day (after the open, midday, before
-  the close), so about 15–20 real decisions in the week.
+  the close), so about 15–20 real decisions a week.
 
 ### Data
 
@@ -568,3 +568,8 @@ leave shares, an opening stays short of its size.
       and frontend, layout, links
 - [x] D-057 to D-062 confirmed (Proposed → Decided); the universe entry, numbered D-058
       twice after two branches merged, renumbered D-063, and the entries put back in order
+
+### 18. `neutral-decisions` — decisions written for any reader
+- [x] The decisions' reasons stated for themselves, not for an assignment or a
+      presentation: the Kelly criterion note, the demo account (now production), the one-week
+      framing and the credit budget, reworded without changing any choice
