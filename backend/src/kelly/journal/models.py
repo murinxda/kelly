@@ -131,8 +131,8 @@ class TradeOrder(SQLModel, table=True):
 
 
 class Fill(SQLModel, table=True):
-    """One execution of an order. An IOC order can fill partly, so the unfilled quantity
-    is the order's qty minus its fills."""
+    """One execution of an order. An order cancelled after the wait can fill partly, so
+    the unfilled quantity is the order's qty minus its fills (D-057)."""
 
     id: int | None = Field(default=None, primary_key=True)
     trade_order_id: int | None = Field(
