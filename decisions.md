@@ -38,7 +38,8 @@ baselines (D-028); live calibration checks the forecasts Kelly actually saw (D-0
 rationale check looks up every number Kelly cites (D-052); the return is compared with
 SPY held at Kelly's own net exposure (D-053).
 
-**Not built.** The news step and the end-of-day reflection (step 13, D-002, D-022).
+**Not built yet.** The news step is in progress (step 13, D-002); the end-of-day
+reflection is dropped (D-022).
 
 ---
 
@@ -61,6 +62,16 @@ SPY held at Kelly's own net exposure (D-053).
   reasoning with tools; Small 4 is cheap enough to run over many news articles. The $20 of
   credit covers the week comfortably.
 - *Update 2026-12-10: the news step (step 13) is not built, so Small 4 is not used yet.*
+- *Update 2026-12-11 (Proposed): Small 4 (`mistral-small-2603`, the dated id so a kept
+  score keeps meaning one model) scores each article for its stock: sentiment from -1 to 1
+  and relevance from 0 to 1, in structured output, at temperature 0, one call per article
+  and symbol (`data/news_scores.py`). Cost is no longer the reason: the 60 sessions hold
+  about 1,200 articles, about 0.1M tokens. Small 4 because the task is short and needs no
+  reasoning; no comparison with Large 4 was run. The prompt has no date, so what the model
+  may know of the days after weighs less. First scores lean positive (a partnership
+  announcement at +0.8), and the model does not know the price (a price target below the
+  stock's price read as good news): the ablation will say whether the scores carry
+  anything; a new prompt version would be scored next to this one.*
 
 ## D-003 — Long/short book instead of long-only
 

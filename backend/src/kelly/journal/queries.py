@@ -149,7 +149,8 @@ def scored_articles(engine: Engine, prompt_version: str) -> set[tuple[int, str]]
 
 
 def save_scores(engine: Engine, scores: list[NewsScore]) -> None:
-    with Session(engine) as session:
+    """Not expired at commit, like a cycle: the scores stay readable afterwards."""
+    with Session(engine, expire_on_commit=False) as session:
         session.add_all(scores)
         session.commit()
 
