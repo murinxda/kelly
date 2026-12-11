@@ -123,7 +123,7 @@ class TradeOrder(SQLModel, table=True):
     symbol: str
     side: str  # buy or sell
     qty: int  # whole shares
-    # None for a market order: a close sent with no usable quote (D-034).
+    # None for a market order: a close or a reduction (D-057).
     limit_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
@@ -131,8 +131,8 @@ class TradeOrder(SQLModel, table=True):
 
 
 class Fill(SQLModel, table=True):
-    """One execution of an order. An IOC order can fill partly, so the unfilled quantity
-    is the order's qty minus its fills."""
+    """One execution of an order. An order cancelled after the wait can fill partly, so
+    the unfilled quantity is the order's qty minus its fills (D-057)."""
 
     id: int | None = Field(default=None, primary_key=True)
     trade_order_id: int | None = Field(
@@ -154,20 +154,3 @@ def is_stop(order: TradeOrder) -> bool:
 
 # Cycles whose decisions reached the account, at least in part.
 TRADED = ("done", "failed_after_orders")
-
-
-class NewsScore(SQLModel, table=True):
-    """An article's score for one symbol, by Mistral Small 4 (step 13). Kept apart from
-    the cycles: scored once, read by every cycle and by the backtest. A new prompt
-    version scores the articles again, next to the old scores."""
-
-    __tablename__ = "news_score"
-
-    article_id: int = Field(primary_key=True)  # Alpaca's article id
-    symbol: str = Field(primary_key=True)
-    prompt_version: str = Field(primary_key=True)
-    published: datetime = Field(sa_type=UTCDateTime, index=True)
-    headline: str
-    sentiment: float  # from -1 (bad for the stock) to 1 (good)
-    relevance: float  # from 0 (only mentions it) to 1 (about it)
-    model: str

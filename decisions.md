@@ -1680,3 +1680,28 @@ reflection is dropped (D-022).
     stands, now explained.
   - Timestral is deterministic: base, news and placebo scored exactly as in the first
     run (largest difference 0.0).
+
+## D-062 — Experiments apart from the code Kelly runs
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** code that measures an idea without being used live lives in
+  `kelly/experiments/` (and its tests in `tests/experiments/`), one package per
+  experiment. The news one (D-057 to D-059) moved there: `data/news.py` →
+  `experiments/news/fetch.py`, `data/news_scores.py` → `scores.py`,
+  `data/news_covariates.py` → `covariates.py`, `evaluation/news_ablation.py` →
+  `ablation.py`, `scripts/news_coverage.py` → `coverage.py`, and the `news_score` table
+  with its queries from the journal → `store.py`. The paths in D-002, D-057 to D-059 are
+  the old ones.
+- **Why:**
+  - **What runs live is what a reader of `kelly/` sees.** A rejected experiment in
+    `data/` or `journal/` looks like part of Kelly; in `experiments/` it reads as what it
+    is, kept so it can be rerun and checked.
+  - **Enforced, not by convention:** a test fails if any module outside
+    `kelly/experiments/` imports it, so no cycle can run an experiment's code.
+  - **No experiment table in production:** `news_score` has its own SQLModel metadata.
+    `make_engine` (every cycle, the API) creates only the journal's tables; only
+    `make_store`, run by the experiment, creates `news_score`, in the database it is
+    pointed at (the local one).
+- **What stays shared:** `evaluation/backtest.py`, the documented evaluation, keeps a
+  generic `extra_past` hook (off by default) that the news ablation uses; it knows
+  nothing of news.

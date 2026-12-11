@@ -14,7 +14,7 @@ lands on the next session's first bar, and none is seen before it came out.
 import numpy as np
 import pandas as pd
 
-from kelly.journal.models import NewsScore
+from kelly.experiments.news.store import NewsScore
 
 HALF_LIFE_BARS = 7  # one session
 DECAY = 0.5 ** (1 / HALF_LIFE_BARS)

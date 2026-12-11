@@ -6,8 +6,8 @@ at least one article in the 24 hours before them; a sentiment covariate is only 
 where it is not zero. Also the length of headline + summary, to estimate what scoring
 every article with Mistral Small 4 would cost. Reads only; no Mistral call.
 
-Run from `backend/`: `uv run python scripts/news_coverage.py [SYMBOL ...]` (default:
-the universe).
+Run from `backend/`: `uv run python -m kelly.experiments.news.coverage [SYMBOL ...]`
+(default: the universe).
 """
 
 import sys

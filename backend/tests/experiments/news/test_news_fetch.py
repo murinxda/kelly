@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 from alpaca.data.historical.news import NewsClient
 from alpaca.data.models.news import NewsSet
 
-from kelly.data.news import get_news
+from kelly.experiments.news.fetch import get_news
 
 START = datetime(2026, 12, 8, tzinfo=UTC)
 END = datetime(2026, 12, 11, tzinfo=UTC)

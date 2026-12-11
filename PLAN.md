@@ -465,6 +465,9 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       as much, so the gain is Timestral's response to one more covariate (D-059)
 - ~~Only if the rule holds: a shadow forecast in each cycle (with and without news, both
       journaled), the live one with news~~ (the rule did not hold)
+- [x] The news code moved to `kelly/experiments/news/`, apart from the code Kelly runs:
+      no cycle imports it (a test checks), its table has its own metadata, so the
+      production journal never gets it (D-062)
 - [ ] A `get_news` tool for the agent, and the news on the cycle page
 - [ ] End-of-day reflection (D-022): dropped for the assignment week
 

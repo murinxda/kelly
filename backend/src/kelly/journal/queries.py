@@ -2,21 +2,13 @@
 whole, and the questions the cycle, the API and the evaluation ask of it."""
 
 from collections.abc import Collection
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, SQLModel, col, create_engine, select
 
-from kelly.journal.models import (
-    STOP_PREFIX,
-    TRADED,
-    Cycle,
-    Decision,
-    NewsScore,
-    TradeOrder,
-)
+from kelly.journal.models import STOP_PREFIX, TRADED, Cycle, Decision, TradeOrder
 
 
 def make_engine(database_url: str) -> Engine:
@@ -134,39 +126,3 @@ def stop_orders(engine: Engine) -> list[TradeOrder]:
             .options(selectinload(TradeOrder.fills))  # type: ignore[arg-type]
         ).all()
     return list(orders)
-
-
-def scored_articles(engine: Engine, prompt_version: str) -> set[tuple[int, str]]:
-    """The (article, symbol) pairs already scored with this prompt version: not paid
-    for twice."""
-    with Session(engine) as session:
-        pairs = session.exec(
-            select(NewsScore.article_id, NewsScore.symbol).where(
-                NewsScore.prompt_version == prompt_version
-            )
-        ).all()
-    return set(pairs)
-
-
-def save_scores(engine: Engine, scores: list[NewsScore]) -> None:
-    """Not expired at commit, like a cycle: the scores stay readable afterwards."""
-    with Session(engine, expire_on_commit=False) as session:
-        session.add_all(scores)
-        session.commit()
-
-
-def news_scores(
-    engine: Engine, prompt_version: str, start: datetime, end: datetime
-) -> list[NewsScore]:
-    """The scores of the articles published in [start, end), oldest first."""
-    with Session(engine) as session:
-        scores = session.exec(
-            select(NewsScore)
-            .where(
-                NewsScore.prompt_version == prompt_version,
-                col(NewsScore.published) >= start,
-                col(NewsScore.published) < end,
-            )
-            .order_by(col(NewsScore.published), col(NewsScore.symbol))
-        ).all()
-    return list(scores)

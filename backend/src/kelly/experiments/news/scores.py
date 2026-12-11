@@ -1,11 +1,11 @@
-"""Each news article scored for its stock by Mistral Small 4, kept in the journal (step 13).
+"""Each news article scored for its stock by Mistral Small 4, kept in its own table (D-062).
 
 One call per article and symbol, only for those not scored yet with this prompt version:
-an article is paid for once, then read by every cycle and by the backtest.
+an article is paid for once, then read by the ablation.
 
-Run from `backend/` to score the articles of the last days (the journal at
-`DATABASE_URL`): `uv run python -m kelly.data.news_scores [days]` (default 120, which
-covers the backtest's 60 sessions).
+Run from `backend/` to score the articles of the last days, into the database at
+`DATABASE_URL` (the local one): `uv run python -m kelly.experiments.news.scores [days]`
+(default 120, which covers the backtest's 60 sessions).
 """
 
 import sys
@@ -18,9 +18,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine
 
 from kelly.agent.llm import make_mistral
-from kelly.data.news import Article, get_news, make_news_client
-from kelly.journal.models import NewsScore
-from kelly.journal.queries import make_engine, save_scores, scored_articles
+from kelly.experiments.news.fetch import Article, get_news, make_news_client
+from kelly.experiments.news.store import (
+    NewsScore,
+    make_store,
+    save_scores,
+    scored_articles,
+)
 from kelly.settings import UNIVERSE, get_settings
 
 # The dated id, not "mistral-small-latest": a kept score must keep meaning the same model.
@@ -99,7 +103,7 @@ def main() -> None:
     articles = get_news(
         make_news_client(settings), UNIVERSE, end - timedelta(days=days), end
     )
-    engine = make_engine(settings.database_url)
+    engine = make_store(settings.database_url)
     scores = score_new_articles(make_mistral(settings), engine, articles)
     print(f"{len(articles)} articles, {len(scores)} scored now")
 

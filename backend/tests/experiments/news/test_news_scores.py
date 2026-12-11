@@ -12,16 +12,22 @@ from mistralai.client.models import (
 from pydantic import ValidationError
 from sqlalchemy import Engine
 
-from kelly.data.news import Article
-from kelly.data.news_scores import (
+from kelly.experiments.news.fetch import Article
+from kelly.experiments.news.scores import (
     MODEL,
     PROMPT_VERSION,
     score_article,
     score_new_articles,
 )
-from kelly.journal.queries import news_scores, save_scores
+from kelly.experiments.news.store import make_store, news_scores, save_scores
 
 PUBLISHED = datetime(2026, 12, 9, 13, 1, tzinfo=UTC)
+
+
+@pytest.fixture
+def engine() -> Engine:
+    """An empty journal in memory, with the news scores' table (not in the journal's)."""
+    return make_store("sqlite://")
 
 
 def article(id: int, symbol: str = "NVDA") -> Article:

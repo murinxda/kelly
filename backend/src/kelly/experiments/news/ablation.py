@@ -11,9 +11,10 @@ On the 6 stocks with news, same origins, context and covariates; only the news c
 Scores are paired by (origin, symbol, step), and the difference with the base gets a 95%
 interval from a bootstrap by day. The rule to adopt news was set before the first run.
 
-Run from `backend/`, with the news scored in the journal at `DATABASE_URL`
-(`python -m kelly.data.news_scores 270`): `uv run python -m kelly.evaluation.news_ablation
-[--csv PATH]` (about 40 minutes of Timestral; `--csv` keeps the paired scores).
+Run from `backend/`, with the news scored in the database at `DATABASE_URL`
+(`python -m kelly.experiments.news.scores 270`):
+`uv run python -m kelly.experiments.news.ablation [--csv PATH]` (about 40 minutes of
+Timestral; `--csv` keeps the paired scores).
 """
 
 import json
@@ -26,13 +27,12 @@ import pandas as pd
 from pydantic import BaseModel
 
 from kelly.data.market_data import make_data_client
-from kelly.data.news_covariates import news_covariates
-from kelly.data.news_scores import PROMPT_VERSION
 from kelly.evaluation.backtest import run_backtest
 from kelly.execution.broker import make_client
+from kelly.experiments.news.covariates import news_covariates
+from kelly.experiments.news.scores import PROMPT_VERSION
+from kelly.experiments.news.store import NewsScore, make_store, news_scores
 from kelly.forecast.pipeline import HORIZON
-from kelly.journal.models import NewsScore
-from kelly.journal.queries import make_engine, news_scores
 from kelly.settings import NEW_YORK, get_settings
 
 NEWS_SYMBOLS = (
@@ -230,7 +230,7 @@ def run(today: date, scores: list[NewsScore]) -> tuple[pd.DataFrame, pd.Series]:
 
 
 def main() -> None:
-    engine = make_engine(get_settings().database_url)
+    engine = make_store(get_settings().database_url)
     scores = news_scores(
         engine, PROMPT_VERSION, datetime(2000, 1, 1, tzinfo=UTC), datetime.now(UTC)
     )

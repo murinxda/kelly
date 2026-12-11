@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 import pandas as pd
 import pytest
 
-from kelly.evaluation import news_ablation
-from kelly.evaluation.news_ablation import (
+from kelly.experiments.news import ablation as news_ablation
+from kelly.experiments.news.ablation import (
     Interval,
     Report,
     VariantScores,
@@ -17,7 +17,7 @@ from kelly.evaluation.news_ablation import (
     scattered,
     verdict,
 )
-from kelly.journal.models import NewsScore
+from kelly.experiments.news.store import NewsScore
 
 ORIGINS = pd.DatetimeIndex(
     ["2026-12-08 15:00", "2026-12-08 17:00", "2026-12-09 15:00", "2026-12-10 15:00"],

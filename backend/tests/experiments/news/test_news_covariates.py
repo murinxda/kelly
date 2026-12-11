@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kelly.data.news_covariates import DECAY, HALF_LIFE_BARS, news_covariates
-from kelly.journal.models import NewsScore
+from kelly.experiments.news.covariates import DECAY, HALF_LIFE_BARS, news_covariates
+from kelly.experiments.news.store import NewsScore
 
 # Two sessions of 7 bars, 9:00 to 15:00 New York (14:00 to 20:00 UTC in December).
 BARS = pd.DatetimeIndex(
