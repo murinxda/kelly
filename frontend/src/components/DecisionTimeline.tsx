@@ -1,10 +1,11 @@
-// Kelly's cycles, newest first, under a heading per day: one card per cycle with its
-// outcome, the book the risk engine kept, and a link to the cycle's page, where the LLM's
+// Kelly's cycles, newest first, under a heading per day: one line per cycle saying what it
+// changed in the book, the whole line a link to the cycle's page, where the LLM's
 // proposals and the risk engine's reasons are read symbol by symbol.
 import Link from "next/link";
 import { DayDivider, LocalClock } from "@/components/LocalTime";
 import Pill from "@/components/Pill";
-import type { CycleSummary, Decision } from "@/lib/api";
+import type { CycleSummary } from "@/lib/api";
+import { bookChanges, changeLabel, keptBook } from "@/lib/bookChanges";
 
 export const STATUS: Record<string, string> = {
   done: "done",
@@ -19,113 +20,104 @@ export default function DecisionTimeline({ cycles }: { cycles: CycleSummary[] })
     return <p className="text-sm text-zinc-500">No cycle yet.</p>;
   }
   return (
-    <ol className="grid gap-3">
-      {cycles.map((cycle, i) => (
-        <li key={cycle.id} className="grid gap-3">
-          {/* The API lists the newest first: a day's heading above its first card. */}
-          <DayDivider iso={cycle.started_at} previous={cycles[i - 1]?.started_at} />
-          <CycleCard cycle={cycle} />
-        </li>
-      ))}
+    <ol className="grid">
+      {cycles.map((cycle, i) => {
+        // The API lists the newest first: the cycles before this one come after it.
+        const older = cycles.slice(i + 1);
+        return (
+          <li key={cycle.id}>
+            <DayDivider iso={cycle.started_at} previous={cycles[i - 1]?.started_at} />
+            <CycleRow
+              cycle={cycle}
+              // The book this cycle changed: the last one a cycle before it traded to. A dry
+              // run sent no order, and a cycle that failed before deciding kept nothing.
+              before={older.find((c) => c.status !== "dry_run" && c.decisions.length > 0) ?? null}
+              previousEquity={older.find((c) => c.equity !== null)?.equity ?? null}
+            />
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
-// The side and size the risk engine kept; rows saved before approved_direction existed
-// read the proposed direction.
-function kept(d: Decision): { direction: string; size: number } {
-  const size = d.approved_size ?? 0;
-  return { direction: size > 0 ? (d.approved_direction ?? d.direction) : "flat", size };
-}
-
-function CycleCard({ cycle }: { cycle: CycleSummary }) {
-  // A dry run sent no order: its first line only, the book it would have kept is on its page.
+function CycleRow({
+  cycle,
+  before,
+  previousEquity,
+}: {
+  cycle: CycleSummary;
+  before: CycleSummary | null;
+  previousEquity: number | null;
+}) {
   const dry = cycle.status === "dry_run";
   const failed = cycle.status === "failed" || cycle.status === "failed_after_orders";
-  return (
-    <article
-      className={`grid gap-3 rounded-xl border p-4 text-sm shadow-sm ${
-        failed
-          ? "border-amber-500/50 bg-amber-50 dark:bg-amber-950/40"
-          : "border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900"
-      }`}
-    >
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="font-semibold text-zinc-900 dark:text-zinc-50">Cycle {cycle.id}</h3>
-        <span className="text-zinc-700 tabular-nums dark:text-zinc-300">
-          <LocalClock iso={cycle.started_at} />
-        </span>
-        <Status status={cycle.status} />
-        {cycle.equity !== null && (
-          <span className="text-zinc-700 tabular-nums dark:text-zinc-300">
-            equity ${cycle.equity.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-          </span>
-        )}
-        <span className="ml-auto">
-          <ViewCycle id={cycle.id} />
-        </span>
-      </header>
-      {cycle.error && <p className="text-amber-800 dark:text-amber-300">{cycle.error}</p>}
-      {!dry && <Outcome cycle={cycle} />}
-    </article>
-  );
-}
-
-// The book the risk engine kept: a summary line, then one pill per position, largest first.
-function Outcome({ cycle }: { cycle: CycleSummary }) {
-  const book = cycle.decisions
-    .map((d) => ({ symbol: d.symbol, ...kept(d) }))
-    .filter((p) => p.direction !== "flat")
-    .sort((a, b) => b.size - a.size);
-  const gross = book.reduce((total, p) => total + p.size, 0);
-  const net = book.reduce((total, p) => total + (p.direction === "short" ? -p.size : p.size), 0);
-  if (cycle.decisions.length === 0) return null;
-  if (book.length === 0) {
-    return (
-      <p className="text-zinc-700 dark:text-zinc-300">
-        Flat: no edge worth a position on the{" "}
-        {cycle.decisions.length} symbols.
-      </p>
-    );
-  }
-  return (
-    <div className="grid gap-2">
-      <p className="text-xs text-zinc-600 dark:text-zinc-400">
-        Book kept · {book.length} positions · gross{" "}
-        {percent(gross)} · net {net >= 0 ? "+" : "−"}
-        {percent(Math.abs(net))}
-      </p>
-      <ul className="flex flex-wrap gap-1.5">
-        {book.map((p) => (
-          <li key={p.symbol}>
-            <Pill direction={p.direction}>
-              {p.symbol} {p.direction} {percent(p.size)}
-            </Pill>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function ViewCycle({ id }: { id: number }) {
+  const book = keptBook(cycle.decisions);
+  const changes = bookChanges(before && keptBook(before.decisions), book);
+  const net = [...book.values()].reduce((total, w) => total + w, 0);
+  // Rounded as shown (0.01%), so a move that reads "0.00%" is not colored.
+  const move =
+    cycle.equity !== null && previousEquity
+      ? Math.round((cycle.equity / previousEquity - 1) * 10000) / 10000
+      : null;
   return (
     <Link
-      href={`/cycles/${id}`}
-      className="inline-block rounded-lg bg-sky-600 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-sky-700 dark:hover:bg-sky-500"
+      href={`/cycles/${cycle.id}`}
+      className={`group grid grid-cols-[3.5rem_1fr_auto] items-baseline gap-x-4 gap-y-1 rounded-lg px-3 py-2.5 text-sm transition-colors sm:grid-cols-[3.5rem_10rem_1fr_auto] ${
+        failed
+          ? "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/70"
+          : "hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
+      }`}
     >
-      View cycle →
+      <span className="font-medium tabular-nums text-zinc-900 dark:text-zinc-50">
+        <LocalClock iso={cycle.started_at} />
+      </span>
+      <span className="tabular-nums text-zinc-700 dark:text-zinc-300">
+        {cycle.equity !== null &&
+          `$${cycle.equity.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
+        {move !== null && (
+          <span className={`ml-2 text-xs ${tone(move)}`}>{signedPercent(move, 2)}</span>
+        )}
+      </span>
+      {/* On a phone, the changes go on a second line, under the time and equity. */}
+      <span className="order-last col-span-3 flex flex-wrap items-center gap-1.5 sm:order-none sm:col-span-1">
+        {cycle.status !== "done" && <Status status={cycle.status} />}
+        {dry ? (
+          <span className="text-zinc-500">no order sent</span>
+        ) : cycle.decisions.length === 0 ? null : changes.length === 0 ? (
+          <span className="text-zinc-500">no change</span>
+        ) : (
+          changes.map((c) => (
+            <Pill
+              key={c.symbol}
+              direction={c.kind === "closed" ? "flat" : c.to > 0 ? "long" : "short"}
+            >
+              {changeLabel(c)}
+            </Pill>
+          ))
+        )}
+        {cycle.error && (
+          <span className="w-full truncate text-amber-800 dark:text-amber-300">{cycle.error}</span>
+        )}
+      </span>
+      <span className="text-xs tabular-nums text-zinc-500">
+        {!dry && cycle.decisions.length > 0 && <>net {signedPercent(net, 0)} · </>}#{cycle.id}{" "}
+        <span
+          aria-hidden
+          className="inline-block text-zinc-400 transition-transform group-hover:translate-x-0.5"
+        >
+          ›
+        </span>
+      </span>
     </Link>
   );
 }
 
 function Status({ status }: { status: string }) {
   const colors =
-    status === "done"
-      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200"
-      : status === "failed" || status === "failed_after_orders"
-        ? "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200"
-        : "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
+    status === "failed" || status === "failed_after_orders"
+      ? "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200"
+      : "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
   return (
     <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${colors}`}>
       {STATUS[status] ?? status}
@@ -133,6 +125,16 @@ function Status({ status }: { status: string }) {
   );
 }
 
-function percent(value: number): string {
-  return `${(value * 100).toFixed(1)}%`;
+function tone(value: number): string {
+  return value > 0
+    ? "text-emerald-600 dark:text-emerald-400"
+    : value < 0
+      ? "text-red-600 dark:text-red-400"
+      : "text-zinc-500";
+}
+
+// 0.0009 → "+0.09%", -0.18 → "−18%": the sign beside the color.
+function signedPercent(value: number, digits: number): string {
+  const rounded = Number((value * 100).toFixed(digits));
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(digits)}%`;
 }

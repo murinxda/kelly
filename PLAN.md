@@ -32,8 +32,8 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 
 ### Universe and cadence
 
-- About 8–10 liquid US ETFs and large caps (e.g. SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT,
-  NVDA). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
+- 12 liquid US ETFs and large caps: SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT, NVDA, and
+  JPM, LLY, WMT outside tech (D-057). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
 - Hourly bars. The agent decides about 3 times per trading day (after the open, midday, before
   the close), so about 15–20 real decisions in the week.
 
@@ -394,6 +394,25 @@ trading.
 - [x] Cycles page: one card per cycle with its outcome (status, equity, the book it kept)
       and a clear link to its page; the proposals and the risk engine's notes stay there
 
+### 11e. `cycles-list` — what each cycle changed
+- [x] What a cycle changed in the book, against the last cycle before it that traded:
+      opened, closed, flipped, grown or cut by 2 points or more (drift below that is not a
+      change); weights signed, a short is "−4.5%"; tested
+- [x] Cycles page: one line per cycle (time, equity and its change, what changed, net
+      exposure), the whole line a link; the status only when it is not "done"
+- [x] A cycle's orders, in each symbol's card: when the last fill came, and "stop" on a
+      trailing stop that filled between cycles, as in the order history; no symbol column
+- [x] Fix: the fan charts showed each bar at its start, an hour before its close; each
+      point is now shown at its bar's end (a 15:20 cycle's last close reads 15:00, not 14:00)
+
+### 11f. `kelly-avatar` — Kelly's portrait
+- [x] The avatar and the favicon: the bust of a generated illustration (Kelly in a blue
+      "K" shirt, a rising green arrow) in place of the drawn SVG portrait
+
+### 11g. `wider-universe` — beyond tech
+- [x] JPM, LLY and WMT join the universe: finance, health and consumer staples, each with
+      news before about 90% of the cycles (for step 13); all easy to borrow (D-057)
+
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
       and p_up calibration in the risk engine's bands (D-028)
@@ -413,6 +432,8 @@ trading.
 - [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by
       `/evaluation` (6 minutes of Timestral: not on each call)
 - [x] Evaluation page, 3/3: the page in the dashboard
+- [x] Backtest refreshed on 60 sessions instead of 30: p_up has no direction in any band,
+      so D-023's 0.55 stays as a turnover filter, not an edge (D-028)
 - [x] Actual closes on the fans, 1/2: `/cycles/{id}` returns the closes of the forecast
       hours once known (D-051)
 - [x] Actual closes on the fans, 2/2: the cycle page draws them over the fans
@@ -432,6 +453,10 @@ trading.
       later, if the market stays open 30 minutes more (D-056)
 - [ ] Optional: real alerts. For now a failed cycle is an error in the worker's log;
       D-056 says how to send one (webhook or ntfy, a dead man's switch)
+- [ ] When Kelly has run past 100 cycles (about 6 to 7 weeks at 3 a session): pages on
+      the cycles page, "Newer / Older" in the URL like the order history; `/cycles` takes a
+      `page`, and each page reads one cycle more than it shows, so its last line still has
+      a cycle before it to compare with
 - [x] README: how to run, test and deploy; link to the dashboard
 - [ ] Evaluation report (results of step 12, written for the reviewers)
 

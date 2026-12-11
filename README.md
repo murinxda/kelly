@@ -18,7 +18,7 @@ Three times per trading day (10:20, 12:20 and 15:20 New York time), the worker r
 **cycle**:
 
 1. **Forecast:** Timestral forecasts the next 7 session hours of each symbol of the
-   universe (9 ETFs and stocks), as quantiles; the code turns them into signals (median
+   universe (6 ETFs and 6 stocks), as quantiles; the code turns them into signals (median
    price, probability of a rise, range).
 2. **Decide:** Mistral Large 4 reads the signals, the positions and its earlier theses, may
    call tools (a symbol's full forecast, its recent decisions), and submits target
@@ -178,11 +178,11 @@ uv run mypy src tests scripts
 Are Kelly's decisions sound? Four scripts, run by hand from `backend/`; the dashboard's
 Evaluation page (`/evaluation` in the API) shows the same numbers.
 
-The **backtest** replays Timestral at the cycle hours of the last 30 sessions and scores
-it against naive baselines (D-028). It takes about 7 minutes of Timestral, too long for
+The **backtest** replays Timestral at the cycle hours of the last 60 sessions and scores
+it against naive baselines (D-028). It takes about 14 minutes of Timestral, too long for
 the API, so it is frozen: `--json` writes its results to
-`backend/src/kelly/backtest_results.json`, which goes into the image and is served by
-`/evaluation`. To refresh it (before a demo, say): run it locally, commit the file, merge.
+`backend/src/kelly/evaluation/backtest_results.json`, which goes into the image and is
+served by `/evaluation`. To refresh it (before a demo, say): run it locally, commit the file, merge.
 
 ```bash
 cd backend
