@@ -461,6 +461,8 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       rule set before running it (D-059)
 - [x] Result: CRPS 0.4% better with news, but as much with the placebo: the rule says no,
       the news stay out of the forecast (D-059)
+- [x] Diagnostic, not in the rule: a fourth variant with the news at random times helps
+      as much, so the gain is Timestral's response to one more covariate (D-059)
 - ~~Only if the rule holds: a shadow forecast in each cycle (with and without news, both
       journaled), the live one with news~~ (the rule did not hold)
 - [ ] A `get_news` tool for the agent, and the news on the cycle page

@@ -1,16 +1,19 @@
-"""Do news make Timestral's forecasts better? The backtest run three times (D-059).
+"""Do news make Timestral's forecasts better? The backtest run four times (D-059).
 
 On the 6 stocks with news, same origins, context and covariates; only the news change:
 - base: as live today, no news;
 - news: plus the covariates of D-058, computed at each origin from its context only;
-- placebo: the same news six weeks late, the same series at the wrong time.
+- placebo: the same news six weeks late, the same series at the wrong time;
+- noise: the same news at random times, a diagnostic only, not in the rule: does any
+  covariate of this shape help (then the gain is Timestral's), or only one that keeps how
+  much each stock is in the news (the placebo does)?
 
 Scores are paired by (origin, symbol, step), and the difference with the base gets a 95%
 interval from a bootstrap by day. The rule to adopt news was set before the first run.
 
 Run from `backend/`, with the news scored in the journal at `DATABASE_URL`
 (`python -m kelly.data.news_scores 270`): `uv run python -m kelly.evaluation.news_ablation
-[--csv PATH]` (about 30 minutes of Timestral; `--csv` keeps the paired scores).
+[--csv PATH]` (about 40 minutes of Timestral; `--csv` keeps the paired scores).
 """
 
 import json
@@ -40,11 +43,26 @@ NEWS_SYMBOLS = (
     "LLY",
     "WMT",
 )  # the ETFs get none (D-057)
-VARIANTS = ("base", "news", "placebo")
+VARIANTS = ("base", "news", "placebo", "noise")
 PLACEBO_DELAY = timedelta(days=42)
 DRAWS = 2000
 # The rule (D-059): coverage of the 80% range may move by at most this much.
 MAX_COVERAGE_CHANGE = 0.02
+
+
+def scattered(scores: list[NewsScore], seed: int = 0) -> list[NewsScore]:
+    """The noise's news: each article at a random time between the first and the last
+    one, the same scores. What stays is the shape; what goes is when, and how much the
+    stock is in the news at a time."""
+    if not scores:
+        return []
+    first = min(s.published for s in scores)
+    span = max(s.published for s in scores) - first
+    draws = np.random.default_rng(seed).random(len(scores))
+    return [
+        s.model_copy(update={"published": first + span * float(u)})
+        for s, u in zip(scores, draws, strict=True)
+    ]
 
 
 def delayed(scores: list[NewsScore], delay: timedelta) -> list[NewsScore]:
@@ -108,6 +126,7 @@ class Report(BaseModel):
     variants: dict[str, VariantScores]
     news_minus_base_bps: Interval  # CRPS, paired: below 0 is better
     placebo_minus_base_bps: Interval
+    noise_minus_base_bps: Interval | None = None  # diagnostic, not in the rule
 
 
 def bootstrap(
@@ -143,6 +162,7 @@ def report(table: pd.DataFrame) -> Report:
             auc=auc(at_horizon[f"p_up_{name}"], at_horizon["went_up"]),
         )
         for name in VARIANTS
+        if f"crps_{name}" in table
     }
     return Report(
         origins=int(table["origin"].nunique()),
@@ -155,6 +175,11 @@ def report(table: pd.DataFrame) -> Report:
         placebo_minus_base_bps=bootstrap(
             (table["crps_placebo"] - table["crps_base"]) * 10_000, days
         ),
+        noise_minus_base_bps=bootstrap(
+            (table["crps_noise"] - table["crps_base"]) * 10_000, days
+        )
+        if "crps_noise" in table
+        else None,
     )
 
 
@@ -189,6 +214,7 @@ def run(today: date, scores: list[NewsScore]) -> tuple[pd.DataFrame, pd.Series]:
         "base": None,
         "news": news_past(by_symbol, attention),
         "placebo": news_past(late, {}),
+        "noise": news_past({s: scattered(x) for s, x in by_symbol.items()}, {}),
     }
     runs = {}
     for name, extra_past in extra.items():

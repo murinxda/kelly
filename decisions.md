@@ -1667,3 +1667,16 @@ reflection is dropped (D-022).
   - The news step is still built and tested (fetch, scores, covariates), and the rule can
     be run again on more sessions or a new prompt version: `python -m
     kelly.evaluation.news_ablation`.
+- **Diagnostic: is the placebo a real placebo?** (2026-12-11, same run plus a fourth
+  variant, 38 minutes; not in the rule, which stays as it is.) Six weeks late, the news
+  still say how much each stock is in the news, a slow level that could track its
+  volatility. So a **noise** variant: the same articles and scores, each at a random time
+  between the first and last article of its stock (fixed seed).
+  - **Noise helps as much:** noise − base = −0.31 bps, interval [−0.82, +0.08]; news −
+    noise = −0.01 [−0.39, +0.37]; placebo − noise = −0.13 [−0.42, +0.15]. On time, late
+    or at random, the news covariates do the same.
+  - So the 0.3–0.4 bps gain is Timestral's response to **one more covariate of this
+    shape**, not information in the news, not even their slow level. The rule's no
+    stands, now explained.
+  - Timestral is deterministic: base, news and placebo scored exactly as in the first
+    run (largest difference 0.0).

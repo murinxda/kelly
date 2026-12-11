@@ -14,6 +14,7 @@ from kelly.evaluation.news_ablation import (
     news_past,
     paired,
     report,
+    scattered,
     verdict,
 )
 from kelly.journal.models import NewsScore
@@ -44,6 +45,25 @@ def test_placebo_news_come_late() -> None:
 
     assert late.published == came_out + timedelta(days=42)
     assert late.sentiment == 0.5
+
+
+def test_noise_news_at_random_times_with_the_same_scores() -> None:
+    first = datetime(2026, 6, 1, tzinfo=UTC)
+    last = datetime(2026, 12, 1, tzinfo=UTC)
+    scores = [
+        score(first),
+        *(score(first + timedelta(hours=h)) for h in range(9)),
+        score(last),
+    ]
+
+    noise = scattered(scores)
+
+    assert [s.sentiment for s in noise] == [s.sentiment for s in scores]
+    assert all(first <= s.published <= last for s in noise)
+    # Ten articles in the first ten hours are now spread over six months.
+    assert sum(s.published < first + timedelta(days=1) for s in noise) < 5
+    assert scattered(scores) == noise  # a fixed seed: the run can be repeated
+    assert scattered([]) == []
 
 
 def test_news_past_is_computed_on_the_context_and_notes_attention() -> None:
@@ -114,6 +134,7 @@ def test_report_pairs_the_variants() -> None:
             "base": run(0.0020, 0.80),
             "news": run(0.0019, 0.81),
             "placebo": run(0.0020, 0.80),
+            "noise": run(0.0021, 0.80),
         }
     )
 
@@ -122,6 +143,8 @@ def test_report_pairs_the_variants() -> None:
     assert (result.origins, result.forecasts, result.days) == (4, 8, 3)
     assert result.variants["news"].crps_bps == pytest.approx(19.0)
     assert result.news_minus_base_bps.high == pytest.approx(-1.0)
+    assert result.noise_minus_base_bps is not None
+    assert result.noise_minus_base_bps.mean == pytest.approx(1.0)
     assert result.variants["base"].auc == 1.0  # p_up was higher for NVDA, which rose
 
 
