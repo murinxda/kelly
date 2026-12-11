@@ -310,8 +310,8 @@ def test_limit_order_is_sent_day_and_its_fill_recorded() -> None:
     )
 
 
-def test_partial_fill_records_what_filled() -> None:
-    # Cancelled after the wait, or by Alpaca: the rest stays filled.
+def test_order_cancelled_by_alpaca_records_what_filled() -> None:
+    # Alpaca cancelled the rest itself; the cancel after the wait is tested further down.
     client = new_order_client(trade(OrderStatus.CANCELED, "3", "680.10"))
 
     sent = send_order(client, BUY, Decimal("680.50"), "kelly-42-SPY-1", no_wait)

@@ -127,8 +127,7 @@ def send_order(
 
     A DAY limit order, or a DAY market order when `limit` is None: closes and reductions
     (D-057). Still open after WAIT_SECONDS, it is cancelled, keeping what filled. An order
-    already at Alpaca with `client_id` was sent before a crash: read
-    back, never resent.
+    already at Alpaca with `client_id` was sent before a crash: read back, never resent.
     """
     try:
         order = client.get_order_by_client_id(client_id)
