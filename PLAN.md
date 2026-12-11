@@ -458,8 +458,13 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
       passed by the backtest
 - [x] The flag in the live forecast too: the pipeline passes the symbol (decided before
       the ablation, D-060)
-- [ ] Ablation on a longer window (about 250 sessions, about 24 releases), with and
-      without the flag, the rule committed before the run
+- [x] The ETFs get no `earnings_day` column: their forecasts as before (D-060)
+- [x] The backtest takes its symbols, sessions, earnings dates and origin hours, and
+      can skip forecasts, for the ablation
+- [x] Ablation (`evaluation/earnings_ablation.py`): base, flag and a placebo two weeks
+      late, 250 sessions, one origin a day at 15:00; the rule committed before the run
+      (D-061)
+- [ ] The ablation run, its result in D-061, the flag kept or taken out
 
 ### 14. `hardening` — ready to hand over
 - [x] Retries, 1/2: a Mistral call that gets a 429 or 5xx, or loses its connection, is

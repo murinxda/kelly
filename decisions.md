@@ -1604,3 +1604,37 @@ SPY held at Kelly's own net exposure (D-053).
   one more column, even at 0, can move the quantiles a little (the news ablation saw any
   covariate of that shape shift CRPS, D-059). The ablation measures the flag; if it fails
   its rule, the flag comes out of the pipeline.
+  *Then: only the 6 stocks get the column.* With it at 0, SPY's p_up moved from 0.545 to
+  0.526 on the same bars, for nothing: an ETF now gets no `earnings_day` column, so its
+  forecast is exactly as before.
+
+## D-061 — Earnings ablation: the rule to keep the flag, set before the run
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `evaluation/earnings_ablation.py` runs the backtest three times on the 6
+  stocks, over the last 250 sessions, one origin a day at 15:00 New York:
+  - **base:** no `earnings_day` column;
+  - **flag:** the flag on the reaction sessions (D-060);
+  - **placebo:** the flag two weeks late (same weekday, wrong session), forecast only
+    near real earnings, the only place the rule looks at it.
+
+  A forecast is **near earnings** when its 7 bars ahead reach a reaction session of its
+  stock. Differences are paired by (origin, symbol, step), with a 95% interval from a
+  bootstrap by day. **The flag stays live only if all three hold:**
+  1. **It helps near earnings:** flag − base CRPS near earnings, interval entirely below 0.
+  2. **No harm elsewhere:** flag − base CRPS over all forecasts, interval not entirely
+     above 0.
+  3. **The placebo does not explain it:** placebo − base near earnings, interval
+     containing 0.
+
+  Otherwise the flag comes out of the pipeline (D-060). Reported, outside the rule: the
+  coverage of the 80% range near earnings.
+- **Why:**
+  - **One origin a day, at 15:00:** its bars ahead run through the night into the next
+    session, where results after the close land; the 10:00 and 12:00 origins of the same
+    day overlap it and add little, since the bootstrap draws whole days anyway. It cuts
+    the run from about 2 hours to about 30 minutes.
+  - **A placebo:** the news ablation (D-059) showed a new column moves Timestral's
+    quantiles whatever it holds; a gain the misplaced flag also gets is not the dates.
+- **Limits:** about 24 releases, so about 70 forecasts near earnings over about 24 days:
+  the interval will be wide, and a "no" will often mean "not shown", not "useless".
