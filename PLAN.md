@@ -432,6 +432,8 @@ trading.
 - [x] Evaluation page, 2/3: the backtest's results frozen in a JSON file, served by
       `/evaluation` (6 minutes of Timestral: not on each call)
 - [x] Evaluation page, 3/3: the page in the dashboard
+- [x] Backtest refreshed on 60 sessions instead of 30: p_up has no direction in any band,
+      so D-023's 0.55 stays as a turnover filter, not an edge (D-028)
 - [x] Actual closes on the fans, 1/2: `/cycles/{id}` returns the closes of the forecast
       hours once known (D-051)
 - [x] Actual closes on the fans, 2/2: the cycle page draws them over the fans

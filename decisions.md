@@ -509,6 +509,12 @@ SPY held at Kelly's own net exposure (D-053).
   - Kelly may trade very little in a quiet week, the "did nothing" outcome D-003 wanted to
     avoid. The threshold is a parameter: step 12 checks whether p_up is calibrated (does
     0.55 come true about 55% of the time?) and tunes it from that, not from the trade count.
+  - **Checked by the backtest (D-028, 2026-12-11) · Proposed:** it is not. Over 60
+    sessions every p_up band went up about as often as the others (47% at p_up ≥ 0.55,
+    46% at ≤ 0.45), and no other threshold did better. The threshold stays at 0.55, but
+    as a **turnover filter**: it keeps Kelly out of most trades, and so out of the spread
+    and the stops they cost. It is not evidence of an edge, and the evaluation report
+    must say so. Kelly's measured strength is its ranges (stops and sizing, D-025).
   - The LLM no longer sees the whole market: a symbol at p_up 0.52 is hidden even if it
     would have told it something about the others. Accepted for now: each Timestral
     forecast is per symbol, and the LLM gets no cross-market signal from a near-50% p_up.
@@ -676,7 +682,7 @@ SPY held at Kelly's own net exposure (D-053).
 - **Choice:** `backtest.py` replays the live forecast at past origins and scores it against
   what happened:
   - **Origins:** the bars at 10:00, 12:00 and 15:00 New York (the first forecast bar of the
-    3 daily cycles) over the last 30 sessions: about 80 origins × 9 symbols. Each forecast
+    3 daily cycles) over the last 60 sessions: about 170 origins × 9 symbols. Each forecast
     is made exactly as live: same context (`HISTORY_DAYS` of bars, all before the origin),
     same covariates with their publication lags (D-017), same 7-bar horizon.
   - **Baselines:** random walk (the last close) and seasonal naive (the same session hour
@@ -721,8 +727,27 @@ SPY held at Kelly's own net exposure (D-053).
   symbols move together, so the effective sample is much smaller than 747; one 6-week
   window is one regime. Differences of a few percent in CRPS are not proven. A longer
   window (more sessions) costs about 5 s per origin.
-- **Consequences to discuss:** D-023's 0.55 threshold is not supported by this window
-  (raise it, or treat p_up as a weak tilt); re-run before tuning, on more sessions.
+- **Second run, on twice the window** (2026-12-11, 60 sessions from 2026-09-18 to
+  2026-12-09, 173 origins, 1557 forecasts, 804 s): the window is now 60 sessions
+  (`TEST_SESSIONS`), so one 6-week regime does not decide alone.
+  - **The ranges hold:** 0.82 of outcomes inside the 80% range (empirical baseline 0.76);
+    CRPS still about 1% below the empirical baseline; the median still ties the random
+    walk (MASE 2.50 vs 2.48, all steps).
+  - **p_up has no direction:** AUC 0.49 (0.50 is a coin flip), Brier 0.253 against 0.250
+    for a constant 0.5. p_up ≥ 0.55 went up 47% of the time, the no-edge band 48%,
+    p_up ≤ 0.45 46%: the same rate in every band. The long band's lead in the first run
+    (51% against 43%) does not survive the older half (42% against 52%).
+  - **No threshold does better** (long at p_up ≥ t, short at ≤ 1 − t, t from 0.50 to
+    0.65): every one has a hit rate between 46% and 50% and a mean outcome at or below
+    zero. Raising t only leaves fewer trades. D-023 keeps 0.55, for a reason it now
+    states: limiting turnover, not an edge.
+  - **Not a tech effect:** 6 of the 9 symbols are tech or hold much of it, so the same
+    run was repeated, outside the code, on 13 more from other sectors (XLY, XLP, XLI,
+    XLU, XLB, GLD, TLT, IWM, XOM, JPM, UNH, KO, CAT): 22 symbols, 3806 forecasts. AUC
+    0.49 overall and 0.49 on the 13 alone; 0.42 to 0.54 per sector, 0.39 (XOM) to 0.60
+    (IWM) per symbol, the spread chance alone gives at 173 forecasts each (about ±0.045),
+    centred on 0.49. The 80% range holds in every sector (0.80 to 0.88). Kelly's universe
+    stays as it is: more sectors would spread the book, not give it an edge.
 
 ## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
 
