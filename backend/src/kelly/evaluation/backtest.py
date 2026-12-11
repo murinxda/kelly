@@ -20,7 +20,12 @@ import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.trading.client import TradingClient
 
-from kelly.data.calendar import holiday_flags, known_covariates, session_bar_starts
+from kelly.data.calendar import (
+    EARNINGS_REACTIONS,
+    holiday_flags,
+    known_covariates,
+    session_bar_starts,
+)
 from kelly.data.fred import FRED_SERIES, align_to_bars, get_fred_series
 from kelly.data.market_data import get_hourly_bars
 from kelly.evaluation.metrics import calibration_table, mean_scores, quantile_crps
@@ -157,7 +162,7 @@ def run_backtest(
                     pd.DatetimeIndex(context.append(future)),
                     early_closes,
                     before_holidays,
-                    symbol,
+                    EARNINGS_REACTIONS.get(symbol),
                 ),
             )
             for row in score_forecast(forecast, closes, actuals):

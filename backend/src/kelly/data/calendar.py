@@ -128,11 +128,12 @@ def known_covariates(
     bar_starts: pd.DatetimeIndex,
     early_closes: set[date],
     before_holidays: set[date],
-    symbol: str | None = None,
+    earnings: set[date] | None = None,
 ) -> pd.DataFrame:
     """One row per bar: session hour and weekday (numbers), and 0/1 flags for FOMC and
     CPI days, early-close days and days before a market holiday (from holiday_flags).
-    With a symbol, also the sessions its price reacts to its earnings (0 for an ETF)."""
+    With `earnings`, a stock's reaction sessions (EARNINGS_REACTIONS), also a flag on
+    them; an ETF gets no such column, so its forecast is as before (D-060)."""
     local = bar_starts.tz_convert(NEW_YORK)
     days = [timestamp.date() for timestamp in local]
     covariates = pd.DataFrame(
@@ -146,7 +147,6 @@ def known_covariates(
         },
         index=bar_starts,
     )
-    if symbol is not None:
-        earnings = EARNINGS_REACTIONS.get(symbol, set())
+    if earnings is not None:
         covariates["earnings_day"] = [int(day in earnings) for day in days]
     return covariates
