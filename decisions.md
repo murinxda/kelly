@@ -741,6 +741,13 @@ SPY held at Kelly's own net exposure (D-053).
     0.65): every one has a hit rate between 46% and 50% and a mean outcome at or below
     zero. Raising t only leaves fewer trades. D-023 keeps 0.55, for a reason it now
     states: limiting turnover, not an edge.
+  - **Not a tech effect:** 6 of the 9 symbols are tech or hold much of it, so the same
+    run was repeated, outside the code, on 13 more from other sectors (XLY, XLP, XLI,
+    XLU, XLB, GLD, TLT, IWM, XOM, JPM, UNH, KO, CAT): 22 symbols, 3806 forecasts. AUC
+    0.49 overall and 0.49 on the 13 alone; 0.42 to 0.54 per sector, 0.39 (XOM) to 0.60
+    (IWM) per symbol, the spread chance alone gives at 173 forecasts each (about ±0.045),
+    centred on 0.49. The 80% range holds in every sector (0.80 to 0.88). Kelly's universe
+    stays as it is: more sectors would spread the book, not give it an edge.
 
 ## D-029 — Backend Docker image: slim Python, locked uv install, weights in a volume
 
