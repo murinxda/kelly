@@ -98,6 +98,10 @@ benchmark holds SPY at the net exposure Kelly actually held, cut at each stop th
 between. The gap is what Kelly's picks and sides added. So far: Kelly −0.57%, the benchmark
 −0.35%, SPY held −3.08%. Over a few days this is noise, and the page says so. The page also
 counts the stops hit against the positions opened (D-025 expects about 1 in 5 from noise).
+Its count is high because of the first cycles: Alpaca's paper account filled most orders
+only in part, so a close could leave shares behind under their stop, which later fired.
+Since cycle 8, every trade is a DAY order that fills whole (D-057), and this no longer
+happens.
 
 ## Run it
 
