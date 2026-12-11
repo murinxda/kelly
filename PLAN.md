@@ -471,9 +471,9 @@ cancels the rest: a flat decision can leave shares, an opening stays short of it
 - [x] Measure the partial fills in the production journal (a read-only query, run by you)
 - [x] Closes and reductions go as DAY market orders, waited for until filled: a flat
       decision ends flat (not IOC: an IOC market order also cancels what did not fill)
-- [ ] Openings fill whole at a capped price: a DAY limit order kept open a short time, or
-      IOC retries, chosen from a test on the test paper account; the price check (D-032)
-      stays
+- [x] Openings fill whole at a capped price: a DAY limit order, cancelled after the wait
+      (chosen from a test on the test paper account: IOC filled 51/100, DAY 100/100); the
+      price check (D-032) stays
 - [ ] Dashboard: a position left by a partly filled close says so, not "not opened by
       Kelly"; the cycle page shows filled against planned shares per order
 - [ ] `decisions.md`: D-057, the attempts and the market finish for closes

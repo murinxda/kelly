@@ -43,8 +43,7 @@ GONE = {"canceled", "filled", "expired"}  # a cancelled stop, or one that trigge
 WAIT_SECONDS = 60  # paper fills and cancels took up to a minute at the open
 log = logging.getLogger(__name__)
 
-# An IOC trade has ended: filled, or cancelled for what could not fill at once (with part
-# of it filled, maybe), or refused.
+# A trade has ended: filled, cancelled (with part of it filled, maybe), or refused.
 ENDED = {"filled", "canceled", "expired", "rejected"}
 
 
@@ -126,8 +125,9 @@ def send_order(
 ) -> TradeOrder:
     """Send one trade and wait until it ends (D-016, D-036).
 
-    An IOC limit order, or a DAY market order when `limit` is None: closes and reductions
-    (D-057). An order already at Alpaca with `client_id` was sent before a crash: read
+    A DAY limit order, or a DAY market order when `limit` is None: closes and reductions
+    (D-057). Still open after WAIT_SECONDS, it is cancelled, keeping what filled. An order
+    already at Alpaca with `client_id` was sent before a crash: read
     back, never resent.
     """
     try:
@@ -136,9 +136,9 @@ def send_order(
         if error.status_code != 404:
             raise
         side = OrderSide(planned.side)
+        # DAY, not IOC: Alpaca's paper account fills an order in pieces over a few
+        # seconds, and an IOC order would cancel the rest after the first one (D-057).
         if limit is None:
-            # DAY, not IOC: Alpaca's paper account fills part of an order at random, and
-            # an IOC order would cancel the rest (D-057).
             request: OrderRequest = MarketOrderRequest(
                 symbol=planned.symbol,
                 qty=planned.qty,
@@ -151,7 +151,7 @@ def send_order(
                 symbol=planned.symbol,
                 qty=planned.qty,
                 side=side,
-                time_in_force=TimeInForce.IOC,
+                time_in_force=TimeInForce.DAY,
                 limit_price=float(limit),
                 client_order_id=client_id,
             )
