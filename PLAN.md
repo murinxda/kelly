@@ -446,7 +446,8 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       about 4 a session (news in the 24 hours before 92–99% of origins), one source, one
       symbol each, 62% published outside market hours; scoring them all is about 0.04M
       tokens. GDELT dropped
-- [ ] Fetch news (`data/news.py`), tested with a mocked client
+- [x] Fetch news (`data/news.py`): one article per symbol of ours, by publication time;
+      tested with a mocked client
 - [ ] Mistral Small 4 scores each article for its symbol (sentiment, relevance; structured
       output), cached in the journal by article and prompt version: live and backtest read
       the same scores
