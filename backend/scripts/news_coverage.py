@@ -6,9 +6,11 @@ at least one article in the 24 hours before them; a sentiment covariate is only 
 where it is not zero. Also the length of headline + summary, to estimate what scoring
 every article with Mistral Small 4 would cost. Reads only; no Mistral call.
 
-Run from `backend/`: `uv run python scripts/news_coverage.py`.
+Run from `backend/`: `uv run python scripts/news_coverage.py [SYMBOL ...]` (default:
+the universe).
 """
 
+import sys
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -23,6 +25,7 @@ from kelly.execution.broker import make_client
 from kelly.settings import NEW_YORK, UNIVERSE, get_settings
 
 SESSIONS = 60  # the backtest's window (TEST_SESSIONS, D-028)
+SYMBOLS = tuple(sys.argv[1:]) or UNIVERSE  # other symbols to check, as arguments
 CHUNK = timedelta(days=7)  # one request per week: pages stay few
 
 
@@ -33,12 +36,12 @@ def fetch_news(client: NewsClient, start: datetime, end: datetime) -> pd.DataFra
     while chunk_start < end:
         chunk_end = min(chunk_start + CHUNK, end)
         news = client.get_news(
-            NewsRequest(symbols=",".join(UNIVERSE), start=chunk_start, end=chunk_end)
+            NewsRequest(symbols=",".join(SYMBOLS), start=chunk_start, end=chunk_end)
         )
         assert isinstance(news, NewsSet)
         for article in news.data.get("news", []):
             text = len(article.headline) + len(article.summary)
-            for symbol in set(article.symbols) & set(UNIVERSE):
+            for symbol in set(article.symbols) & set(SYMBOLS):
                 rows.append(
                     {
                         "id": article.id,
@@ -58,7 +61,7 @@ def coverage(news: pd.DataFrame, origins: pd.DatetimeIndex) -> pd.DataFrame:
     """Per symbol: articles, sessions with news, origins with news in the past 24 hours."""
     sessions = sorted(set(origins.tz_convert(NEW_YORK).date))
     rows = []
-    for symbol in UNIVERSE:
+    for symbol in SYMBOLS:
         own = news[news.symbol == symbol]
         days = set(own.time.dt.tz_convert(NEW_YORK).dt.date)
         recent = [

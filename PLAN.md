@@ -106,7 +106,7 @@ changes, orders, fills and unfilled quantities. Any decision can be audited and 
 
 ### News covariates (bonus)
 
-- Source: Alpaca news API (it tags only AAPL, MSFT and NVDA in the universe; step 13).
+- Source: Alpaca news API: articles for the 6 stocks, none for the ETFs (step 13, D-057).
 - Mistral Small 4 extracts per-symbol sentiment and events (structured output).
 - Sentiment becomes a **past** covariate. Scheduled events found in the news (earnings,
   guidance dates) become **known-future** covariates.
