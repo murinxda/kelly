@@ -490,6 +490,21 @@ does one thing, and says in its message which files only moved.
 - [x] `decisions.md` matches the code (no news step yet, statuses up to date), with a
       one-page summary of the decisions that matter
 
+### 16. `partial-fills` — orders that fill whole
+Alpaca's paper account fills an order in pieces (19 of Kelly's 30 production orders filled
+only partly), and an IOC order cancels the rest after the first piece: a flat decision can
+leave shares, an opening stays short of its size.
+- [x] Measure the partial fills in the production journal (a read-only query, run by you)
+- [x] Closes and reductions go as DAY market orders, waited for until filled: a flat
+      decision ends flat (not IOC: an IOC market order also cancels what did not fill)
+- [x] Openings fill whole at a capped price: a DAY limit order, cancelled after the wait
+      (chosen from a test on the test paper account: IOC filled 51/100, DAY 100/100); the
+      price check (D-032) stays
+- [x] Dashboard: a position the last cycle decided flat says it is closing, not "not
+      opened by Kelly" (the cycle page already shows filled against planned shares per
+      order)
+- [x] `decisions.md`: D-057, DAY orders, closes at market, openings at a capped limit
+
 Presentation prep happens outside the repository.
 
 ## To do outside the code (you)

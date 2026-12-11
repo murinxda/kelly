@@ -22,9 +22,10 @@ at least 0.55 or at most 0.45 (D-023). Past its horizon, a position must re-qual
 new (D-027). Nothing changes while the market is closed (D-026).
 
 **Protection.** Every position has a trailing stop resting at Alpaca, outside the
-forecast's noise and within a 5% max loss (D-025). Trades are IOC limit orders capped by
+forecast's noise and within a 5% max loss (D-025). Openings are limit orders capped by
 the live quote, never chased (D-016, D-034); an opening waits if the price moved too far
-since the decision (D-032).
+since the decision (D-032). Closes and reductions go at market, so a flat decision ends
+flat; every trade is a DAY order cancelled after a minute, so it fills whole (D-057).
 
 **Failure.** Fail loud, at cycle level (D-014): any error or the 20-minute limit ends the
 cycle as failed, journaled; the next starts afresh from Alpaca's positions (D-038). A cycle
@@ -239,7 +240,8 @@ SPY held at Kelly's own net exposure (D-053).
 
 - **Date:** 2026-12-07 · **Status:** Decided
 - **Choice:**
-  - Orders are **limit orders, time in force IOC** (immediate-or-cancel).
+  - Orders are **limit orders, time in force IOC** (immediate-or-cancel). Since D-057,
+    trades are DAY orders cancelled after the wait, and closes and reductions go at market.
   - **Buy:** limit = IEX ask + a small buffer. **Sell:** limit = IEX bid − a small buffer.
   - What cannot fill at once is cancelled. **No retry within the cycle**: the next cycle
     computes "target − actual positions" again, with fresh data.
@@ -879,6 +881,7 @@ SPY held at Kelly's own net exposure (D-053).
     quotes are exact cents, and float sums can land a cent off.
   - **No usable quote** (IEX shows no bid or no ask): only a close gets there, since an
     opening is skipped (D-032); it goes as a market order, because it lowers the risk.
+    Since D-057 every close and reduction goes at market: the limit is for openings.
 - **Why:**
   - The limit is a cap, not the price paid: Alpaca fills at the best price across
     exchanges (NBBO). The buffer only covers a quote that moved in the second between
@@ -1544,7 +1547,38 @@ SPY held at Kelly's own net exposure (D-053).
   the SDK already does); retrying the whole cycle only (a passing error would redo the
   forecasts and the whole decision, 5 minutes later).
 
-## D-057 — JPM, LLY and WMT join the universe
+## D-057 — Trades as DAY orders: closes at market, openings at a capped limit
+
+- **Date:** 2026-12-10 · **Status:** Proposed
+- **Choice** (`orders.py`, `trade_symbol`, `send_order`):
+  - A **close or a reduction** (a planned order that does not open) goes as a **market
+    order, time in force DAY**, whatever the quote.
+  - An **opening** goes as a **limit order, time in force DAY**, at the same capped price
+    as before (D-034); the price check stays (D-032).
+  - Kelly waits until the order ends, as for any trade (60 s, D-036). A DAY order still
+    open then is **cancelled**, and what filled before is journaled: no order stays open
+    to fill after the stop is set.
+- **Why:**
+  - **Measured on the production journal (2026-12-10):** 19 of Kelly's 30 orders filled
+    only partly, none not at all. Alpaca's paper account fills part of an order at random
+    and fills the rest later if the order is still open; an IOC order cancels that rest at
+    once. A flat decision then left shares held, with a stop and no thesis.
+  - **Tested on the test account (2026-12-11, 100 XLF, 9:50 New York):** the IOC limit
+    filled 51/100 and cancelled the rest after 1.1 s; the DAY limit at the same cap filled
+    100/100 in 4.3 s, in two pieces; DAY market orders filled whole within 5 s. At the
+    open (9:31) every order took about 30 s, inside the 60 s wait; cycles run at about
+    :20 past the hour.
+  - Getting out matters more than the price: Kelly trades liquid ETFs and large caps in
+    the session, where a market order costs about half a spread. Getting out at once is
+    what a close or a reduction is for, as D-034 already decided with no quote.
+  - **DAY, not IOC:** an IOC market order would also cancel what Alpaca did not fill at
+    once.
+- **Alternatives:** openings at market too (no price cap: D-032 and D-034 would go);
+  IOC limits sent again for the rest (each attempt can fill partly
+  again: at 63% per attempt, a quarter of closes would still end short after three);
+  a market order only for what an IOC limit left (two orders where one does).
+
+## D-058 — JPM, LLY and WMT join the universe
 
 - **Date:** 2026-12-11 · **Status:** Proposed
 - **Choice:** the universe goes from 9 symbols to 12: JPM (finance), LLY (health) and WMT

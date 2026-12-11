@@ -333,8 +333,8 @@ export interface components {
         };
         /**
          * Fill
-         * @description One execution of an order. An IOC order can fill partly, so the unfilled quantity
-         *     is the order's qty minus its fills.
+         * @description One execution of an order. An order cancelled after the wait can fill partly, so
+         *     the unfilled quantity is the order's qty minus its fills (D-057).
          */
         Fill: {
             /** Id */
@@ -361,6 +361,8 @@ export interface components {
             position: components["schemas"]["Position"];
             stop: components["schemas"]["RestingStop"] | null;
             thesis: components["schemas"]["Decision"] | null;
+            /** Closed In */
+            closed_in?: number | null;
         };
         /** LiveCalibration */
         LiveCalibration: {

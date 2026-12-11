@@ -13,7 +13,7 @@ from kelly.risk.engine import MIN_TRADE, Verdict, signed
 # Largest price move since the decision, as a share of the 80% range, before an opening
 # is skipped (D-032).
 MAX_MOVE = 0.25
-# An IOC limit sits half the spread past the quote, and at least this share of the
+# A limit sits half the spread past the quote, and at least this share of the
 # price past it (D-034).
 MIN_BUFFER = 0.0005
 CENT = Decimal("0.01")
@@ -112,8 +112,9 @@ def check_prices(
 
 
 def limit_price(side: Literal["buy", "sell"], quote: Quote) -> Decimal | None:
-    """An IOC limit past the live quote by a buffer (D-034). A cap, not the price paid:
-    Alpaca fills at the NBBO, and what cannot fill is cancelled, never chased (D-016).
+    """A limit past the live quote by a buffer (D-034). A cap, not the price paid:
+    Alpaca fills at the NBBO, and what has not filled after the wait is cancelled, never
+    chased (D-016).
 
     None without a bid or ask: only a close gets here then, sent at market.
     """

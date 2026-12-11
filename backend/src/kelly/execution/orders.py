@@ -43,8 +43,7 @@ GONE = {"canceled", "filled", "expired"}  # a cancelled stop, or one that trigge
 WAIT_SECONDS = 60  # paper fills and cancels took up to a minute at the open
 log = logging.getLogger(__name__)
 
-# An IOC trade has ended: filled, or cancelled for what could not fill at once (with part
-# of it filled, maybe), or refused.
+# A trade has ended: filled, cancelled (with part of it filled, maybe), or refused.
 ENDED = {"filled", "canceled", "expired", "rejected"}
 
 
@@ -124,9 +123,10 @@ def send_order(
     client_id: str,
     sleep: Callable[[float], None] = time.sleep,
 ) -> TradeOrder:
-    """Send one IOC trade and wait until it ends (D-016, D-036).
+    """Send one trade and wait until it ends (D-016, D-036).
 
-    A market order when `limit` is None: a close with no usable quote (D-034). An order
+    A DAY limit order, or a DAY market order when `limit` is None: closes and reductions
+    (D-057). Still open after WAIT_SECONDS, it is cancelled, keeping what filled. An order
     already at Alpaca with `client_id` was sent before a crash: read back, never resent.
     """
     try:
@@ -135,13 +135,14 @@ def send_order(
         if error.status_code != 404:
             raise
         side = OrderSide(planned.side)
-        tif = TimeInForce.IOC
+        # DAY, not IOC: Alpaca's paper account fills an order in pieces over a few
+        # seconds, and an IOC order would cancel the rest after the first one (D-057).
         if limit is None:
             request: OrderRequest = MarketOrderRequest(
                 symbol=planned.symbol,
                 qty=planned.qty,
                 side=side,
-                time_in_force=tif,
+                time_in_force=TimeInForce.DAY,
                 client_order_id=client_id,
             )
         else:
@@ -149,7 +150,7 @@ def send_order(
                 symbol=planned.symbol,
                 qty=planned.qty,
                 side=side,
-                time_in_force=tif,
+                time_in_force=TimeInForce.DAY,
                 limit_price=float(limit),
                 client_order_id=client_id,
             )
@@ -162,7 +163,13 @@ def send_order(
         if sent != (planned.symbol, planned.side, planned.qty):
             raise RuntimeError(f"order {client_id} at Alpaca is {sent}, not {planned}")
     assert isinstance(order, Order)
-    final = wait_for(client, order.id, ENDED, sleep)
+    try:
+        final = wait_for(client, order.id, ENDED, sleep)
+    except TimeoutError:
+        # A DAY order still open could fill after the stop is set: cancel it, and keep
+        # what filled before (D-057).
+        cancel(client, order.id, sleep)
+        final = wait_for(client, order.id, GONE, sleep)  # gone: read it once more
     trade = TradeOrder(
         client_order_id=client_id,
         symbol=planned.symbol,
@@ -336,7 +343,10 @@ def trade_symbol(
         orders = []
     failure: BaseException | None = None
     for index, planned in enumerate(orders):
-        limit = limit_price(planned.side, quote) if quote is not None else None
+        # Closes and reductions at market: getting out matters more than the price (D-057).
+        limit = None
+        if planned.opens and quote is not None:
+            limit = limit_price(planned.side, quote)
         try:
             trade = send_order(
                 client, planned, limit, client_order_id(cycle_id, index, planned), sleep
