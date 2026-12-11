@@ -220,8 +220,9 @@ def run(today: date, scores: list[NewsScore]) -> tuple[pd.DataFrame, pd.Series]:
     for name, extra_past in extra.items():
         print(f"{name}...", flush=True)
         runs[name] = run_backtest(
-            trading, data, forecaster, today, NEWS_SYMBOLS, extra_past
-        )
+            trading, data, forecaster, today,
+            symbols=NEWS_SYMBOLS, extra_past=extra_past,
+        )  # fmt: skip
     table = paired(runs)
     # Every origin is after a session's first bar: its last context bar is an hour before.
     last_bar = pd.to_datetime(table["origin"], utc=True) - pd.Timedelta(hours=1)

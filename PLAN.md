@@ -471,6 +471,32 @@ the backtest, with a rule set before running it; adopted live only if it holds.
 - [ ] A `get_news` tool for the agent, and the news on the cycle page
 - [ ] End-of-day reflection (D-022): dropped for the assignment week
 
+### 13b. `earnings-dates` — earnings as a known-future event
+Earnings move a stock more than any other scheduled news, and their dates are known
+months ahead: a flag Timestral can see before the release, like FOMC and CPI days (D-018).
+- [x] Earnings dates from the SEC (`scripts/earnings_dates.py`): each 8-K with item 2.02
+      of the 6 stocks, its acceptance time (UTC, read in New York time) saying before the
+      open or after the close; 49 releases since 2025-01-01
+- [x] The dates kept by hand in `data/calendar.py`, as the session the price reacts in
+      (the next one for results after the close), with tests (D-060)
+- [x] An `earnings_day` flag per symbol in the known-future covariates (0 for the ETFs),
+      passed by the backtest
+- [x] The flag in the live forecast too: the pipeline passes the symbol (decided before
+      the ablation, D-060)
+- [x] The ETFs get no `earnings_day` column: their forecasts as before (D-060)
+- [x] The backtest takes its symbols, sessions, earnings dates and origin hours, and
+      can skip forecasts, for the ablation
+- [x] Ablation (`evaluation/earnings_ablation.py`): base, flag and a placebo two weeks
+      late, 250 sessions, one origin a day at 15:00; the rule committed before the run
+      (D-061)
+- [x] The ablation run, its result in D-061: the flag taken out of the live forecast
+- [x] Moved to `kelly/experiments/earnings/` (dates, flag, SEC script, ablation), apart
+      from the code Kelly runs; `data/calendar.py` back as on `main`; the backtest takes
+      a generic `extra_known` instead of `earnings` (D-061, D-062)
+- [ ] Later, not for this submission: a risk-engine rule on earnings (no new position
+      in the 2 sessions before a stock's results, or a smaller one), which needs the
+      upcoming dates from the companies' announcements (the SEC only has past ones)
+
 ### 14. `hardening` — ready to hand over
 - [x] Retries, 1/2: a Mistral call that gets a 429 or 5xx, or loses its connection, is
       tried again for up to 2 minutes (D-056)

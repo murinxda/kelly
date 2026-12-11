@@ -327,6 +327,7 @@ reflection is dropped (D-022).
     in the next morning's first bar.
 - **Not yet:** earnings dates (none for the universe in the assignment week; needed for
   backtests). Planned with the news covariates (step 13).
+  *Update 2026-12-11: the earnings dates are kept by hand from the SEC (D-060).*
 
 ## D-019 — Timestral forecasts prices, not returns
 
@@ -1739,3 +1740,94 @@ reflection is dropped (D-022).
 - **What stays shared:** `evaluation/backtest.py`, the documented evaluation, keeps a
   generic `extra_past` hook (off by default) that the news ablation uses; it knows
   nothing of news.
+
+## D-060 — Earnings dates from the SEC, as the session the price reacts in
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `data/calendar.py` keeps, per stock, the sessions its price reacts to its
+  earnings (`EARNINGS_REACTIONS`, 49 from January 2025 to November 2026). They come from
+  each 8-K with item 2.02 ("Results of Operations") at the SEC, printed by
+  `scripts/earnings_dates.py`, and are copied by hand like the FOMC dates (D-018). Results
+  before the open move that day's session; results after the close, the next one.
+- **Why:**
+  - Earnings move a stock more than any other scheduled event, and their dates are known
+    months ahead: a known-future covariate, the case where ranges matter most (D-025).
+  - **The SEC, not the news:** the 8-K is the official record, filed minutes after the
+    release, and its acceptance time says before the open or after the close. The news
+    feed misdates results (an article on NVIDIA's results dated two months early).
+  - **The acceptance time is in UTC**, though the SEC's format looks local: Apple's
+    results read 21:30 in winter and 20:30 in summer, 16:30 in New York both times. Read
+    in New York time, JPM (about 6:30), LLY (7:05) and WMT (6:58) release before the
+    open; AAPL (16:30), MSFT (16:05) and NVDA (16:20) after the close.
+  - **Hand-kept,** so a cycle never calls the SEC (one failure point less), and the SEC
+    asks every automated client for a contact address: the script reads it from
+    `SEC_USER_AGENT`, never from the repository.
+- **Limits:**
+  - The list ends in November 2026; the next releases come from mid-January 2027. Run
+    the script again to extend it.
+  - LLY's 2025-01-14 filing is a revenue pre-announcement at 9:05, not a quarterly
+    release: kept, it moved the price the same way.
+  - A reaction session on a market holiday is not checked by the script (none in the 49).
+- **Update 2026-12-11 (Proposed): in the live forecast before the ablation.** The
+  pipeline passes each symbol, so Timestral gets `earnings_day` live too, chosen without
+  waiting for the ablation. Until mid-January 2027 the flag is 0 for every symbol, but
+  one more column, even at 0, can move the quantiles a little (the news ablation saw any
+  covariate of that shape shift CRPS, D-059). The ablation measures the flag; if it fails
+  its rule, the flag comes out of the pipeline.
+  *Then: only the 6 stocks get the column.* With it at 0, SPY's p_up moved from 0.545 to
+  0.526 on the same bars, for nothing: an ETF now gets no `earnings_day` column, so its
+  forecast is exactly as before.
+
+## D-061 — Earnings ablation: the rule to keep the flag, set before the run
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `evaluation/earnings_ablation.py` runs the backtest three times on the 6
+  stocks, over the last 250 sessions, one origin a day at 15:00 New York:
+  - **base:** no `earnings_day` column;
+  - **flag:** the flag on the reaction sessions (D-060);
+  - **placebo:** the flag two weeks late (same weekday, wrong session), forecast only
+    near real earnings, the only place the rule looks at it.
+
+  A forecast is **near earnings** when its 7 bars ahead reach a reaction session of its
+  stock. Differences are paired by (origin, symbol, step), with a 95% interval from a
+  bootstrap by day. **The flag stays live only if all three hold:**
+  1. **It helps near earnings:** flag − base CRPS near earnings, interval entirely below 0.
+  2. **No harm elsewhere:** flag − base CRPS over all forecasts, interval not entirely
+     above 0.
+  3. **The placebo does not explain it:** placebo − base near earnings, interval
+     containing 0.
+
+  Otherwise the flag comes out of the pipeline (D-060). Reported, outside the rule: the
+  coverage of the 80% range near earnings.
+- **Why:**
+  - **One origin a day, at 15:00:** its bars ahead run through the night into the next
+    session, where results after the close land; the 10:00 and 12:00 origins of the same
+    day overlap it and add little, since the bootstrap draws whole days anyway. It cuts
+    the run from about 2 hours to about 30 minutes.
+  - **A placebo:** the news ablation (D-059) showed a new column moves Timestral's
+    quantiles whatever it holds; a gain the misplaced flag also gets is not the dates.
+- **Limits:** about 24 releases, so about 70 forecasts near earnings over about 24 days:
+  the interval will be wide, and a "no" will often mean "not shown", not "useless".
+- **Result (2026-12-11): the flag comes out of the live forecast.** 1,476 forecasts over
+  246 days, 48 of them near earnings, covering 24 releases.
+
+  | CRPS (bps) | base | flag | flag − base, 95% interval |
+  |---|---|---|---|
+  | near earnings | 246.1 | 245.3 | −0.8 [−25.3, +19.5] |
+  | all forecasts | 86.9 | 87.4 | +0.5 [−0.4, +1.4] |
+
+  The placebo near earnings: +0.05 [−0.37, +0.60]. Rule: it does not help near
+  earnings (1 fails), no harm elsewhere (2 holds), the placebo does nothing (3 holds).
+  - **What it shows:** near earnings Timestral's error is three times its usual, and its
+    80% range holds the price only half the time (coverage 0.49 base, 0.53 flag). The
+    flag barely changes that: with about two releases in its 180-day context, Timestral
+    cannot learn what the flag means.
+  - **What stays:** the dates (D-060) and the backtest's `earnings` parameter, for a
+    later use outside Timestral, e.g. the risk engine shrinking or closing a position
+    held into its stock's results.
+- **Update 2026-12-11 (Proposed): moved to `kelly/experiments/earnings/`** (D-062, with
+  the news): the dates and the flag (`dates.py`, out of `data/calendar.py`, which is back
+  as before), the SEC script (`sec.py`, from `scripts/earnings_dates.py`) and the
+  ablation (`ablation.py`, from `evaluation/`). The backtest's `earnings` parameter
+  becomes a generic `extra_known(symbol, bars)`, off by default, as `extra_past` is for
+  the news. The SEC script now runs as `python -m kelly.experiments.earnings.sec`.

@@ -118,13 +118,20 @@ def run_backtest(
     forecaster: "TimestralForecaster",
     today: date,
     symbols: tuple[str, ...] = UNIVERSE,
+    sessions: int = TEST_SESSIONS,
     extra_past: Callable[[str, pd.DatetimeIndex], pd.DataFrame] | None = None,
+    extra_known: Callable[[str, pd.DatetimeIndex], pd.DataFrame] | None = None,
+    origin_hours: tuple[int, ...] = ORIGIN_HOURS,
+    keep: Callable[[str, pd.DatetimeIndex], bool] | None = None,
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
     origin only. Data is fetched once; each forecast slices it at its origin.
-    `extra_past(symbol, context)` adds past covariates, for the news ablation (D-059)."""
-    # Twelve weeks of origins, plus the live context before the first one.
-    start = today - timedelta(days=HISTORY_DAYS + 2 * TEST_SESSIONS)
+    `symbols`, `sessions` and `origin_hours` are the live ones by default; an experiment
+    changes them, adds covariates with `extra_past(symbol, context)` and
+    `extra_known(symbol, bars)`, and forecasts only the (symbol, future bars) that `keep`
+    accepts (D-062)."""
+    # The sessions of origins, plus the live context before the first one.
+    start = today - timedelta(days=HISTORY_DAYS + 2 * sessions)
     calendar_end = today + timedelta(days=10)
     bar_starts = session_bar_starts(trading, start, calendar_end)
     early_closes, before_holidays = holiday_flags(trading, start, calendar_end)
@@ -132,13 +139,15 @@ def run_backtest(
     fred = get_fred_series(FRED_SERIES, start - timedelta(days=30))
 
     local = bar_starts.tz_convert(NEW_YORK)
-    sessions = sorted({day for day in local.date if day <= today})[-TEST_SESSIONS:]
-    origins = bar_starts[np.isin(local.date, sessions) & local.hour.isin(ORIGIN_HOURS)]
+    days = sorted({day for day in local.date if day <= today})[-sessions:]
+    origins = bar_starts[np.isin(local.date, days) & local.hour.isin(origin_hours)]
 
     rows = []
     for origin in origins:
         future = bar_starts[bar_starts >= origin][:HORIZON]
         for symbol in symbols:
+            if keep is not None and not keep(symbol, future):
+                continue
             symbol_bars = bars.loc[symbol]
             timestamps = pd.DatetimeIndex(symbol_bars.index)
             # The live context: HISTORY_DAYS of bars, all before the origin.
@@ -155,16 +164,16 @@ def run_backtest(
             past = align_to_bars(fred, context)
             if extra_past is not None:
                 past = pd.concat([past, extra_past(symbol, context)], axis=1)
+            bars_ahead = pd.DatetimeIndex(context.append(future))
+            known = known_covariates(bars_ahead, early_closes, before_holidays)
+            if extra_known is not None:
+                known = pd.concat([known, extra_known(symbol, bars_ahead)], axis=1)
             forecast = forecast_prices(
                 forecaster,
                 closes,
                 HORIZON,
                 past=past,
-                known=known_covariates(
-                    pd.DatetimeIndex(context.append(future)),
-                    early_closes,
-                    before_holidays,
-                ),
+                known=known,
             )
             for row in score_forecast(forecast, closes, actuals):
                 rows.append({"origin": origin, "symbol": symbol} | row)
