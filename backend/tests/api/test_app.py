@@ -199,6 +199,26 @@ def test_position_left_by_a_partly_filled_close_names_its_cycle(
     assert (xle["thesis"]["cycle_id"], xle["closed_in"]) == (cycle_id, None)
 
 
+def test_position_cut_to_flat_by_the_risk_engine_shows_its_thesis(
+    api: TestClient, engine: Engine
+) -> None:
+    # The LLM said long on XLV, the risk engine approved flat: one explanation, the thesis.
+    vetoed = held("XLV", "long")
+    vetoed.approved_direction, vetoed.approved_size = "flat", 0.0
+    cycle_id = save_cycle(
+        engine,
+        Cycle(
+            started_at=datetime(2026, 12, 10, 15, 20, tzinfo=UTC),
+            status="done",
+            decisions=[held("XLE", "short"), vetoed],
+        ),
+    )
+
+    xlv = api.get("/portfolio").json()["positions"][1]
+
+    assert (xlv["thesis"]["cycle_id"], xlv["closed_in"]) == (cycle_id, None)
+
+
 def test_spy_last_trade_is_read_from_market_data() -> None:
     data = MagicMock()
     data.get_stock_latest_trade.return_value = {

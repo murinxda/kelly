@@ -24,8 +24,9 @@ class HeldPosition(BaseModel):
     stop: RestingStop | None  # the trailing stop resting at Alpaca, if any
     # None: a position no thesis explains (one Kelly does not manage, or a journal gap).
     thesis: Decision | None
-    # The cycle that decided flat, when the position is still held: its close filled only
-    # partly, and the next cycle closes the rest (D-057).
+    # The last cycle, when it decided flat and the position is still held: its close
+    # filled partly, or was never sent (the cycle failed first, or a stop moved the
+    # position). The next cycle closes the rest (D-057).
     closed_in: int | None = None
 
 
@@ -51,10 +52,12 @@ def read_portfolio(
     stops = get_resting_stops(client)
     theses = latest_theses(engine)
     cycles = recent_cycles(engine, 1)
+    # A thesis already explains a position: a long or short the risk engine cut to flat
+    # shows its thesis, not "closing", as the dashboard did before (D-057).
     flats = {
         d.symbol: d.cycle_id
         for d in (cycles[0].decisions if cycles else [])
-        if (d.approved_direction or d.direction) == "flat"
+        if (d.approved_direction or d.direction) == "flat" and d.symbol not in theses
     }
     gross, net = exposure(weights(positions, equity).values())
     return Portfolio(

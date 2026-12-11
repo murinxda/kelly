@@ -76,9 +76,9 @@ export default function PositionsTable({
                   )}
                 </>
               ) : closed_in != null ? (
-                // A flat decision whose close filled only partly: the next cycle closes
-                // the rest (D-057).
-                `closing: cycle ${closed_in} decided flat, its close filled partly`
+                // A flat decision whose close filled partly or was never sent: the next
+                // cycle closes the rest (D-057).
+                `closing: cycle ${closed_in} decided flat, the position is not closed yet`
               ) : (
                 "no thesis: not opened by Kelly"
               )}
