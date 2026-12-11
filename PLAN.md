@@ -452,8 +452,10 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       version, so live and backtest read the same scores and none is paid for twice
 - [x] Mistral Small 4 scores each article for its symbol (sentiment, relevance; structured
       output), only the articles not scored yet (`python -m kelly.data.news_scores`, D-002)
-- [ ] Hourly past covariates per symbol: decayed sentiment and log(1 + articles), from
-      articles published before each bar's close (overnight news lands on the first bar)
+- [x] Hourly past covariates per symbol (`data/news_covariates.py`): sentiment against the
+      symbol's earlier mean, times relevance, and log(1 + articles), both halved every
+      session; an article counts from the first bar closing after it (overnight news on
+      the first bar) (D-058)
 - [ ] Ablation in the backtest (`--news`), on the symbols with news: CRPS, coverage, MASE,
       p_up AUC with and without, paired by origin with a bootstrap by day; a placebo
       (sentiment shuffled across days); coverage in news-heavy hours. Adoption rule and

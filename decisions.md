@@ -1580,3 +1580,38 @@ reflection is dropped (D-022).
 - **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
   of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
   to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
+
+## D-058 — News as two past covariates: sentiment against the usual tone, and attention
+
+- **Date:** 2026-12-11 · **Status:** Proposed
+- **Choice:** `data/news_covariates.py` turns a symbol's scored articles (D-002) into two
+  past covariates per hourly bar, for Timestral:
+  - **`news_sentiment`:** each article counts as its relevance × (its sentiment − the
+    mean sentiment of the symbol's earlier articles), summed in its bar.
+  - **`news_attention`:** log(1 + articles).
+  - Both **fade by half every session** (7 bars), counted in bars, so a night does not
+    fade them.
+  - An article belongs to the **first bar that closes after it was published**: news of
+    the night lands on the next session's first bar, and an article at 15:00 sharp
+    misses the bar that closed then. No bar sees an article before it came out.
+- **Why:**
+  - **Centred on the symbol's own past.** Mistral's scores lean positive, and by symbol
+    (NVDA about +0.5, JPM +0.15 on 3,400 articles): a raw sentiment would mostly measure
+    how much a stock is in the news, which `news_attention` already says. Only the
+    earlier articles set the mean, so no bar uses a later score. Over the last 180 days
+    the centred sentiment averages between −0.44 (NVDA) and +0.26 (WMT).
+  - **Relevance as a weight:** an article mostly about something else counts less.
+  - **A sum that fades,** not a mean over a window: a run of bad news weighs more than
+    one, and a news is not dropped at once when a window passes it.
+  - **Attention apart from sentiment:** busy hours may move a stock more, whatever the
+    tone; the ablation can tell the two apart.
+- **Limits:**
+  - Alpaca's news start on **2026-04-29**. Live, the 180-day context is covered; in the
+    backtest, the first origins' context begins about six weeks earlier, with both
+    covariates at 0 there. The same context goes into both arms of the ablation.
+  - The ETFs get no news: their covariates are always 0 (D-057).
+  - The half-life of one session is a guess, not tuned: tuning it on the backtest would
+    fit the noise of one window.
+- **Alternatives:** the mean sentiment of the last 24 hours (a hard cut, and the
+  positive lean stays); sentiment as scored, uncentred (measures volume more than tone);
+  one covariate only (sentiment × attention: the ablation could not tell which one helps).
