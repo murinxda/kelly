@@ -123,7 +123,7 @@ class TradeOrder(SQLModel, table=True):
     symbol: str
     side: str  # buy or sell
     qty: int  # whole shares
-    # None for a market order: a close or a reduction (D-057).
+    # None for a market order: a close sent with no usable quote (D-034).
     limit_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=4)
     alpaca_id: str | None = None
     status: str  # Alpaca's order status
@@ -131,8 +131,8 @@ class TradeOrder(SQLModel, table=True):
 
 
 class Fill(SQLModel, table=True):
-    """One execution of an order. An order cancelled after the wait can fill partly, so
-    the unfilled quantity is the order's qty minus its fills (D-057)."""
+    """One execution of an order. An IOC order can fill partly, so the unfilled quantity
+    is the order's qty minus its fills."""
 
     id: int | None = Field(default=None, primary_key=True)
     trade_order_id: int | None = Field(
