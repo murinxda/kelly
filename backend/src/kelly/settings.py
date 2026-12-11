@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Liquid US ETFs and large caps, all easy to borrow so they can be shorted.
 # Index and sector ETFs, then single stocks; JPM, LLY and WMT spread the book beyond tech
-# (D-057).
+# (D-063).
 UNIVERSE = (
     "SPY",
     "QQQ",

@@ -1,26 +1,23 @@
 # Kelly — project plan
 
 > **Kelly** is both the project and the agent's name (see `decisions.md`, D-010).
-> Started: Monday 2026-12-07. Submission due one week later.
+> Started: Monday 2026-12-07. This file is the build plan, kept as a record: each big step
+> was a branch and a pull request, each ticked item a commit.
 
-## The assignment, in short
+## Goals
 
-Build an autonomous paper-trading agent that trades a small portfolio on an Alpaca paper account
-for the assignment week. An LLM decides the positions, helped by forecasts from **Timestral**
-(Mistral's time-series foundation model). Bonus: use news analysis to build future covariates
-for Timestral.
+Kelly trades a small long/short book on an Alpaca paper account on its own. An LLM decides
+the positions, helped by forecasts from **Timestral** (Mistral's time-series foundation
+model); news analysis may add covariates for Timestral.
 
-What is graded (from the brief): **not PnL**. They grade:
+What matters is not the PnL of a few weeks, but:
 
-1. how Timestral is integrated alongside an LLM,
+1. how Timestral is integrated alongside the LLM,
 2. how the autonomous agent is designed and deployed,
 3. **how we know its decisions are sound.**
 
-What we submit: the GitHub repository (with enough to understand and run it) and a read-only
-view of the paper-trading activity (our dashboard). Then a 20-minute presentation and Q&A.
-
-Constraint that drives the order of the steps: the agent must **trade live as early as
-possible**, because every day without trading is lost track record.
+The agent had to **trade live as early as possible**: every day without trading is lost
+track record. That drives the order of the steps below.
 
 ## Architecture
 
@@ -33,7 +30,7 @@ Scheduler ─► Data ─► Timestral ─► News (bonus) ─► LLM decision �
 ### Universe and cadence
 
 - 12 liquid US ETFs and large caps: SPY, QQQ, XLK, XLF, XLE, XLV, AAPL, MSFT, NVDA, and
-  JPM, LLY, WMT outside tech (D-057). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
+  JPM, LLY, WMT outside tech (D-063). All must be easy to borrow, so they can be shorted. No crypto (Alpaca cannot short it).
 - Hourly bars. The agent decides about 3 times per trading day (after the open, midday, before
   the close), so about 15–20 real decisions in the week.
 
@@ -106,22 +103,26 @@ changes, orders, fills and unfilled quantities. Any decision can be audited and 
 
 ### News covariates (bonus)
 
-- Source: Alpaca news API: articles for the 6 stocks, none for the ETFs (step 13, D-057).
+- Source: Alpaca news API: articles for the 6 stocks, none for the ETFs (step 13, D-063).
 - Mistral Small 4 extracts per-symbol sentiment and events (structured output).
 - Sentiment becomes a **past** covariate. Scheduled events found in the news (earnings,
   guidance dates) become **known-future** covariates.
 
 ## How we show decisions are sound
 
-- **Forecast quality**: rolling backtest of Timestral against naive baselines (random walk,
-  seasonal naive): CRPS, MASE, and quantile coverage (does the 80% range contain ~80% of
-  outcomes?). Tracked live during the week too.
-- **Ablations**: replay past weeks with four strategies: full agent, Timestral-only rule
-  (no LLM), LLM-only (no Timestral), equal-weight buy-and-hold. Tickers are hidden in replays
-  so the LLM cannot use what it remembers about real prices.
-- **Faithful rationales**: automatic check that every number the LLM cites appears in its
-  inputs; self-consistency (sample several times, measure agreement).
-- **Operations**: proposals rejected or trimmed by the risk engine, failures, retries.
+What was built and what its results are: [`evaluation.md`](evaluation.md) and
+[`experiments.md`](experiments.md). Planned at the start:
+
+- [x] **Forecast quality**: rolling backtest of Timestral against naive baselines (random
+  walk, seasonal naive, empirical): CRPS, MASE, and quantile coverage. Tracked live too.
+- [x] **Faithful rationales**: every number the LLM cites is looked up in its inputs.
+- [x] **Return at Kelly's own risk**: against SPY held at Kelly's net exposure.
+- [x] **Ablations of inputs** (news, earnings dates), each with a placebo and a rule set
+  before the run.
+- [ ] **Strategy ablations**: replay past weeks with the full agent, a Timestral-only rule
+  (no LLM), the LLM without Timestral and buy-and-hold, tickers hidden so the LLM cannot
+  use what it remembers. Not built: the next step to say what the LLM adds.
+- [ ] **Self-consistency**: sample several decisions on the same inputs, measure agreement.
 
 ## Tech stack
 
@@ -136,7 +137,7 @@ changes, orders, fills and unfilled quantities. Any decision can be audited and 
 | Frontend | Next.js (App Router), TypeScript, Tailwind, shadcn/ui, Recharts |
 | Ops | Docker Compose on a small VM, frontend on Vercel, GitHub Actions CI, ruff, mypy, pytest |
 
-### Dashboard (also the read-only view for the submission)
+### Dashboard (the read-only view of the paper account)
 
 - Equity against SPY, gross and net exposure over time.
 - Open positions (long and short).
@@ -411,7 +412,7 @@ trading.
 
 ### 11g. `wider-universe` — beyond tech
 - [x] JPM, LLY and WMT join the universe: finance, health and consumer staples, each with
-      news before about 90% of the cycles (for step 13); all easy to borrow (D-057)
+      news before about 90% of the cycles (for step 13); all easy to borrow (D-063)
 
 ### 12. `evaluation` — are the decisions sound?
 - [x] Rolling backtest of Timestral against naive baselines: CRPS, MASE, quantile coverage,
@@ -469,7 +470,7 @@ the backtest, with a rule set before running it; adopted live only if it holds.
       no cycle imports it (a test checks), its table has its own metadata, so the
       production journal never gets it (D-062)
 - [ ] A `get_news` tool for the agent, and the news on the cycle page
-- [ ] End-of-day reflection (D-022): dropped for the assignment week
+- [ ] End-of-day reflection (D-022): dropped
 
 ### 13b. `earnings-dates` — earnings as a known-future event
 Earnings move a stock more than any other scheduled news, and their dates are known
@@ -493,7 +494,7 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
 - [x] Moved to `kelly/experiments/earnings/` (dates, flag, SEC script, ablation), apart
       from the code Kelly runs; `data/calendar.py` back as on `main`; the backtest takes
       a generic `extra_known` instead of `earnings` (D-061, D-062)
-- [ ] Later, not for this submission: a risk-engine rule on earnings (no new position
+- [ ] Later: a risk-engine rule on earnings (no new position
       in the 2 sessions before a stock's results, or a smaller one), which needs the
       upcoming dates from the companies' announcements (the SEC only has past ones)
 
@@ -509,9 +510,9 @@ months ahead: a flag Timestral can see before the release, like FOMC and CPI day
       `page`, and each page reads one cycle more than it shows, so its last line still has
       a cycle before it to compare with
 - [x] README: how to run, test and deploy; link to the dashboard
-- [ ] Evaluation report (results of step 12, written for the reviewers)
+- [x] Evaluation report: [`evaluation.md`](evaluation.md) and the README's results
 
-### 15. `backend-structure` — a backend a reviewer can read
+### 15. `backend-structure` — a backend a newcomer can read
 Allowed exception to the 5-file rule for this step: moving modules touches every import and
 test, and splitting such a commit would leave the code broken in between. Each commit still
 does one thing, and says in its message which files only moved.
@@ -545,7 +546,7 @@ does one thing, and says in its message which files only moved.
 Alpaca's paper account fills an order in pieces (19 of Kelly's 30 production orders filled
 only partly), and an IOC order cancels the rest after the first piece: a flat decision can
 leave shares, an opening stays short of its size.
-- [x] Measure the partial fills in the production journal (a read-only query, run by you)
+- [x] Measure the partial fills in the production journal (a read-only query)
 - [x] Closes and reductions go as DAY market orders, waited for until filled: a flat
       decision ends flat (not IOC: an IOC market order also cancels what did not fill)
 - [x] Openings fill whole at a capped price: a DAY limit order, cancelled after the wait
@@ -556,16 +557,14 @@ leave shares, an opening stays short of its size.
       order)
 - [x] `decisions.md`: D-057, DAY orders, closes at market, openings at a capped limit
 
-Presentation prep happens outside the repository.
-
-## To do outside the code (you)
-
-- [ ] Create the Mistral AI Studio account and send the organisation ID to Mistral (for the $20
-      credits).
-- [x] Open an Alpaca paper account and create API keys (the test account, D-030).
-- [ ] Open the production Alpaca paper account and create its API keys (D-030).
-- [ ] Choose and create the VM that runs Docker Compose (API and worker, about 4 GB of RAM
-      for Timestral).
-- [ ] Create the production database on Neon (free plan) and keep its URL for the VM.
-- [ ] Hugging Face account and token, if the Timestral weights are gated.
-- [x] Pick the project name: **Kelly**.
+### 17. `final-cleanup` — a repository ready to hand over
+- [x] Docs in `docs/` (plan, decisions); the plan reads as a record of the build, not a
+      to-do list; the decisions summary up to date with the experiments
+- [x] The generated `frontend/AGENTS.md` out of the repository; full author name in
+      `pyproject.toml`
+- [x] The evaluation report (`docs/evaluation.md`), the experiments and operations moved
+      out of the README (`docs/experiments.md`, `docs/operations.md`)
+- [x] A shorter README: pitch, screenshots, diagram, results, one quickstart for backend
+      and frontend, layout, links
+- [x] D-057 to D-062 confirmed (Proposed → Decided); the universe entry, numbered D-058
+      twice after two branches merged, renumbered D-063, and the entries put back in order

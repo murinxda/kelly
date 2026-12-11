@@ -1,7 +1,7 @@
 """News articles about Kelly's stocks, from Alpaca's news API (step 13).
 
 Alpaca tags each article with the symbols it is about: over the backtest's window, about
-2 to 4 a session for each of the 6 stocks, none for the ETFs (D-057).
+2 to 4 a session for each of the 6 stocks, none for the ETFs (D-063).
 """
 
 from datetime import datetime

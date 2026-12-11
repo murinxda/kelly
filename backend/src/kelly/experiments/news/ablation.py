@@ -42,7 +42,7 @@ NEWS_SYMBOLS = (
     "JPM",
     "LLY",
     "WMT",
-)  # the ETFs get none (D-057)
+)  # the ETFs get none (D-063)
 VARIANTS = ("base", "news", "placebo", "noise")
 PLACEBO_DELAY = timedelta(days=42)
 DRAWS = 2000
