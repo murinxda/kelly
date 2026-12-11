@@ -178,11 +178,11 @@ uv run mypy src tests scripts
 Are Kelly's decisions sound? Four scripts, run by hand from `backend/`; the dashboard's
 Evaluation page (`/evaluation` in the API) shows the same numbers.
 
-The **backtest** replays Timestral at the cycle hours of the last 30 sessions and scores
-it against naive baselines (D-028). It takes about 7 minutes of Timestral, too long for
+The **backtest** replays Timestral at the cycle hours of the last 60 sessions and scores
+it against naive baselines (D-028). It takes about 14 minutes of Timestral, too long for
 the API, so it is frozen: `--json` writes its results to
-`backend/src/kelly/backtest_results.json`, which goes into the image and is served by
-`/evaluation`. To refresh it (before a demo, say): run it locally, commit the file, merge.
+`backend/src/kelly/evaluation/backtest_results.json`, which goes into the image and is
+served by `/evaluation`. To refresh it (before a demo, say): run it locally, commit the file, merge.
 
 ```bash
 cd backend

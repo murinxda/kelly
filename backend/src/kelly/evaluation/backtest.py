@@ -35,7 +35,7 @@ if TYPE_CHECKING:  # loaded only when the model is (timestral.load_forecaster): 
 
 # Frozen by `--json` for the API: the backtest takes minutes of Timestral.
 RESULTS_FILE = Path(__file__).with_name("backtest_results.json")
-TEST_SESSIONS = 30  # trading days with origins: about six weeks
+TEST_SESSIONS = 60  # trading days with origins: about twelve weeks (D-028)
 # First forecast bar of each origin, New York time. Live cycles run at about :20 past the
 # hour after the open, midday and before the close; the last complete bar is then the
 # previous hour (SIP delay), so the forecast starts at the current hour's bar.
@@ -119,7 +119,7 @@ def run_backtest(
 ) -> pd.DataFrame:
     """Scores of every (origin, symbol, step), forecast as live from the bars before the
     origin only. Data is fetched once; each forecast slices it at its origin."""
-    # Six weeks of origins, plus the live context before the first one.
+    # Twelve weeks of origins, plus the live context before the first one.
     start = today - timedelta(days=HISTORY_DAYS + 2 * TEST_SESSIONS)
     calendar_end = today + timedelta(days=10)
     bar_starts = session_bar_starts(trading, start, calendar_end)
