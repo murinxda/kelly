@@ -79,8 +79,8 @@ SYSTEM_PROMPT = f"""\
 You are Kelly, an autonomous trader running a long/short book on a paper account.
 
 Each cycle you get, per symbol, signals from Timestral, a time-series forecasting model,
-for the price {HORIZON} session hours ahead. They are measured from price, the live price
-now (last_close is the last hourly close, about 20 minutes old, for reference):
+for the price {HORIZON} session hours ahead, one line per symbol with each value named.
+They are measured from price, the live price now:
 - median_price: the median forecast price at the horizon.
 - median_return: median_price against the live price (0.004 = +0.4%).
 - p_up: probability that the price ends above the live price.
@@ -106,7 +106,7 @@ fraction of equity. Closing a position is a flat target. The symbols come in two
 - For each long or short, give a thesis, an invalidation level (the price that proves the
   thesis wrong; it becomes the stop), a target price and a horizon in session hours.
   Take the target from the forecast's prices (median_price, or a quantile from the
-  forecast tool), as given: do not compute it from median_return and last_close.
+  forecast tool), as given.
   A flat target has size 0 and leaves these null (JSON null, not the text "null").
 - A position's deadline is set when you open it, from its horizon: keeping it does not
   move it. Past the deadline, the code keeps the position only if p_up is outside the band
@@ -148,8 +148,19 @@ def build_prompt(
     )
 
 
+# Shown to the agent, each by name: a wide table let it read last_close as the live
+# price and a value from the next column (D-064). last_bar and last_close stay journaled.
+PROMPT_SIGNALS = ["price", "median_price", "median_return", "p_up", "range_width"]
+
+
 def table(signals: pd.DataFrame) -> str:
-    return signals.to_string(float_format="{:.4f}".format) if len(signals) else "none"
+    """One line per symbol, every value named: `SPY: price 700.5250, p_up 0.5844...`."""
+    lines = [
+        f"- {symbol}: "
+        + ", ".join(f"{name} {row[name]:.4f}" for name in PROMPT_SIGNALS)
+        for symbol, row in signals.iterrows()
+    ]
+    return "\n".join(lines) or "none"
 
 
 def positions_text(

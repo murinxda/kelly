@@ -401,7 +401,15 @@ def test_recent_decisions_before_any_cycle() -> None:
 
 def test_prompt_shows_positions_and_signals() -> None:
     signals = pd.DataFrame(
-        {"last_close": [680.1], "median_return": [0.003], "p_up": [0.58]},
+        {
+            "last_bar": [datetime(2026, 12, 7, 14, tzinfo=UTC)],
+            "last_close": [679.9],
+            "price": [680.1],
+            "median_price": [682.14],
+            "median_return": [0.003],
+            "p_up": [0.58],
+            "range_width": [0.04],
+        },
         index=pd.Index(["SPY"], name="symbol"),
     )
     positions = [Position(symbol="XLE", qty=-50, side="short", market_value=-4500.0)]
@@ -411,7 +419,12 @@ def test_prompt_shows_positions_and_signals() -> None:
     )
 
     assert "XLE: short 50 shares, -0.0450 of equity" in prompt
-    assert "680.1000" in prompt and "0.5800" in prompt
+    # D-064: one line per symbol, each value named, so no column can be misread.
+    assert (
+        "- SPY: price 680.1000, median_price 682.1400, median_return 0.0030,"
+        " p_up 0.5800, range_width 0.0400"
+    ) in prompt
+    assert "last_close" not in prompt and "679.9" not in prompt
     assert "Equity: 100000.00" in prompt
 
 
@@ -428,7 +441,7 @@ def test_thesis_without_deadline_must_re_qualify() -> None:
 def test_prompt_measures_signals_from_the_live_price() -> None:
     prompt = " ".join(SYSTEM_PROMPT.split())
     assert "p_up: probability that the price ends above the live price" in prompt
-    assert "last close" not in prompt.replace("last_close is the last hourly close", "")
+    assert "last close" not in prompt and "last_close" not in prompt
 
 
 def test_prompt_keeps_held_positions_in_the_band() -> None:
@@ -445,6 +458,7 @@ def signals(**p_ups: float) -> pd.DataFrame:
         {
             "last_close": [100.0] * len(UNIVERSE),
             "price": [101.0] * len(UNIVERSE),  # the live price, which the code uses
+            "median_price": [101.0] * len(UNIVERSE),
             "median_return": [0.0] * len(UNIVERSE),
             "p_up": [p_ups.get(symbol, 0.5) for symbol in UNIVERSE],
             "range_width": [0.03] * len(UNIVERSE),
