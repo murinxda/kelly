@@ -573,3 +573,13 @@ leave shares, an opening stays short of its size.
 - [x] The decisions' reasons stated for themselves, not for an assignment or a
       presentation: the Kelly criterion note, the demo account (now production), the one-week
       framing and the credit budget, reworded without changing any choice
+
+### 19. `prompt-signals` — signals the agent cannot misread
+In 4 of cycles 5 to 13 (8, 9, 12, 13), Kelly's theses cite `last_close` as the live price;
+in cycle 12 it also read `median_price` from the column next to it. Its directions still
+followed `p_up`, read right every time, but some theses, targets (MSFT and LLY in cycle 12)
+and one keep (XLF short, cycle 9) rest on the wrong numbers.
+- [x] Measure it on the production dashboard: each submitted thesis against its cycle's
+      signals table
+- [x] The prompt's signals as one line per symbol, each value named, instead of a wide
+      table; `last_bar` and `last_close` out of the prompt (kept in the journal)

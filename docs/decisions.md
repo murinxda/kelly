@@ -1831,3 +1831,28 @@ is dropped (D-022).
 - **Alternatives:** GS (more news than JPM, less liquid); XOM or CVX for energy (about 80%
   of cycles with news; XLE covers the sector); AMZN (100% of cycles with news, but close
   to tech); TSLA (ranges too wide for the 5% max loss, D-025: most positions refused).
+
+## D-064 — The signals reach the agent one named line per symbol, without last_close
+
+- **Date:** 2026-12-15 · **Status:** Proposed
+- **Choice:** the prompt gives each symbol's signals on one line, every value named
+  (`- SPY: price 700.5250, median_price 702.6209, median_return 0.0030, p_up 0.5844,
+  range_width 0.0394`), instead of the pandas table. `last_bar` and `last_close` leave the
+  prompt and the system prompt; the journal and the calibration (D-051) still keep them.
+- **Why:** in cycles 8, 9, 12 and 13 of production, Kelly's theses cite `last_close` as
+  "the live price" (SPY in cycle 13: "live price 702.1100", the last close; the live price
+  was 700.5250). In cycle 12 it read three symbols one column off: `last_close` as
+  `median_price` and `median_price` as the live price. The table's first column is a
+  timestamp with a space in it and its index name sits on a line of its own, so the
+  columns are easy to lose. `p_up` was read right every time, so no direction broke the
+  band (D-023), but some targets (MSFT, LLY, cycle 12) are last closes and one keep (XLF
+  short, cycle 9) cites a median below a price it was in fact above. The rationale check
+  (D-052) cannot see it: the wrong numbers are in the prompt, under another name.
+- **Revises D-054's alternative:** D-054 kept `last_close` because it explains the live
+  price's distance from the bars. That use did not show in the journal; being mistaken
+  for the live price did. Every signal is measured from `price`, so the agent needs no
+  other price.
+- **Costs:** cycles before this change keep the old table in their journaled prompt.
+  The agent no longer sees how old the last bar is (about 20 minutes in a normal cycle).
+- **Alternatives:** keep the table with `last_close` renamed (two prices that look alike
+  remain); JSON per symbol (as clear, more tokens).
